@@ -50,6 +50,8 @@
         </intent>
         <!-- 수업 녹음: 기본 녹음 앱 찾기 (삼성 음성 녹음 → 표준 녹음 화면) -->
         <package android:name="com.sec.android.app.voicenote" />
+        <!-- [네이버 일정표] → 네이버 일정표 앱 열기 -->
+        <package android:name="com.nhn.android.calendar" />
         <intent>
             <action android:name="android.provider.MediaStore.RECORD_SOUND" />
         </intent>

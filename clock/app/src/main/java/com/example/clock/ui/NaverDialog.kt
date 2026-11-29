@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,11 +102,21 @@ fun NaverMenuItems(close: () -> Unit) {
         Triple("지난 10일 조회", Icons.Filled.History, "d-10"),
         Triple("향후 10일 조회", Icons.Filled.Update, "d10"),
         Triple("알림 방식", Icons.Filled.Notifications, "alert"),
+        Triple("네이버 일정표 앱", Icons.AutoMirrored.Filled.OpenInNew, "app"),
     ).forEach { (label, icon, key) ->
+        val context = LocalContext.current
         DropdownMenuItem(
             text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
             leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            onClick = { close(); NaverUi.dialog = key },
+            onClick = {
+                close()
+                // 네이버 일정표 앱: 설치되어 있으면 바로 실행, 없으면 설치 안내 창
+                if (key == "app") {
+                    if (!openNaverCalendarApp(context)) NaverUi.dialog = "app"
+                } else {
+                    NaverUi.dialog = key
+                }
+            },
         )
     }
 }
@@ -128,6 +140,7 @@ fun NaverDialogs() {
     when (d) {
         "sync" -> NaverSyncDialog(dismiss)
         "alert" -> NaverAlertDialog(dismiss)
+        "app" -> NaverAppInstallDialog(dismiss)
         "d-10" -> NaverDaysDialog(past = true, dismiss)
         "d10" -> NaverDaysDialog(past = false, dismiss)
         else -> NaverMonthDialog(d.removePrefix("m").toLongOrNull() ?: 0L, dismiss)
@@ -360,6 +373,46 @@ private fun NaverAlertDialog(onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("닫기", fontSize = 16.sp) }
             }
+        }
+    }
+}
+
+// ─────────────────────────────── 네이버 일정표 앱 ───────────────────────────────
+
+private const val NAVER_CALENDAR_PKG = "com.nhn.android.calendar"
+private const val NAVER_CALENDAR_PLAY = "https://play.google.com/store/apps/details?id=com.nhn.android.calendar"
+
+/** 네이버 일정표 앱 실행. 설치되어 있지 않으면 false. */
+private fun openNaverCalendarApp(context: android.content.Context): Boolean {
+    val i = context.packageManager.getLaunchIntentForPackage(NAVER_CALENDAR_PKG) ?: return false
+    return runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+}
+
+/** 네이버 일정표 앱이 없을 때: 설치 안내 + 구글 플레이 주소 (누르면 열림). */
+@Composable
+private fun NaverAppInstallDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val openPlay = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(NAVER_CALENDAR_PLAY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        Unit
+    }
+    LightBox(onDismiss) {
+        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Title("네이버 일정표 앱")
+            Text("네이버 일정표 앱이 설치되어 있지 않습니다.\n구글 플레이에서 설치하세요.", fontSize = 16.sp, color = NInk)
+            Text(
+                NAVER_CALENDAR_PLAY, fontSize = 14.sp, color = Color(0xFF1565C0),
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                modifier = Modifier.clickable(onClick = openPlay),
+            )
+            Button(
+                onClick = openPlay,
+                colors = ButtonDefaults.buttonColors(containerColor = NaverGreen),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("구글 플레이에서 설치", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
         }
     }
 }
