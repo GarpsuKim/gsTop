@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import com.example.clock.split.SplitSide
 import com.example.clock.ui.AppListPanel
@@ -124,9 +125,9 @@ class MainActivity : ComponentActivity() {
 
             val context = this
 
-            // 검은 배경일 때만 투명도 적용: 투명할수록 폰 배경화면이 비쳐 보임
-            // (축소 화면일 때는 작은 창에 배경화면이 비치면 어색하므로 항상 검정)
-            val transparency = if (settings.isBlackBackground && !inPip) settings.blackTransparency else 0f
+            // 투명도: 모든 배경(검정·카메라·이미지·동영상·인터넷)에 적용. 투명할수록 폰 배경화면이 비쳐 보임
+            // (축소 화면일 때는 작은 창에 배경화면이 비치면 어색하므로 늘 불투명)
+            val transparency = if (!inPip) settings.blackTransparency else 0f
 
             // 자체 화면 분할: 시계(배경 포함)를 고른 절반에만 그리고, 나머지 절반은 투명 → 폰 배경화면이 보임.
             // 화면을 돌리면 左↔上, 右↔下 로 자리를 맞춤. 축소 화면(PIP)에서는 분할하지 않음.
@@ -204,15 +205,23 @@ class MainActivity : ComponentActivity() {
                         .clipToBounds() // 배경 사진·동영상·애니메이션이 나머지 절반으로 넘치지 않게
                         .background(Color.Black.copy(alpha = 1f - transparency)),
                 ) {
-                    // 배경 우선순위: 인터넷 > 동영상 > 이미지 > 검정
+                    // 배경 우선순위: 카메라 > 인터넷 > 동영상 > 이미지 > 검정
+                    // (카메라 권한을 나중에 거두면 카메라는 건너뜀)
+                    val hasCamera = settings.cameraBg != com.example.clock.ui.CameraBg.Off &&
+                        com.example.clock.ui.hasCameraPermission(context)
                     val hasWeb = normalizeWebUrl(settings.webUrl) != null
                     val hasVideo = settings.videoUris.isNotEmpty()
-                    val showVideo = hasVideo && !hasWeb
+                    val showVideo = hasVideo && !hasWeb && !hasCamera
                     // 동영상 배경이 화면에 없으면 재생 멈춤 (회전으로 다시 불려도 보이는 중이면 그대로)
                     LaunchedEffect(showVideo) { if (!showVideo) videoBackground.clear() }
 
-                    if (hasWeb || hasVideo || settings.backgroundVersion != 0L) {
+                    if (hasCamera || hasWeb || hasVideo || settings.backgroundVersion != 0L) {
+                      // 배경 전체에 투명도 (카메라·동영상은 TextureView, 인터넷은 WebView 라 투명하게 합성됨)
+                      Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - transparency }) {
                         when {
+                            hasCamera ->
+                                // 폰 카메라 실시간 영상 (화면에 보이는 동안만 카메라 켜짐)
+                                com.example.clock.ui.CameraBackground(settings.cameraBg, Modifier.fillMaxSize())
                             hasWeb ->
                                 // 인터넷 주소(웹 페이지)를 내장 WebView 로
                                 WebBackground(settings.webUrl, Modifier.fillMaxSize())
@@ -234,6 +243,7 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = BACKGROUND_DIM)),
                         )
+                      }
                     }
                     // 수면등: 배경 위, 시계 밑에 단색 빛 (축소 화면에서는 끔)
                     if (NightLight.on && !inPip) {

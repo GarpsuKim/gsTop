@@ -16,6 +16,9 @@ import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.ui.graphics.vector.ImageVector
 import android.net.Uri
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.CameraFront
+import androidx.compose.material.icons.filled.NoPhotography
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -174,6 +177,7 @@ private const val KEY_DIGITAL_NEON = "digital_neon"
 private const val KEY_BACKGROUND_VERSION = "background_version"
 private const val KEY_DIGITAL_SCROLL = "digital_scroll"
 private const val KEY_WEB_URL = "web_url"
+private const val KEY_CAMERA_BG = "camera_bg"
 private const val KEY_VIDEO_URIS = "video_uris"
 private const val KEY_VIDEO_SOUND = "video_sound"
 private const val KEY_VIDEO_REPEAT = "video_repeat"
@@ -313,6 +317,8 @@ data class ClockSettings(
     val digitalScroll: DigitalScroll = DigitalScroll.Left,
     /** 0 = 검은 바탕, 그 외 = 배경 사진 있음 (바뀔 때마다 새 값 → 다시 불러옴). */
     val backgroundVersion: Long = 0L,
+    /** 카메라 배경 (꺼짐 / 후면 / 전면). 켜져 있으면 다른 배경보다 우선. */
+    val cameraBg: CameraBg = CameraBg.Off,
     /** 인터넷 배경 주소 ("" = 꺼짐). 켜져 있으면 동영상·사진 배경보다 우선. */
     val webUrl: String = "",
     /** 배경(동영상) 목록 (비어 있으면 꺼짐). 우선순위: 인터넷 > 동영상 > 이미지. */
@@ -366,7 +372,7 @@ data class ClockSettings(
 ) {
     /** 이미지·동영상·인터넷 배경이 모두 꺼진 검은 배경인지. */
     val isBlackBackground: Boolean
-        get() = backgroundVersion == 0L && videoUris.isEmpty() && normalizeWebUrl(webUrl) == null
+        get() = backgroundVersion == 0L && videoUris.isEmpty() && normalizeWebUrl(webUrl) == null && cameraBg == CameraBg.Off
 }
 
 /**
@@ -413,6 +419,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         digitalScroll = DigitalScroll.entries.getOrElse(p.getInt(KEY_DIGITAL_SCROLL, d.digitalScroll.ordinal)) { d.digitalScroll },
         backgroundVersion = p.getLong(KEY_BACKGROUND_VERSION, d.backgroundVersion),
         webUrl = p.getString(KEY_WEB_URL, d.webUrl).orEmpty(),
+        cameraBg = CameraBg.entries.getOrElse(p.getInt(KEY_CAMERA_BG, d.cameraBg.ordinal)) { d.cameraBg },
         videoUris = p.getString(KEY_VIDEO_URIS, "").orEmpty().lines().filter { it.isNotBlank() },
         videoSound = p.getBoolean(KEY_VIDEO_SOUND, d.videoSound),
         videoRepeat = p.getBoolean(KEY_VIDEO_REPEAT, d.videoRepeat),
@@ -452,6 +459,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putInt(KEY_DIGITAL_SCROLL, s.digitalScroll.ordinal)
         putLong(KEY_BACKGROUND_VERSION, s.backgroundVersion)
         putString(KEY_WEB_URL, s.webUrl)
+        putInt(KEY_CAMERA_BG, s.cameraBg.ordinal)
         putString(KEY_VIDEO_URIS, s.videoUris.joinToString("\n"))
         putBoolean(KEY_VIDEO_SOUND, s.videoSound)
         putBoolean(KEY_VIDEO_REPEAT, s.videoRepeat)
@@ -1258,6 +1266,26 @@ private fun BackgroundButton(
     }
 
     val pickVideo = rememberVideoPicker(settings, onSettingsChange)
+
+    // 카메라 배경: 고를 때 카메라 권한이 없으면 먼저 묻고, 허용하면 그 카메라로
+    var pendingCamera by remember { mutableStateOf<CameraBg?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val want = pendingCamera
+        pendingCamera = null
+        if (granted && want != null) {
+            latestOnChange(latestSettings.copy(cameraBg = want))
+        } else if (!granted) {
+            Toast.makeText(context, "카메라 권한이 없어서 카메라 배경을 켤 수 없습니다", Toast.LENGTH_LONG).show()
+        }
+    }
+    fun chooseCamera(c: CameraBg) {
+        if (c == CameraBg.Off || hasCameraPermission(context)) {
+            onSettingsChange(settings.copy(cameraBg = c))
+        } else {
+            pendingCamera = c
+            cameraPermission.launch(android.Manifest.permission.CAMERA)
+        }
+    }
     val pickMusic = if (music != null) rememberMusicPicker(music) else null
     val checkIcon: @Composable () -> Unit = {
         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1329,24 +1357,54 @@ private fun BackgroundButton(
                 )
             },
         )
-        // ── 투명도 ── (검은 배경일 때만: 투명할수록 폰 배경화면이 비침). 끌어도 메뉴는 열려 있음
+        // ── 카메라 ── (폰 카메라의 실시간 영상을 배경으로, 다른 배경보다 우선. 화면을 나가면 카메라 꺼짐)
+        add(
+            MenuSection(
+                title = R.string.camera_bg,
+                icon = Icons.Filled.PhotoCamera,
+                value = { if (settings.cameraBg == CameraBg.Off) onOff(false) else settings.cameraBg.label },
+            ) { close ->
+                listOf(
+                    Triple(CameraBg.Back, "후면 카메라 (기본)", Icons.Filled.PhotoCamera),
+                    Triple(CameraBg.Front, "전면 카메라 (셀카)", Icons.Filled.CameraFront),
+                ).forEach { (c, label, icon) ->
+                    DropdownMenuItem(
+                        text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (settings.cameraBg == c) checkIcon else null,
+                        onClick = {
+                            close()
+                            chooseCamera(c)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.image_off), style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = { Icon(Icons.Filled.NoPhotography, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    enabled = settings.cameraBg != CameraBg.Off,
+                    onClick = {
+                        close()
+                        chooseCamera(CameraBg.Off)
+                    },
+                )
+            },
+        )
+        // ── 투명도 ── (모든 배경: 검정·카메라·이미지·동영상·인터넷. 투명할수록 폰 배경화면이 비침). 끌어도 메뉴는 열려 있음
         add(
             MenuSection(
                 title = R.string.transparency,
                 icon = Icons.Filled.Wallpaper,
                 value = { "${(settings.blackTransparency * 100).roundToInt()}%" },
             ) { _ ->
-                val black = settings.isBlackBackground
                 TransparencySlider(
                     value = settings.blackTransparency,
-                    onValueChange = { if (black) onSettingsChange(settings.copy(blackTransparency = it)) },
+                    onValueChange = { onSettingsChange(settings.copy(blackTransparency = it)) },
                     modifier = Modifier.padding(vertical = 8.dp),
                     horizontal = true,
                     length = SliderDefaultLength,
                 )
                 Text(
-                    if (black) "오른쪽으로 갈수록 투명 (폰 배경화면이 비침)"
-                    else "이미지·동영상·인터넷 배경을 쓰는 중에는 적용되지 않습니다 (검은 배경일 때만)",
+                    "오른쪽으로 갈수록 투명: 배경(검정·카메라·사진·동영상·인터넷)이 옅어지고 폰 배경화면이 비침. 시계는 그대로",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 300.dp),

@@ -25,6 +25,7 @@
     <string name="world_time">세계시</string>
     <string name="calendar_not_found">인터넷 페이지를 열 수 있는 브라우저가 없습니다</string>
     <string name="web">인터넷</string>
+    <string name="camera_bg">카메라</string>
     <string name="web_title">인터넷 배경</string>
     <string name="web_hint">인터넷 주소 (https://…)</string>
     <string name="web_invalid">인터넷 주소가 아닙니다</string>
