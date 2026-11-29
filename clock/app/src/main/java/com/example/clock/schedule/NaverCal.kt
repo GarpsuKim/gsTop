@@ -169,11 +169,19 @@ object NaverCal {
         return first to items(events(context), first, first.withDayOfMonth(first.lengthOfMonth()))
     }
 
-    /** 공유용 글자. */
-    fun monthText(first: LocalDate, list: List<NaverItem>): String = buildString {
-        append("네이버 일정 ${first.year}년 ${first.monthValue}월 (${list.size}건)\n\n")
+    /** [from]~[to] (둘 다 포함) 일정 (지난 10일 / 향후 10일 조회). */
+    fun range(context: Context, from: LocalDate, to: LocalDate): List<NaverItem> = items(events(context), from, to)
+
+    /** 공유용 글자 (달 조회). */
+    fun monthText(first: LocalDate, list: List<NaverItem>): String =
+        listText("네이버 일정 ${first.year}년 ${first.monthValue}월", list)
+
+    /** 공유용 글자: 머리줄 "[title] (N건)" + 빈 줄 + 일정들 (일정 사이에 빈 줄). */
+    fun listText(title: String, list: List<NaverItem>): String = buildString {
+        append("$title (${list.size}건)\n\n")
         if (list.isEmpty()) append("(일정 없음)\n")
-        list.forEach { append(it.line()).append('\n') }
+        // 일정 사이에 빈 줄 하나 (문자·카톡에서 눈에 잘 띄게)
+        list.forEach { append(it.line()).append("\n\n") }
     }.trimEnd()
 
     /** 시간표 알림과 함께 맞출 알림들 ([ScheduleAlarm] 이 씀). */
@@ -200,8 +208,10 @@ object NaverCal {
         scope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { download(id.trim(), pw) { p -> scope.launch { progress = p } } } }
             result.onSuccess { list ->
+                // 동기화가 끝나면 바로 자동 저장: ID · 비밀번호 · 받은 일정 모두
+                saveLogin(app, id, pw)
                 saveEvents(app, list)
-                lastMessage = "동기화 완료: 일정 ${list.size}건"
+                lastMessage = "동기화 완료: 일정 ${list.size}건 (ID·비밀번호·일정 저장됨)"
             }.onFailure { e ->
                 lastMessage = "동기화 실패: " + when {
                     e.message?.contains("HTTP 401") == true -> "ID 또는 비밀번호가 맞지 않습니다 (2단계 인증을 쓰면 앱 비밀번호)"

@@ -96,6 +96,9 @@ fun ChimeAlarmButton(
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
 
     SectionedMenuButton(
+        // 네이버 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (3번째 영역)
+        openSectionRequest = if (NaverUi.backToMenu) 2 else null,
+        onOpenSectionRequestHandled = { NaverUi.backToMenu = false },
         sections = listOf(
             // 약 먹을 시간 (맨 위): 회차별 계획·실행 체크, 30분 지나도 체크 안 하면 알림
             MenuSection(

@@ -21,7 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Visibility
@@ -66,6 +68,9 @@ import java.util.Locale
 /** 네이버 일정표 창: "sync" / "alert" / "m-1" / "m0" / "m1" (지난 달 / 이번 달 / 다음 달), null = 닫힘. */
 object NaverUi {
     var dialog by mutableStateOf<String?>(null)
+
+    /** 하위 창을 닫으면 true → [시간표...] 메뉴의 [네이버 일정표] 목록을 다시 엶 (메인 화면으로 바로 가지 않게). */
+    var backToMenu by mutableStateOf(false)
 }
 
 private val NaverGreen = Color(0xFF03A94D)
@@ -92,6 +97,8 @@ fun NaverMenuItems(close: () -> Unit) {
         Triple("지난 달 조회", Icons.AutoMirrored.Filled.NavigateBefore, "m-1"),
         Triple("이번 달 조회", Icons.Filled.Today, "m0"),
         Triple("다음 달 조회", Icons.AutoMirrored.Filled.NavigateNext, "m1"),
+        Triple("지난 10일 조회", Icons.Filled.History, "d-10"),
+        Triple("향후 10일 조회", Icons.Filled.Update, "d10"),
         Triple("알림 방식", Icons.Filled.Notifications, "alert"),
     ).forEach { (label, icon, key) ->
         DropdownMenuItem(
@@ -105,11 +112,24 @@ fun NaverMenuItems(close: () -> Unit) {
 /** 시계 화면이 띄우는 네이버 일정표 창들 (메뉴가 닫혀도 남도록). */
 @Composable
 fun NaverDialogs() {
+    // 돌아갈 메뉴가 없으면 (버튼이 숨겨진 상태 등) 요청을 버림 → 나중에 메뉴가 갑자기 열리지 않게
+    androidx.compose.runtime.LaunchedEffect(NaverUi.backToMenu) {
+        if (NaverUi.backToMenu) {
+            kotlinx.coroutines.delay(1_500L)
+            NaverUi.backToMenu = false
+        }
+    }
     val d = NaverUi.dialog ?: return
-    val dismiss = { NaverUi.dialog = null }
+    // [닫기] · [뒤로] · 바깥 누르기 → 직전 화면 (네이버 일정표 메뉴 목록) 으로
+    val dismiss = {
+        NaverUi.dialog = null
+        NaverUi.backToMenu = true
+    }
     when (d) {
         "sync" -> NaverSyncDialog(dismiss)
         "alert" -> NaverAlertDialog(dismiss)
+        "d-10" -> NaverDaysDialog(past = true, dismiss)
+        "d10" -> NaverDaysDialog(past = false, dismiss)
         else -> NaverMonthDialog(d.removePrefix("m").toLongOrNull() ?: 0L, dismiss)
     }
 }
@@ -146,11 +166,23 @@ private fun NaverSyncDialog(onDismiss: () -> Unit) {
     LightBox(onDismiss) {
         Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Title("다운로드 동기화")
-            OutlinedTextField(
-                value = id, onValueChange = { id = it; saved = null }, singleLine = true,
-                label = { Text("네이버 ID") }, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            )
+            // [ID] 칸 바로 오른쪽에 [저장] (ID·비밀번호만 저장. 일정은 [동기화] 가 끝나면 저절로 함께 저장)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = id, onValueChange = { id = it; saved = null }, singleLine = true,
+                    label = { Text("네이버 ID") }, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                )
+                OutlinedButton(
+                    enabled = id.isNotBlank(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                    onClick = {
+                        NaverCal.saveLogin(context, id, pw)
+                        saved = "ID·비밀번호를 저장했습니다"
+                    },
+                ) { Text("저장", fontSize = 16.sp, maxLines = 1, softWrap = false) }
+            }
             OutlinedTextField(
                 value = pw, onValueChange = { pw = it; saved = null }, singleLine = true,
                 label = { Text("비밀번호") }, modifier = Modifier.fillMaxWidth(),
@@ -164,7 +196,7 @@ private fun NaverSyncDialog(onDismiss: () -> Unit) {
             )
             Text(
                 "2단계 인증을 쓰면 네이버 [보안설정 → 애플리케이션 비밀번호] 에서 만든 앱 비밀번호를 넣으세요. " +
-                    "ID·비밀번호는 이 폰 안에만 저장됩니다.",
+                    "[동기화] 가 끝나면 ID·비밀번호·일정이 저절로 저장됩니다 (이 폰 안에만).",
                 fontSize = 12.sp, color = NSub,
             )
             Text(
@@ -175,28 +207,21 @@ private fun NaverSyncDialog(onDismiss: () -> Unit) {
             (NaverCal.progress ?: saved ?: NaverCal.lastMessage)?.let {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) Color(0xFFD32F2F) else NaverGreen)
             }
-            // [동기화] 는 가로 꽉 차게 (세로 화면·큰 글자에서도 버튼이 찌그러지지 않게), 그 아래 [저장] [닫기]
+            // [동기화] 는 가로 꽉 차게 (세로 화면·큰 글자에서도 버튼이 찌그러지지 않게), 그 아래 [닫기]
             Button(
                 enabled = !busy && id.isNotBlank() && pw.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NaverGreen),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    NaverCal.saveLogin(context, id, pw) // 동기화에 쓴 값도 저장
                     saved = null
-                    NaverCal.sync(context, id, pw)
+                    NaverCal.sync(context, id, pw) // 끝나면 ID·비밀번호·일정 자동 저장
                 },
             ) {
                 Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (busy) "동기화 중…" else "동기화", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(modifier = Modifier.weight(1f), onClick = {
-                    NaverCal.saveLogin(context, id, pw)
-                    saved = "저장했습니다"
-                }) { Text("저장", fontSize = 16.sp, maxLines = 1) }
-                OutlinedButton(modifier = Modifier.weight(1f), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
-            }
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
         }
     }
 }
@@ -208,23 +233,67 @@ private fun NaverMonthDialog(offset: Long, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val (first, list) = remember(NaverCal.version, offset) { NaverCal.month(context, offset) }
     val label = when (offset) { -1L -> "지난 달"; 0L -> "이번 달"; else -> "다음 달" }
-    val today = LocalDate.now(NaverCal.KST)
+    NaverListDialog(
+        title = "네이버 일정 · $label",
+        sub = "${first.year}년 ${first.monthValue}월",
+        emptyText = "이 달에는 일정이 없습니다.",
+        list = list,
+        shareSubject = "네이버 일정 ${first.year}년 ${first.monthValue}월",
+        shareBody = NaverCal.monthText(first, list),
+        onDismiss = onDismiss,
+    )
+}
 
+/** 지난 10일 ([past]: 10일 전 ~ 어제) / 향후 10일 (오늘 ~ 9일 뒤) 조회. */
+@Composable
+private fun NaverDaysDialog(past: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val today = LocalDate.now(NaverCal.KST)
+    val from = if (past) today.minusDays(10) else today
+    val to = if (past) today.minusDays(1) else today.plusDays(9)
+    val list = remember(NaverCal.version, past) { NaverCal.range(context, from, to) }
+    val label = if (past) "지난 10일" else "향후 10일"
+    val span = "${from.monthValue}/${from.dayOfMonth} (${DAY_NAMES[from.dayOfWeek.value % 7]}) ~ " +
+        "${to.monthValue}/${to.dayOfMonth} (${DAY_NAMES[to.dayOfWeek.value % 7]})"
+    NaverListDialog(
+        title = "네이버 일정 · $label",
+        sub = span,
+        emptyText = "이 기간에는 일정이 없습니다.",
+        list = list,
+        shareSubject = "네이버 일정 $label",
+        shareBody = NaverCal.listText("네이버 일정 $label $span", list),
+        onDismiss = onDismiss,
+    )
+}
+
+/** 일정 목록 창 (달 조회·10일 조회 공용): 제목 / 기간 · N건 / 스크롤 목록 / [텍스트 공유] / [닫기]. */
+@Composable
+private fun NaverListDialog(
+    title: String,
+    sub: String,
+    emptyText: String,
+    list: List<NaverItem>,
+    shareSubject: String,
+    shareBody: String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val today = LocalDate.now(NaverCal.KST)
     LightBox(onDismiss) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Title("네이버 일정 · $label")
-            Text("${first.year}년 ${first.monthValue}월 · ${list.size}건", fontSize = 15.sp, color = NSub)
+            Title(title)
+            Text("$sub · ${list.size}건", fontSize = 15.sp, color = NSub)
             Column(
                 Modifier.weight(1f, fill = false).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when {
                     NaverCal.lastSync(context) == 0L -> Text("아직 동기화하지 않았습니다. [다운로드 동기화] 를 먼저 하세요.", fontSize = 15.sp)
-                    list.isEmpty() -> Text("이 달에는 일정이 없습니다.", fontSize = 15.sp)
+                    list.isEmpty() -> Text(emptyText, fontSize = 15.sp)
                     else -> list.forEach { ItemRow(it, it.date == today) }
                 }
             }
-            ShareTextButton(NaverGreen) { shareText(context, "네이버 일정 ${first.year}년 ${first.monthValue}월", NaverCal.monthText(first, list)) }
+            ShareTextButton(NaverGreen) { shareText(context, shareSubject, shareBody) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("닫기", fontSize = 16.sp) }
             }

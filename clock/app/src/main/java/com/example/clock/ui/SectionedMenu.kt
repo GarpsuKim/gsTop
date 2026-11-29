@@ -58,10 +58,19 @@ class MenuSection(
 @Composable
 fun SectionedMenuButton(
     sections: List<MenuSection>,
+    /** 바깥에서 이 영역 팝업을 다시 열어 달라는 요청 (예: 하위 창을 닫고 돌아올 때). null = 없음. */
+    openSectionRequest: Int? = null,
+    onOpenSectionRequestHandled: () -> Unit = {},
     button: @Composable RowScope.() -> Unit,
 ) {
     var listOpen by remember { mutableStateOf(false) }
     var openSection by remember { mutableIntStateOf(-1) } // -1 = 영역 팝업 닫힘
+    androidx.compose.runtime.LaunchedEffect(openSectionRequest) {
+        val i = openSectionRequest ?: return@LaunchedEffect
+        listOpen = false
+        openSection = i
+        onOpenSectionRequestHandled()
+    }
 
     Box {
         TextButton(
