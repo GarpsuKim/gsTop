@@ -627,6 +627,10 @@ fun ClockScreen(
             while (true) {
                 val remain = deadline - SystemClock.elapsedRealtime()
                 if (remain <= 0L) {
+                    // 닫히는 순간 알림 + 팝업(토스트): 시보·약·시간표 등은 앱이 닫혀도 계속 동작
+                    val msg = "메인화면만 닫고, 백그라운드에서 계속 동작합니다"
+                    com.example.clock.InfoNotice.post(activity, com.example.clock.InfoNotice.ID_CLOSED, "시계 화면 닫힘", msg)
+                    android.widget.Toast.makeText(activity.applicationContext, msg, android.widget.Toast.LENGTH_LONG).show()
                     activity.finish()
                     break
                 }

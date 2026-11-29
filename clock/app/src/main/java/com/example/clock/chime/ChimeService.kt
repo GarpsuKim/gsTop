@@ -99,6 +99,9 @@ class ChimeService : Service() {
         }
         focusRequest = request
         watchFaceDown()
+        // 시보가 울리는 순간 알림: "N시를 알려드립니다" (괘종 타종 수와 같은 12시간제)
+        val hour = (LocalTime.now().hour % 12).let { if (it == 0) 12 else it }
+        com.example.clock.InfoNotice.post(this, com.example.clock.InfoNotice.ID_CHIME, "시보", "${hour}시를 알려드립니다")
 
         if (s.isBuiltinBell) {
             startBell(attrs, s)

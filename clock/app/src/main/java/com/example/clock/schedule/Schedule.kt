@@ -405,9 +405,13 @@ object Recorder {
     }
 
     /** 녹음 앱을 앞으로 (백그라운드면 [ClockWaker.launch]: 권한이 없으면 알림 → 누르면 열림). 못 찾으면 false. */
-    fun open(context: Context, title: String): Boolean {
+    fun open(context: Context, title: String, academy: Boolean): Boolean {
         val i = intent(context) ?: return false
         ClockWaker.launch(context, i, title)
+        // 녹음 앱을 여는 순간 알림 (녹음 버튼은 직접 누름)
+        val msg = if (academy) "시간표(학원)에서 학원수업 녹음 기능을 활성하였습니다. 필요한 경우 녹음 버튼을 누르세요"
+        else "시간표(학교)에서 수업녹음 기능을 활성하였습니다. 필요한 경우 녹음 버튼을 누르세요"
+        com.example.clock.InfoNotice.post(context, com.example.clock.InfoNotice.ID_RECORD, if (academy) "학원수업 녹음" else "수업녹음", msg)
         return true
     }
 }
@@ -457,7 +461,7 @@ object ScheduleAlarm {
     /** 알림 하나 처리: 알림(알림창) · 팝업창(시계 화면 + 위쪽 안내) · 소리. [테스트] 도 이것을 씀. */
     fun fire(context: Context, item: AlertItem) {
         if (item.record) {
-            Recorder.open(context, item.text)
+            Recorder.open(context, item.text, academy = item.text.startsWith("학원"))
             return
         }
         val s = item.setting

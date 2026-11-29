@@ -893,7 +893,7 @@ private fun RecordRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Hint("수업 시작 시각이 되면 폰의 기본 녹음 앱을 엽니다. 녹음 버튼은 직접 누르세요.", Modifier.weight(1f))
         TextButton(onClick = {
-            if (!Recorder.open(context, "$label 테스트")) {
+            if (!Recorder.open(context, "$label 테스트", academy = label.startsWith("학원"))) {
                 android.widget.Toast.makeText(context, "녹음 앱을 찾을 수 없습니다", android.widget.Toast.LENGTH_SHORT).show()
             }
         }) { Text("테스트") }

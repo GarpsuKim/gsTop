@@ -136,16 +136,24 @@ fun PermissionGuideDialog() {
                 ) {
                     all.forEach { p ->
                         val ok = p !in missing
+                        // 지금 처리할 권한: 밝은 바탕에 빨간 글자 (잘 보이게)
+                        val current = p == next
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (p == next) MaterialTheme.colorScheme.primaryContainer
+                                    if (current) androidx.compose.ui.graphics.Color(0xFFFFEBEE)
                                     else MaterialTheme.colorScheme.surfaceVariant,
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
-                            Text((if (ok) "✅ " else "⚠️ ") + p.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text(p.why, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                (if (ok) "✅ " else if (current) "👉 " else "⚠️ ") + p.title, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                color = if (current) androidx.compose.ui.graphics.Color(0xFFD50000) else androidx.compose.ui.graphics.Color.Unspecified,
+                            )
+                            Text(
+                                p.why, fontSize = 13.sp,
+                                color = if (current) androidx.compose.ui.graphics.Color(0xFFC62828) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
