@@ -6,7 +6,7 @@ rem Release build signed with the release key - for GitHub Releases / Play Store
 rem usage: _BUILD_RELEASE.BAT        signed APK -> app\build\outputs\apk\release\app-release.apk
 rem        _BUILD_RELEASE.BAT aab    signed APK + AAB for Play -> app\build\outputs\bundle\release\app-release.aab
 rem The keystore password is asked every time (hidden input) and is not stored anywhere.
-rem Keystore: C:\tools\keys\garpsukim-release.jks  (alias garpsukim)
+rem Keystore: C:\Android\keys\garpsukim-release.jks  (alias garpsukim)
 rem   Keep the keystore file AND its password backed up outside this PC.
 rem   If it is lost, installed users can never get updates (they must uninstall and reinstall).
 rem AppIcon / AppIdSuffix: read by app/build.gradle.kts from this file (UTF-8), like the other build bats.
@@ -14,7 +14,7 @@ rem NOTE: keep comments ASCII only. Korean text in rem lines after chcp 65001
 rem       can make cmd misread the file.
 set "AppIcon=영원한 시계"
 set "AppIdSuffix="
-set "KEYSTORE=C:\tools\keys\garpsukim-release.jks"
+set "KEYSTORE=C:\Android\keys\garpsukim-release.jks"
 
 if not exist "%KEYSTORE%" (
     echo 서명 키가 없습니다: %KEYSTORE%

@@ -186,6 +186,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         release()
+        isPlaying = false
     }
 }
 

@@ -463,8 +463,34 @@ fun BatteryDialog(
                 )
             }
         },
+        // [배터리 설정] [닫기] 나란히
+        dismissButton = {
+            val context = LocalContext.current
+            TextButton(onClick = { openBatterySettings(context) }) { Text(stringResource(R.string.battery_settings)) }
+        },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.chime_close)) }
         },
     )
+}
+
+/**
+ * 안드로이드 설정의 배터리 화면 열기: ① 삼성 설정 → 배터리 ② 표준 "배터리 사용량" ③ 절전 모드 설정 ④ 설정 첫 화면.
+ * (충전기를 꽂을 때 여는 화면과 달리 시계가 저절로 닫지 않음)
+ */
+fun openBatterySettings(context: Context) {
+    val candidates = listOf(
+        Intent("com.samsung.android.sm.ACTION_BATTERY"),
+        Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+        Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS),
+        Intent(android.provider.Settings.ACTION_SETTINGS),
+    )
+    for (intent in candidates) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: android.content.ActivityNotFoundException) {
+        } catch (_: SecurityException) {
+        }
+    }
 }

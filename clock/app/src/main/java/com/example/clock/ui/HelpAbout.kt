@@ -318,8 +318,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 Text(
                     "AndroidX · Jetpack Compose · Material 3 (Apache 2.0)\n" +
                         "Media3 ExoPlayer (Apache 2.0)\n" +
-                        "commonmark-java (BSD 2-Clause)\n" +
-                        "YouTube IFrame Player API",
+                        "commonmark-java (BSD 2-Clause)",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

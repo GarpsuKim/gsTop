@@ -191,8 +191,8 @@ fun rememberVideoPicker(settings: ClockSettings, onSettingsChange: (ClockSetting
         if (kept.isEmpty()) {
             Toast.makeText(context, R.string.video_failed, Toast.LENGTH_SHORT).show()
         } else {
-            // 동영상을 고르면 그보다 위에 있는 유튜브 배경은 끔 (고른 동영상이 바로 보이게)
-            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), youtubeUrl = ""))
+            // 동영상을 고르면 그보다 위에 있는 인터넷 배경은 끔 (고른 동영상이 바로 보이게)
+            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), webUrl = ""))
         }
     }
     return remember(picker) { { picker.launch(arrayOf("video/*")) } }
@@ -212,8 +212,8 @@ fun VideoBackgroundItems(
 ) {
     val context = LocalContext.current
     val active = settings.videoUris.isNotEmpty()
-    // 유튜브가 켜져 있으면 동영상은 화면에 없고 재생도 멈춰 있음
-    val playing = active && parseYouTube(settings.youtubeUrl) == null
+    // 인터넷 배경이 켜져 있으면 동영상은 화면에 없고 재생도 멈춰 있음
+    val playing = active && normalizeWebUrl(settings.webUrl) == null
     run {
             // 지금(가장 최근) 동영상 파일 이름
             if (active) {

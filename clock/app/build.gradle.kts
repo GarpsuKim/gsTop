@@ -89,13 +89,13 @@ android {
     }
 
     // ---- 릴리스 서명 (GitHub Releases·Play 스토어 배포용) ----
-    // 키 파일: -Pclock.keystore=경로 (기본 C:\tools\keys\garpsukim-release.jks, 프로젝트 밖이라 git 에 안 올라감), 별칭 garpsukim.
+    // 키 파일: -Pclock.keystore=경로 (기본 C:\Android\keys\garpsukim-release.jks, 프로젝트 밖이라 git 에 안 올라감), 별칭 garpsukim.
     // 비밀번호: 환경 변수 CLOCK_KEYSTORE_PASSWORD (_BUILD_RELEASE.BAT 이 매번 물어서 넘김, 어디에도 저장하지 않음).
     // 키 파일이나 비밀번호가 없으면 서명 설정을 만들지 않음 → 디버그 빌드는 그대로, 릴리스 빌드는 서명 안 된 APK.
     // ⚠ 이 키를 잃으면 이미 설치한 사용자에게 업데이트를 줄 수 없음 → 키 파일 + 비밀번호를 PC 밖에도 백업.
     val releaseKeystore = file(
         (project.findProperty("clock.keystore") as String?)?.takeIf { it.isNotBlank() }
-            ?: "C:/tools/keys/garpsukim-release.jks",
+            ?: "C:/Android/keys/garpsukim-release.jks",
     )
     val releasePassword = System.getenv("CLOCK_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
     val canSignRelease = releaseKeystore.exists() && releasePassword != null

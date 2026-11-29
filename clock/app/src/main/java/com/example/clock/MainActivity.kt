@@ -35,9 +35,9 @@ import androidx.compose.material3.ScaffoldDefaults
 import com.example.clock.split.opposite
 import com.example.clock.split.screenEdgeSides
 import com.example.clock.ui.BackgroundSlideshow
-import com.example.clock.ui.YouTubeBackground
-import com.example.clock.ui.extractYouTubeUrl
-import com.example.clock.ui.parseYouTube
+import com.example.clock.ui.WebBackground
+import com.example.clock.ui.extractWebUrl
+import com.example.clock.ui.normalizeWebUrl
 import android.widget.Toast
 import android.net.Uri
 import android.content.ComponentName
@@ -86,6 +86,10 @@ import com.example.clock.ui.theme.ClockTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 앱을 새로 시작할 때 (회전 등으로 다시 만들어질 때 제외): 빠진 권한이 있으면 권한 설정 창
+        if (savedInstanceState == null) com.example.clock.ui.PermissionGuide.onAppStart(this)
+        // 메인 화면 밖 재생 (음악·백색 소음): 알림 [정지] 가 이 재생기를 멈출 수 있게
+        com.example.clock.ui.BackgroundSound.music = music
         // 모든 테마가 검은 바탕: 상태바/내비게이션바도 투명 + 흰 아이콘
         val barStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
@@ -170,6 +174,8 @@ class MainActivity : ComponentActivity() {
             }
 
             ClockTheme(darkTheme = true) {
+                // 권한 설정 창 (시작할 때 빠진 권한이 있으면): [설정 열기] = 그 권한의 시스템 설정 화면
+                com.example.clock.ui.PermissionGuideDialog()
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 val clockPart = liveRatio
                 val listPart = 1f - liveRatio
@@ -198,22 +204,18 @@ class MainActivity : ComponentActivity() {
                         .clipToBounds() // 배경 사진·동영상·애니메이션이 나머지 절반으로 넘치지 않게
                         .background(Color.Black.copy(alpha = 1f - transparency)),
                 ) {
-                    // 배경 우선순위: 유튜브 > 동영상 > 이미지 > 검정
-                    val hasYouTube = parseYouTube(settings.youtubeUrl) != null
+                    // 배경 우선순위: 인터넷 > 동영상 > 이미지 > 검정
+                    val hasWeb = normalizeWebUrl(settings.webUrl) != null
                     val hasVideo = settings.videoUris.isNotEmpty()
-                    val showVideo = hasVideo && !hasYouTube
+                    val showVideo = hasVideo && !hasWeb
                     // 동영상 배경이 화면에 없으면 재생 멈춤 (회전으로 다시 불려도 보이는 중이면 그대로)
                     LaunchedEffect(showVideo) { if (!showVideo) videoBackground.clear() }
 
-                    if (hasYouTube || hasVideo || settings.backgroundVersion != 0L) {
+                    if (hasWeb || hasVideo || settings.backgroundVersion != 0L) {
                         when {
-                            hasYouTube ->
-                                // 잠들기 타이머가 끝나면 유튜브 소리도 끔 (앱을 다시 열면 원래대로)
-                                YouTubeBackground(
-                                    settings.youtubeUrl,
-                                    settings.youtubeSound && !SleepTimer.soundOff,
-                                    Modifier.fillMaxSize(),
-                                )
+                            hasWeb ->
+                                // 인터넷 주소(웹 페이지)를 내장 WebView 로
+                                WebBackground(settings.webUrl, Modifier.fillMaxSize())
                             showVideo ->
                                 // 여러 동영상을 이어서 반복 재생
                                 VideoBackground(
@@ -262,8 +264,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding),
-                        incomingYouTube = sharedYouTube,
-                        onIncomingYouTubeConsumed = { sharedYouTube = null },
+                        incomingWeb = sharedWeb,
+                        onIncomingWebConsumed = { sharedWeb = null },
                         music = music,
                         video = videoBackground,
                         inPip = inPip,
@@ -324,6 +326,8 @@ class MainActivity : ComponentActivity() {
     private var inMultiWindow by mutableStateOf(false)
 
     override fun onResume() {
+        // 설정 화면에서 돌아옴 → 권한 설정 창이 다시 점검
+        com.example.clock.ui.PermissionGuide.tick++
         super.onResume()
         inMultiWindow = isInMultiWindowMode && !isInPictureInPictureMode
         // 출근·귀가를 감지했는데 시계가 바로 못 열렸던 경우("다른 앱 위에 표시" 권한 없음 등) → 지금 인사·앱 실행
@@ -358,8 +362,8 @@ class MainActivity : ComponentActivity() {
         inPip = isInPictureInPictureMode
     }
 
-    /** 다른 앱에서 공유받은 유튜브 주소 → 유튜브 창에 채워짐. */
-    private var sharedYouTube by mutableStateOf<String?>(null)
+    /** 다른 앱에서 공유받은 인터넷 주소 → 인터넷 주소 창에 채워짐. */
+    private var sharedWeb by mutableStateOf<String?>(null)
 
     /** 음악 재생기: 화면 회전으로 액티비티가 다시 만들어져도 유지. */
     private val music: MusicViewModel by viewModels()
@@ -370,22 +374,34 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AutoUi.appVisible = true
+        // 앱이 꺼져 있는 동안 생긴 "30분 지남" 팝업도 다시 읽어 띄움
+        com.example.clock.chime.MedLatePopup.version++
         // 잠들기 타이머로 소리를 모두 끈 뒤 앱을 다시 열면 → 동영상·유튜브 소리를 원래대로
         // (음악·백색 소음은 멈춘 채로, 사용자가 다시 켤 때 나옴)
         SleepTimer.releaseSoundOff()
         music.onAppShown()
+        // 앱으로 돌아옴 → 메인 화면 밖 재생 알림 끄기 (소리는 그대로 이어짐)
+        com.example.clock.ui.BackgroundSound.onAppShown(this)
         videoBackground.onAppShown()
         WhiteNoise.onAppShown()
+    }
+
+    override fun onDestroy() {
+        // 화면이 완전히 닫히면 (회전 제외) 음악 재생기도 사라지므로 연결을 끊음
+        if (!isChangingConfigurations && com.example.clock.ui.BackgroundSound.music === music) {
+            com.example.clock.ui.BackgroundSound.music = null
+        }
+        super.onDestroy()
     }
 
     override fun onStop() {
         super.onStop()
         AutoUi.appVisible = false
-        // 화면 회전 때문에 잠깐 멈추는 경우는 제외하고, 앱을 나가면 음악·백색 소음 일시정지
+        // 화면 회전 때문에 잠깐 멈추는 경우는 제외하고, 앱을 나가면 동영상 배경 일시정지 (음악·백색 소음은 계속)
         if (!isChangingConfigurations) {
-            music.onAppHidden()
             videoBackground.onAppHidden()
-            WhiteNoise.onAppHidden()
+            // 음악·백색 소음은 멈추지 않고 계속 (알림 [정지] 로 멈춤). 동영상 배경은 화면용이라 멈춤
+            com.example.clock.ui.BackgroundSound.onAppHidden(this)
             Flashlight.turnOff(this) // 손전등은 앱을 나가면 끔 (배터리·발열)
             clearShowWhenLocked()
         }
@@ -486,6 +502,8 @@ class MainActivity : ComponentActivity() {
         val auto = AutoStore.load(this)
         when (event) {
             AutoEvent.MEDICINE -> com.example.clock.ui.MedicineUi.open = true
+            // 30분 지남 팝업: 저장된 목록을 다시 읽어 메인 화면에 띄움
+            AutoEvent.MEDICINE_LATE -> com.example.clock.chime.MedLatePopup.version++
             AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF -> {
                 AlarmTone.start(this)
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
@@ -505,9 +523,8 @@ class MainActivity : ComponentActivity() {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
                 when (auto.relaxKind) {
                     RelaxKind.Music -> if (auto.relaxMusic.isNotEmpty()) music.play(auto.relaxMusic.map { Uri.parse(it) })
-                    RelaxKind.YouTube -> if (auto.relaxYoutube.isNotBlank()) {
-                        updateSettings(settings.copy(youtubeUrl = auto.relaxYoutube, youtubeSound = true))
-                    }
+                    // 유튜브: 유튜브 앱으로 엶 (앱 자체의 팝업 화면이 더 쓰기 좋음)
+                    RelaxKind.YouTube -> if (auto.relaxYoutube.isNotBlank()) openYouTube(auto.relaxYoutube)
                 }
             }
         }
@@ -533,11 +550,22 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent?.action != Intent.ACTION_SEND) return
-        val url = extractYouTubeUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
+        // 인터넷 주소 공유 → 인터넷 배경 주소 창
+        val url = extractWebUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
         if (url != null) {
-            sharedYouTube = url
+            sharedWeb = url
         } else {
-            Toast.makeText(this, R.string.youtube_invalid, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.web_invalid, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** relax 모드 유튜브: 주소를 유튜브 앱(없으면 브라우저)으로 엶. */
+    private fun openYouTube(url: String) {
+        val u = if (url.startsWith("http")) url else "https://$url"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, R.string.youtube_not_found, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -2,7 +2,6 @@ package com.example.clock.ui
 
 import android.Manifest
 import android.app.Activity
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -28,11 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
@@ -50,6 +51,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -193,6 +196,15 @@ fun MedicineDialog(onDismiss: () -> Unit) {
         }
     }
 
+    // 미리 알림 소리 파일 고르기
+    val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        s = s.copy(remind = s.remind.copy(soundUri = uri.toString(), soundName = queryDisplayName(context, uri), sound = true))
+    }
+
     // 알림 권한 (Android 13+): 약 알림이 보이도록. 저장할 때 한 번 물음
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun save() {
@@ -229,6 +241,7 @@ fun MedicineDialog(onDismiss: () -> Unit) {
                     s = s,
                     onChange = { s = it },
                     onReset = { confirmReset = true },
+                    onPickSound = { pickSound.launch(arrayOf("audio/*")) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -382,7 +395,7 @@ private fun StepButton(icon: ImageVector, enabled: Boolean, onClick: () -> Unit)
 
 /** 스크롤 목록: 오늘 카드 → 시각 카드 → 날짜별 회차 카드 → 기록 초기화. */
 @Composable
-private fun DoseList(s: MedSchedule, onChange: (MedSchedule) -> Unit, onReset: () -> Unit, modifier: Modifier) {
+private fun DoseList(s: MedSchedule, onChange: (MedSchedule) -> Unit, onReset: () -> Unit, onPickSound: () -> Unit, modifier: Modifier) {
     val today = LocalDate.now().toEpochDay()
     // 오늘부터 앞으로의 날 → 위에, 지난 날 → 맨 아래 "지난 기록" (최근 것부터)
     val upcoming = remember(s.startDay, s.lastDay(), today) { (maxOf(s.startDay, today)..s.lastDay()).toList() }
@@ -402,6 +415,7 @@ private fun DoseList(s: MedSchedule, onChange: (MedSchedule) -> Unit, onReset: (
     ) {
         item { TodayCard(s, next) }
         item { SlotTimeCards(s, onChange) }
+        item { RemindCard(s, onChange, onPickSound) }
         items(upcoming, key = { it }) { day ->
             DayGroup(s, day, today, now, next, onChange)
         }
@@ -490,7 +504,20 @@ private fun TodayCard(s: MedSchedule, next: Pair<Long, MedSlot>?) {
 /** 시각 카드 4개 (아침·점심·저녁·심야, 2 × 2): 아이콘 + 시각 (누르면 시각 고르기) + 스위치 (끄면 그때는 안 먹음). */
 @Composable
 private fun SlotTimeCards(s: MedSchedule, onChange: (MedSchedule) -> Unit) {
-    val context = LocalContext.current
+    // 시각 바꾸기 창 (아나로그 시계 대신 시·분 목록에서 누르기)
+    var editing by remember { mutableStateOf<MedSlot?>(null) }
+    editing?.let { slot ->
+        val i = slot.ordinal
+        TimeListDialog(
+            title = stringResource(slot.label),
+            minutes = s.minutes[i],
+            onPick = { v ->
+                onChange(s.copy(minutes = s.minutes.toMutableList().also { it[i] = v }))
+                editing = null
+            },
+            onDismiss = { editing = null },
+        )
+    }
     Column {
         Text(
             stringResource(R.string.med_times_header),
@@ -510,11 +537,7 @@ private fun SlotTimeCards(s: MedSchedule, onChange: (MedSchedule) -> Unit) {
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (on) CardBg else CardBg.copy(alpha = 0.5f))
-                        .clickable(enabled = on) {
-                            TimePickerDialog(context, { _, h, min ->
-                                onChange(s.copy(minutes = s.minutes.toMutableList().also { it[i] = h * 60 + min }))
-                            }, m / 60, m % 60, false).show()
-                        }
+                        .clickable(enabled = on) { editing = slot }
                         .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -564,6 +587,187 @@ private fun SlotTimeCards(s: MedSchedule, onChange: (MedSchedule) -> Unit) {
             }
            }
           }
+        }
+    }
+}
+
+/**
+ * 시각 고르기 창: 왼쪽 "시" 목록 (오전 12시 ~ 오후 11시), 오른쪽 "분" 목록 (5분 간격), 위에 고른 시각을 크게.
+ * 아나로그 시계 바늘을 끄는 방식은 손놀림이 둔한 분께 어려워서, 큰 글자 줄을 누르기만 하면 되게 함.
+ */
+@Composable
+private fun TimeListDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    var h by remember { mutableStateOf(minutes / 60) }
+    var m by remember { mutableStateOf(minutes % 60) }
+    // 5분 간격 + 예전에 고른 값이 5분 단위가 아니면 그 값도
+    val minuteList = remember { ((0..55 step 5) + (minutes % 60)).distinct().sorted() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        titleContentColor = Ink,
+        textContentColor = Ink,
+        title = { Text(title, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column {
+                Text(
+                    timeText(h * 60 + m),
+                    fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Ink,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().height(330.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PickList(
+                        header = "시", items = (0..23).toList(), selected = h, onSelect = { h = it },
+                        label = { v -> "${if (v < 12) "오전" else "오후"} ${hour12(v)}시" },
+                        modifier = Modifier.weight(1.3f),
+                    )
+                    PickList(
+                        header = "분", items = minuteList, selected = m, onSelect = { m = it },
+                        label = { v -> "%02d분".format(v) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onPick(h * 60 + m) },
+                colors = ButtonDefaults.buttonColors(containerColor = Dark, contentColor = Color.White),
+            ) { Text(stringResource(android.R.string.ok), fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.med_cancel), color = Ink, fontSize = 17.sp) }
+        },
+    )
+}
+
+/** 세로 목록 하나 (큰 글자 줄, 고른 줄 = 진한 바탕). 열면 고른 줄이 보이게 스크롤. */
+@Composable
+private fun PickList(
+    header: String,
+    items: List<Int>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    label: (Int) -> String,
+    modifier: Modifier,
+) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (items.indexOf(selected) - 2).coerceAtLeast(0))
+    Column(modifier.fillMaxSize()) {
+        Text(header, fontSize = 13.sp, color = SubInk, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+        LazyColumn(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(Color.White),
+            state = state,
+        ) {
+            items(items) { v ->
+                val sel = v == selected
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (sel) Dark else Color.Transparent)
+                        .clickable { onSelect(v) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label(v), fontSize = 20.sp, maxLines = 1,
+                        fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.Normal,
+                        color = if (sel) Color.White else Ink,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 메인 화면 팝업: "약 먹을 시간이 30분 지났어요" + 놓친 회차들 (큰 글자).
+ * [확인] 을 눌러야만 닫힘 (뒤로가기·바깥 누르기로는 안 닫힘). 앱을 껐다 켜도 [확인] 전까지 다시 뜸.
+ */
+@Composable
+fun MedicineLatePopup() {
+    val context = LocalContext.current
+    val keys = remember(com.example.clock.chime.MedLatePopup.version) { MedStore.latePopups(context) }
+    if (keys.isEmpty()) return
+    val s = remember(keys) { MedStore.load(context) }
+    // "회차 글자" (날짜:때) → 날짜·때 순서대로
+    val doses = keys.mapNotNull { k ->
+        val day = k.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+        val slot = MedSlot.entries.getOrNull(k.substringAfter(':').toIntOrNull() ?: -1) ?: return@mapNotNull null
+        day to slot
+    }.sortedWith(compareBy({ it.first }, { it.second.ordinal }))
+    // 가로 화면은 높이가 낮으므로 아이콘을 빼고, 내용은 스크롤 ([확인] 버튼은 늘 보임)
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    AlertDialog(
+        onDismissRequest = {}, // [확인] 으로만 닫힘
+        // 가로 화면은 창을 넓게 (날짜·시각이 한 줄에 들어가게)
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = !landscape),
+        modifier = if (landscape) Modifier.widthIn(max = 640.dp).padding(horizontal = 24.dp) else Modifier,
+        containerColor = PageBg,
+        titleContentColor = Ink,
+        textContentColor = Ink,
+        icon = if (landscape) null else {
+            { Icon(Icons.Filled.Medication, contentDescription = null, tint = LateRed, modifier = Modifier.size(40.dp)) }
+        },
+        title = { Text(stringResource(R.string.med_late_title), fontSize = if (landscape) 21.sp else 24.sp, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                doses.forEach { (day, slot) ->
+                    val date = LocalDate.ofEpochDay(day)
+                    val m = s.minutes[slot.ordinal]
+                    // 한 줄: ☀ 11월 29일 아침 · 오전 7:30
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(slotIcon(slot), contentDescription = null, tint = Ink, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${date.monthValue}월 ${date.dayOfMonth}일 ${stringResource(slot.label)} · ${timeText(m)}",
+                            fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Text("아직 확인 체크를 하지 않았어요. 약을 드셨는지 확인해 주세요.", fontSize = 17.sp)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { MedStore.clearLatePopups(context) },
+                colors = ButtonDefaults.buttonColors(containerColor = Dark, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 12.dp),
+            ) { Text("확인", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        },
+    )
+}
+
+/** 미리 알림 카드 (시간표 [수업 알림] 과 같은 방법: N분 전 · 알림 / 팝업창 / 소리 · 소리 파일 · 테스트). */
+@Composable
+private fun RemindCard(s: MedSchedule, onChange: (MedSchedule) -> Unit, onPickSound: () -> Unit) {
+    // 흰 바탕 창용 밝은 테마 (앱은 검은 테마라 글자·버튼이 흐리게 보이므로)
+    MaterialTheme(colorScheme = lightColorScheme(primary = Dark, onSurface = Ink, onSurfaceVariant = SubInk)) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBg).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Ink) {
+                AlertRow(
+                    label = "미리 알림",
+                    a = s.remind,
+                    onChange = { onChange(s.copy(remind = it)) },
+                    onPickSound = onPickSound,
+                    accent = Dark,
+                    testText = "약 먹기 ${s.remind.minutesBefore}분 전 · 미리 알림 테스트",
+                )
+                Text("정한 시각보다 미리 알려 드립니다. 30분이 지나도 체크하지 않으면 한 번 더 알려 드려요.", fontSize = 12.sp, color = SubInk)
+            }
         }
     }
 }

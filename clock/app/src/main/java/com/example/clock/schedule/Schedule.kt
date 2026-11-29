@@ -103,7 +103,32 @@ data class Timetables(
     val schoolAlert: AlertSetting = AlertSetting(minutesBefore = 5),
     val academies: List<ClassTable> = List(ACADEMY_COUNT) { defaultAcademy() },
     val academyAlert: AlertSetting = AlertSetting(minutesBefore = 10),
-)
+    /** 수업 녹음: 수업 시작 시각에 기본 녹음 앱을 엶 (학교 / 학원 따로). */
+    val schoolRecord: Boolean = false,
+    val academyRecord: Boolean = false,
+    /** 일시 적용 보류 (근무 / 학교 / 학원 따로): 설정은 그대로 두고 시계 화면 표시·알림·녹음에서 뺌. */
+    val workPaused: Boolean = false,
+    val schoolPaused: Boolean = false,
+    val academyPaused: Boolean = false,
+    /** 보류 마감 시각 (밀리초, 0 = 마감 없음). 이 시각부터는 저절로 다시 적용. */
+    val workPauseUntil: Long = 0L,
+    val schoolPauseUntil: Long = 0L,
+    val academyPauseUntil: Long = 0L,
+) {
+    /** [atMs] 시각에 보류 중인지 (보류 켜짐 + 마감 전). */
+    fun workHeld(atMs: Long) = held(workPaused, workPauseUntil, atMs)
+    fun schoolHeld(atMs: Long) = held(schoolPaused, schoolPauseUntil, atMs)
+    fun academyHeld(atMs: Long) = held(academyPaused, academyPauseUntil, atMs)
+
+    /** 마감이 지난 보류는 끈 상태로 (설정 창·메뉴 표시용). */
+    fun expirePauses(nowMs: Long = System.currentTimeMillis()) = copy(
+        workPaused = workHeld(nowMs), workPauseUntil = if (workHeld(nowMs)) workPauseUntil else 0L,
+        schoolPaused = schoolHeld(nowMs), schoolPauseUntil = if (schoolHeld(nowMs)) schoolPauseUntil else 0L,
+        academyPaused = academyHeld(nowMs), academyPauseUntil = if (academyHeld(nowMs)) academyPauseUntil else 0L,
+    )
+}
+
+private fun held(paused: Boolean, until: Long, atMs: Long) = paused && (until <= 0L || atMs < until)
 
 const val ACADEMY_COUNT = 3
 
@@ -145,7 +170,8 @@ object ScheduleStore {
 
     fun load(context: Context): Timetables {
         val raw = prefs(context).getString("json", null) ?: return Timetables()
-        return runCatching { fromJson(JSONObject(raw)) }.getOrElse { Timetables() }
+        // 마감이 지난 보류는 꺼진 것으로 읽음 (저절로 재적용)
+        return runCatching { fromJson(JSONObject(raw)).expirePauses() }.getOrElse { Timetables() }
     }
 
     /** 저장하고 다음 알림을 다시 맞춤. */
@@ -201,6 +227,9 @@ object ScheduleStore {
         )
         .put("school", tableJson(t.school)).put("schoolAlert", alertJson(t.schoolAlert))
         .put("academies", JSONArray(t.academies.map { tableJson(it) })).put("academyAlert", alertJson(t.academyAlert))
+        .put("schoolRecord", t.schoolRecord).put("academyRecord", t.academyRecord)
+        .put("workPaused", t.workPaused).put("schoolPaused", t.schoolPaused).put("academyPaused", t.academyPaused)
+        .put("workPauseUntil", t.workPauseUntil).put("schoolPauseUntil", t.schoolPauseUntil).put("academyPauseUntil", t.academyPauseUntil)
 
     private fun fromJson(o: JSONObject): Timetables {
         val d = Timetables()
@@ -223,6 +252,14 @@ object ScheduleStore {
             schoolAlert = alert(o.optJSONObject("schoolAlert"), d.schoolAlert),
             academies = List(ACADEMY_COUNT) { i -> table(ac?.optJSONObject(i), d.academies[i]) },
             academyAlert = alert(o.optJSONObject("academyAlert"), d.academyAlert),
+            schoolRecord = o.optBoolean("schoolRecord", false),
+            academyRecord = o.optBoolean("academyRecord", false),
+            workPaused = o.optBoolean("workPaused", false),
+            schoolPaused = o.optBoolean("schoolPaused", false),
+            academyPaused = o.optBoolean("academyPaused", false),
+            workPauseUntil = o.optLong("workPauseUntil", 0L),
+            schoolPauseUntil = o.optLong("schoolPauseUntil", 0L),
+            academyPauseUntil = o.optLong("academyPauseUntil", 0L),
         )
     }
 }
@@ -251,13 +288,19 @@ fun slots(t: Timetables, from: LocalDate, days: Int): List<Slot> {
         val base = date.atStartOfDay(zone)
         val epoch = date.toEpochDay()
         t.work.days[di].takeIf { it.on && it.end > it.start && dayVisible(di, t.work.sat, t.work.sun) }?.let { w ->
-            out += Slot(SlotKind.Work, w.place.ifBlank { "근무" }, "", base.plusMinutes(w.start.toLong()), base.plusMinutes(w.end.toLong()), "w:$epoch")
+            val start = base.plusMinutes(w.start.toLong())
+            // 보류 중에 시작하는 일정은 뺌 (마감 뒤에 시작하는 것은 그대로 → 저절로 재적용)
+            if (!t.workHeld(start.toInstant().toEpochMilli())) {
+                out += Slot(SlotKind.Work, w.place.ifBlank { "근무" }, "", start, base.plusMinutes(w.end.toLong()), "w:$epoch")
+            }
         }
         fun addTable(table: ClassTable, kind: SlotKind, prefix: String, keyBase: String) {
             if (!dayVisible(di, table.sat, table.sun)) return
             table.periods.forEachIndexed { p, pr ->
                 val c = table.cells[p][di]
                 if (!c.hasClass || pr.end <= pr.start) return@forEachIndexed
+                val startMs = base.plusMinutes(pr.start.toLong()).toInstant().toEpochMilli()
+                if (if (kind == SlotKind.School) t.schoolHeld(startMs) else t.academyHeld(startMs)) return@forEachIndexed
                 val room = c.room.ifBlank { if (kind == SlotKind.School) table.dayNames[di] else "" }
                 val detail = listOf(room, c.teacher).filter { it.isNotBlank() }.joinToString(" · ")
                 out += Slot(kind, "$prefix${pr.name} ${c.subject}".trim(), detail, base.plusMinutes(pr.start.toLong()), base.plusMinutes(pr.end.toLong()), "$keyBase:$epoch:$p")
@@ -275,8 +318,11 @@ fun slots(t: Timetables, from: LocalDate, days: Int): List<Slot> {
 /** 시계 화면 왼쪽 위: 지금 상황 + 다음 일정 (일정이 하나도 없으면 null). */
 data class ScheduleStatus(val now: String, val next: String?)
 
-fun scheduleStatus(t: Timetables, at: ZonedDateTime = ZonedDateTime.now()): ScheduleStatus? {
-    if (!t.work.any && !t.school.any && t.academies.none { it.any }) return null
+fun scheduleStatus(t0: Timetables, at: ZonedDateTime = ZonedDateTime.now()): ScheduleStatus? {
+    // 지금 보류 중인 것은 없는 것으로 봄 (마감이 지났으면 다시 보임)
+    val nowMs = at.toInstant().toEpochMilli()
+    val t = t0.expirePauses(nowMs)
+    if (!(t.work.any && !t.workHeld(nowMs)) && !(t.school.any && !t.schoolHeld(nowMs)) && !(t.academies.any { it.any } && !t.academyHeld(nowMs))) return null
     val all = slots(t, at.toLocalDate(), 8)
     val active = all.filter { !it.start.isAfter(at) && it.end.isAfter(at) }
     val now = if (active.isEmpty()) "쉬는 시간" else active.joinToString("  ·  ") { s ->
@@ -302,14 +348,24 @@ fun scheduleStatus(t: Timetables, at: ZonedDateTime = ZonedDateTime.now()): Sche
 
 // ─────────────────────────────── 알림 ───────────────────────────────
 
-/** 울릴 알림 하나. */
-data class AlertItem(val key: String, val atMs: Long, val setting: AlertSetting, val text: String)
+/** 울릴 알림 하나. [record] 면 알림 대신 기본 녹음 앱을 엶 (수업 녹음). */
+data class AlertItem(val key: String, val atMs: Long, val setting: AlertSetting, val text: String, val record: Boolean = false)
 
 /** [from] 부터 [days] 일 동안의 알림들. */
 fun alertItems(t: Timetables, from: LocalDate, days: Int): List<AlertItem> {
     val out = mutableListOf<AlertItem>()
     for (s in slots(t, from, days)) {
         val time = hhmm(s.start.hour * 60 + s.start.minute)
+        // 수업 녹음: 수업 시작 시각에 녹음 앱 열기
+        val record = when (s.kind) {
+            SlotKind.School -> t.schoolRecord
+            SlotKind.Academy -> t.academyRecord
+            SlotKind.Work -> false
+        }
+        if (record) {
+            out += AlertItem("${s.key}:r", s.start.toInstant().toEpochMilli(), RECORD_SETTING,
+                "${if (s.kind == SlotKind.School) "수업" else "학원"} 녹음 · ${s.title} $time", record = true)
+        }
         when (s.kind) {
             SlotKind.Work -> {
                 t.work.startAlert.takeIf { it.enabled }?.let { a ->
@@ -331,7 +387,29 @@ fun alertItems(t: Timetables, from: LocalDate, days: Int): List<AlertItem> {
             }
         }
     }
-    return out.filter { it.setting.notify || it.setting.popup || it.setting.sound }.sortedBy { it.atMs }
+    return out.filter { it.record || it.setting.notify || it.setting.popup || it.setting.sound }.sortedBy { it.atMs }
+}
+
+/** 수업 녹음 항목용 (알림·팝업·소리 없음). */
+private val RECORD_SETTING = AlertSetting(enabled = true, notify = false, popup = false, sound = false)
+
+/** 기본 녹음 앱 열기 ([수업 녹음]). 삼성 음성 녹음 → 표준 "녹음" 화면 순. */
+object Recorder {
+    private const val SAMSUNG_RECORDER = "com.sec.android.app.voicenote"
+
+    fun intent(context: Context): Intent? {
+        val pm = context.packageManager
+        pm.getLaunchIntentForPackage(SAMSUNG_RECORDER)?.let { return it }
+        val std = Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION)
+        return std.takeIf { it.resolveActivity(pm) != null }
+    }
+
+    /** 녹음 앱을 앞으로 (백그라운드면 [ClockWaker.launch]: 권한이 없으면 알림 → 누르면 열림). 못 찾으면 false. */
+    fun open(context: Context, title: String): Boolean {
+        val i = intent(context) ?: return false
+        ClockWaker.launch(context, i, title)
+        return true
+    }
 }
 
 /** 다음 알림 시각에 [ScheduleReceiver] 가 깨어나도록 정확한 알람을 맞춤 (시보·약 알람과 따로). */
@@ -378,6 +456,10 @@ object ScheduleAlarm {
 
     /** 알림 하나 처리: 알림(알림창) · 팝업창(시계 화면 + 위쪽 안내) · 소리. [테스트] 도 이것을 씀. */
     fun fire(context: Context, item: AlertItem) {
+        if (item.record) {
+            Recorder.open(context, item.text)
+            return
+        }
         val s = item.setting
         if (s.notify) notify(context, item)
         if (s.sound) {

@@ -3,7 +3,7 @@
 
     <!-- 시스템 시계 앱의 알람 화면을 여는 데 필요 (일반 권한, 사용자 동의 창 없음) -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- 유튜브 영상 배경 재생 -->
+    <!-- 인터넷 배경 (내장 WebView) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 위젯 두 번 누르기 → 긴급 연락처로 바로 전화 (거부하면 전화 앱에 번호만 띄움) -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
@@ -32,6 +32,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 위 권한이 없을 때 대신: 화면이 꺼져 있으면 알람처럼 전체 화면으로 시계를 엶 -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- 시작할 때 권한 설정 창: "배터리 제한 없음" 을 묻는 시스템 창 (알람 시계 앱이라 허용되는 용도) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 자체 화면 분할 앱 목록에 삼성 홈 화면의 폴더(그룹)를 보여 주려고 홈 화면 배치를 읽음.
          삼성 홈(One UI Home)이 다른 앱용으로 열어 둔 읽기 권한 (일반 권한, 사용자 동의 창 없음).
          삼성 폰이 아니면 권한이 없는 것과 같아서 폴더 없이 앱 목록만 보임. -->
@@ -45,6 +47,11 @@
         <!-- 기본 시계 앱 찾기 ([시간표...] → 알람/스톱워치/타이머) -->
         <intent>
             <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+        <!-- 수업 녹음: 기본 녹음 앱 찾기 (삼성 음성 녹음 → 표준 녹음 화면) -->
+        <package android:name="com.sec.android.app.voicenote" />
+        <intent>
+            <action android:name="android.provider.MediaStore.RECORD_SOUND" />
         </intent>
         <!-- 삼성 홈 화면 배치 (폴더) 읽기 -->
         <provider android:authorities="com.sec.android.app.launcher.settings" />
@@ -71,7 +78,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 유튜브 앱 등에서 "공유 → 시계" 로 영상 주소를 받음 -->
+            <!-- 브라우저 등에서 "공유 → 시계" 로 인터넷 주소를 받음 → 인터넷 배경 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -129,6 +136,12 @@
         <!-- 시보 연주 (앱이 꺼져 있어도) -->
         <service
             android:name=".chime.ChimeService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 메인 화면을 나가도 음악·백색 소음 계속 재생 (알림 [정지]) -->
+        <service
+            android:name=".ui.BackgroundSoundService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

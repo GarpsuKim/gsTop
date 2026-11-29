@@ -193,6 +193,8 @@ object AutoEvent {
     const val RELAX = "relax"
     /** 시간표 알림의 팝업창 (출근·퇴근·수업 몇 분 전). */
     const val SCHEDULE = "schedule"
+    /** 약 먹을 시간 30분 지남: 메인 화면 팝업 ([확인] 을 눌러야 닫힘). 폰을 쓰는 중이어도 시계를 앞으로. */
+    const val MEDICINE_LATE = "medicine_late"
 }
 
 /** 화면에 보여 줄 것 (MainActivity·시계 화면이 읽음). */
@@ -260,7 +262,8 @@ object ClockWaker {
     fun launch(context: Context, target: Intent, title: String) {
         wakeScreen(context)
         target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Settings.canDrawOverlays(context)) {
+        // 권한이 있거나, 시계가 화면에 보이면 (보이는 앱은 다른 화면을 열 수 있음) 바로 열기
+        if (Settings.canDrawOverlays(context) || AutoUi.appVisible) {
             try {
                 context.startActivity(target)
                 return
@@ -306,6 +309,7 @@ object ClockWaker {
             AutoEvent.HOME -> R.string.auto_home_hello
             AutoEvent.RELAX -> R.string.auto_relax_hello
             AutoEvent.MEDICINE -> R.string.med_now_title
+            AutoEvent.MEDICINE_LATE -> R.string.med_late_title
             else -> R.string.app_name
         },
     )

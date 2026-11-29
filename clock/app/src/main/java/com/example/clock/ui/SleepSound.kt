@@ -53,7 +53,7 @@ enum class NoiseLevel(@StringRes val label: Int, val volume: Float) {
 /**
  * 백색 소음 재생기 (앱 전체에 하나, 화면 회전에도 끊기지 않음).
  * 따로 스레드에서 소리를 조금씩 만들어 AudioTrack 에 흘려 넣음 (22kHz 모노).
- * 앱이 화면에서 사라지면 멈췄다가 돌아오면 이어서 ([onAppHidden] / [onAppShown], 음악과 같음).
+ * 메인 화면을 나가도 계속 나옴 ([BackgroundSound] 서비스, 알림 [정지] 로 멈춤).
  */
 object WhiteNoise {
     /** 지금 나오는 종류 (null = 꺼짐). */

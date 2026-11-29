@@ -72,7 +72,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -171,8 +171,7 @@ private const val KEY_DIGITAL_BOLD = "digital_bold"
 private const val KEY_DIGITAL_NEON = "digital_neon"
 private const val KEY_BACKGROUND_VERSION = "background_version"
 private const val KEY_DIGITAL_SCROLL = "digital_scroll"
-private const val KEY_YOUTUBE_URL = "youtube_url"
-private const val KEY_YOUTUBE_SOUND = "youtube_sound"
+private const val KEY_WEB_URL = "web_url"
 private const val KEY_VIDEO_URIS = "video_uris"
 private const val KEY_VIDEO_SOUND = "video_sound"
 private const val KEY_VIDEO_REPEAT = "video_repeat"
@@ -312,10 +311,9 @@ data class ClockSettings(
     val digitalScroll: DigitalScroll = DigitalScroll.Left,
     /** 0 = 검은 바탕, 그 외 = 배경 사진 있음 (바뀔 때마다 새 값 → 다시 불러옴). */
     val backgroundVersion: Long = 0L,
-    /** 유튜브 배경 주소 ("" = 꺼짐). 켜져 있으면 사진 배경보다 우선. */
-    val youtubeUrl: String = "",
-    val youtubeSound: Boolean = true,
-    /** 배경(동영상) 목록 (비어 있으면 꺼짐). 우선순위: 유튜브 > 동영상 > 이미지. */
+    /** 인터넷 배경 주소 ("" = 꺼짐). 켜져 있으면 동영상·사진 배경보다 우선. */
+    val webUrl: String = "",
+    /** 배경(동영상) 목록 (비어 있으면 꺼짐). 우선순위: 인터넷 > 동영상 > 이미지. */
     val videoUris: List<String> = emptyList(),
     val videoSound: Boolean = true,
     /** true = 목록 전체 무한 반복, false = 한 번씩만 재생하고 마지막 화면에서 멈춤. */
@@ -364,9 +362,9 @@ data class ClockSettings(
     val nightBrightness: NightBrightness = NightBrightness.Normal,
     val nightOffTimer: NightOffTimer = NightOffTimer.Never,
 ) {
-    /** 이미지·동영상·유튜브 배경이 모두 꺼진 검은 배경인지. */
+    /** 이미지·동영상·인터넷 배경이 모두 꺼진 검은 배경인지. */
     val isBlackBackground: Boolean
-        get() = backgroundVersion == 0L && videoUris.isEmpty() && parseYouTube(youtubeUrl) == null
+        get() = backgroundVersion == 0L && videoUris.isEmpty() && normalizeWebUrl(webUrl) == null
 }
 
 /**
@@ -412,8 +410,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         digitalNeon = p.getBoolean(KEY_DIGITAL_NEON, d.digitalNeon),
         digitalScroll = DigitalScroll.entries.getOrElse(p.getInt(KEY_DIGITAL_SCROLL, d.digitalScroll.ordinal)) { d.digitalScroll },
         backgroundVersion = p.getLong(KEY_BACKGROUND_VERSION, d.backgroundVersion),
-        youtubeUrl = p.getString(KEY_YOUTUBE_URL, d.youtubeUrl).orEmpty(),
-        youtubeSound = p.getBoolean(KEY_YOUTUBE_SOUND, d.youtubeSound),
+        webUrl = p.getString(KEY_WEB_URL, d.webUrl).orEmpty(),
         videoUris = p.getString(KEY_VIDEO_URIS, "").orEmpty().lines().filter { it.isNotBlank() },
         videoSound = p.getBoolean(KEY_VIDEO_SOUND, d.videoSound),
         videoRepeat = p.getBoolean(KEY_VIDEO_REPEAT, d.videoRepeat),
@@ -452,8 +449,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putBoolean(KEY_DIGITAL_NEON, s.digitalNeon)
         putInt(KEY_DIGITAL_SCROLL, s.digitalScroll.ordinal)
         putLong(KEY_BACKGROUND_VERSION, s.backgroundVersion)
-        putString(KEY_YOUTUBE_URL, s.youtubeUrl)
-        putBoolean(KEY_YOUTUBE_SOUND, s.youtubeSound)
+        putString(KEY_WEB_URL, s.webUrl)
         putString(KEY_VIDEO_URIS, s.videoUris.joinToString("\n"))
         putBoolean(KEY_VIDEO_SOUND, s.videoSound)
         putBoolean(KEY_VIDEO_REPEAT, s.videoRepeat)
@@ -490,8 +486,8 @@ fun ClockScreen(
     onSettingsChange: (ClockSettings) -> Unit,
     modifier: Modifier = Modifier,
     /** 다른 앱에서 "공유 → 시계" 로 받은 유튜브 주소 (없으면 null). */
-    incomingYouTube: String? = null,
-    onIncomingYouTubeConsumed: () -> Unit = {},
+    incomingWeb: String? = null,
+    onIncomingWebConsumed: () -> Unit = {},
     /** 음악 재생기 (화면 회전에도 유지되도록 액티비티의 ViewModel). */
     music: MusicViewModel? = null,
     /** 배경(동영상) 재생기 (재생 위치 슬라이더용). */
@@ -558,8 +554,8 @@ fun ClockScreen(
             widgetFullscreen = true
         }
     }
-    LaunchedEffect(incomingYouTube) {
-        if (incomingYouTube != null) {
+    LaunchedEffect(incomingWeb) {
+        if (incomingWeb != null) {
             controlsVisible = true
             widgetFullscreen = false
         }
@@ -820,8 +816,8 @@ fun ClockScreen(
                 // [🖼 배경 ▾] → 이미지 / 동영상 / 음악 / 유튜브 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
                     settings, onSettingsChange, video, music,
-                    incomingYouTube = incomingYouTube,
-                    onIncomingYouTubeConsumed = onIncomingYouTubeConsumed,
+                    incomingWeb = incomingWeb,
+                    onIncomingWebConsumed = onIncomingWebConsumed,
                 )
                 // [📅 달력] → 기본 브라우저로 음력 달력 페이지 (모든 모드 공통)
                 CalendarButton()
@@ -976,6 +972,8 @@ fun ClockScreen(
         if (aboutOpen && !inPip) AboutDialog(onDismiss = { aboutOpen = false })
         // 약 먹는 시간 관리 창 ([시보·알람] → 약 먹을 시간, 또는 30분 지남 알림을 눌러서)
         if (MedicineUi.open && !inPip) MedicineDialog(onDismiss = { MedicineUi.open = false })
+        // 약 먹을 시간 30분 지남 팝업: [확인] 을 눌러야만 닫힘 (축소 화면에서는 기다렸다가 돌아오면 띄움)
+        if (!inPip) MedicineLatePopup()
         // 자동 기능 설정 창 ([시보·알람] → 자동 기능)
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
@@ -1246,11 +1244,11 @@ private fun ModeMenu(
  *  - 이미지: 지금 사진 / 사진 선택(여러 장 = 슬라이드쇼) / 무한 반복 / 검은색 / 끄기
  *  - 동영상: 지금 파일 / 재생 위치 / 동영상 선택 / 무한 반복 / 소리 / 끄기   ([VideoBackgroundItems])
  *  - 음악:   현재 곡 / 재생 위치 / 재생·일시정지 / 다음 곡 / 다른 음악 / 끄기 ([MusicItems])
- *  - 유튜브: 유튜브 주소 입력… / 끄기 ([YouTubeItems])
+ *  - 인터넷: 인터넷 주소 입력… / 끄기 ([WebItems])
  *  - 백색 소음: 빗소리 / 파도 / 선풍기 / 백색 / 핑크 / 갈색 / ── 크기 / ── 끄기 ([WhiteNoiseItems])
  *  - 잠들기 타이머 (23분 남음): 15 ~ 120분 / 끄기 ([SleepTimerItems]) → 끝나면 모든 소리 끔
- * 고르기 창(사진·동영상·음악)과 유튜브 주소 입력 창은 메뉴가 닫혀도 동작하도록 메뉴 바깥(이 버튼)에 둔다.
- * [incomingYouTube]: 다른 앱에서 "공유 → 시계" 로 받은 유튜브 주소 → 주소 입력 창을 바로 엶.
+ * 고르기 창(사진·동영상·음악)과 인터넷 주소 입력 창은 메뉴가 닫혀도 동작하도록 메뉴 바깥(이 버튼)에 둔다.
+ * [incomingWeb]: 다른 앱에서 "공유 → 시계" 로 받은 인터넷 주소 → 주소 입력 창을 바로 엶.
  */
 @Composable
 private fun BackgroundButton(
@@ -1258,20 +1256,19 @@ private fun BackgroundButton(
     onSettingsChange: (ClockSettings) -> Unit,
     video: VideoBackgroundViewModel?,
     music: MusicViewModel?,
-    incomingYouTube: String? = null,
-    onIncomingYouTubeConsumed: () -> Unit = {},
+    incomingWeb: String? = null,
+    onIncomingWebConsumed: () -> Unit = {},
 ) {
-    val youTubeDialog = remember { YouTubeDialogState() }
-    val onYouTubeChange: (String, Boolean) -> Unit = { url, sound ->
-        onSettingsChange(settings.copy(youtubeUrl = url, youtubeSound = sound))
+    val webDialog = remember { WebDialogState() }
+    val onWebChange: (String) -> Unit = { url ->
+        onSettingsChange(settings.copy(webUrl = url))
     }
-    YouTubeDialogHost(
-        url = settings.youtubeUrl,
-        sound = settings.youtubeSound,
-        onChange = onYouTubeChange,
-        dialog = youTubeDialog,
-        incoming = incomingYouTube,
-        onIncomingConsumed = onIncomingYouTubeConsumed,
+    WebDialogHost(
+        url = settings.webUrl,
+        onChange = onWebChange,
+        dialog = webDialog,
+        incoming = incomingWeb,
+        onIncomingConsumed = onIncomingWebConsumed,
     )
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1288,12 +1285,12 @@ private fun BackgroundButton(
                 saved == 0 ->
                     Toast.makeText(context, R.string.background_failed, Toast.LENGTH_SHORT).show()
                 else -> {
-                    // 이미지를 고르면 그보다 위에 있는 동영상·유튜브 배경은 끔 (고른 사진이 바로 보이게)
+                    // 이미지를 고르면 그보다 위에 있는 동영상·인터넷 배경은 끔 (고른 사진이 바로 보이게)
                     latestOnChange(
                         latestSettings.copy(
                             backgroundVersion = System.currentTimeMillis(),
                             videoUris = emptyList(),
-                            youtubeUrl = "",
+                            webUrl = "",
                         ),
                     )
                     if (saved > 1) {
@@ -1403,18 +1400,17 @@ private fun BackgroundButton(
                 MusicItems(music, onPick = pickMusic, close = close)
             },
         )
-        // ── 유튜브 ──
+        // ── 인터넷 ──
         add(
             MenuSection(
-                title = R.string.youtube,
-                icon = Icons.Filled.SmartDisplay,
-                value = { onOff(settings.youtubeUrl.isNotBlank()) },
+                title = R.string.web,
+                icon = Icons.Filled.Language,
+                value = { onOff(settings.webUrl.isNotBlank()) },
             ) { close ->
-                YouTubeItems(
-                    url = settings.youtubeUrl,
-                    sound = settings.youtubeSound,
-                    onChange = onYouTubeChange,
-                    dialog = youTubeDialog,
+                WebItems(
+                    url = settings.webUrl,
+                    onChange = onWebChange,
+                    dialog = webDialog,
                     close = close,
                 )
             },
