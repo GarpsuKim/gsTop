@@ -101,6 +101,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -861,59 +863,7 @@ fun ClockScreen(
             ) { styleControls() }
         }
 
-        // 검은 배경일 때만 투명도 슬라이더 (폰 배경화면이 비침)
-        //  가로 화면 → 오른쪽에 세로로 (위로 = 투명), 위 버튼 줄과 아래 버튼 줄 사이 공간의 가운데.
-        //              그 공간이 좁으면 (가로 분할로 시계 쪽이 좁아 버튼이 2줄씩) 막대를 줄여서 버튼과 겹치지 않게
-        //  세로 화면 → 하단에 가로로 (오른쪽 = 투명), 시계 아래 끝과 아래 버튼 줄 사이 빈 칸의 가운데.
-        //              빈 칸이 모자라면 (세로 분할로 시계 쪽이 낮음) 아래 버튼 줄 바로 위에
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        AnimatedVisibility(
-            visible = showControls && settings.isBlackBackground,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val density = LocalDensity.current
-                val topControls = with(density) { topControlsPx.toDp() }
-                val bottomControls = with(density) { bottomControlsPx.toDp() }
-                val slider: @Composable (Modifier, Dp) -> Unit = { m, length ->
-                    TransparencySlider(
-                        value = settings.blackTransparency,
-                        onValueChange = { onSettingsChange(settings.copy(blackTransparency = it)) },
-                        modifier = m,
-                        horizontal = !landscape,
-                        length = length,
-                    )
-                }
-                if (landscape) {
-                    // 두 버튼 줄 사이 높이에서 아이콘·글자 자리를 빼고 남는 만큼 (최대 기본 길이)
-                    val room = maxHeight - topControls - bottomControls
-                    val length = (room - SliderExtraLength).coerceIn(SliderMinLength, SliderDefaultLength)
-                    Box(
-                        Modifier.fillMaxSize().padding(top = topControls, bottom = bottomControls),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) { slider(Modifier.padding(end = 4.dp), length) }
-                } else {
-                    // 시계는 화면 가운데, 폭에 꽉 찬 정사각형 (AnalogClockArea·BigDigitalClock 과 같은 여백)
-                    val clock = minOf(maxWidth, maxHeight) - DialPadding * 2
-                    val clockBottom = maxHeight / 2 + clock / 2
-                    val gap = maxHeight - bottomControls - clockBottom
-                    if (gap >= SliderRowHeight) {
-                        Box(
-                            Modifier.fillMaxWidth().padding(top = clockBottom).height(gap),
-                            contentAlignment = Alignment.Center,
-                        ) { slider(Modifier, SliderDefaultLength) }
-                    } else {
-                        // 빈 칸이 모자람 → 아래 버튼 줄 바로 위 (시계와 조금 겹쳐도 버튼·구분선에 잘리지 않게)
-                        Box(
-                            Modifier.fillMaxSize().padding(bottom = bottomControls),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) { slider(Modifier, SliderDefaultLength) }
-                    }
-                }
-            }
-        }
+        // 투명도 슬라이더는 [배경 ▾] → 투명도 로 옮김 (화면 위에는 두지 않음)
 
         // 열린 목록 메뉴는 별도 창이 아니라 이 화면 맨 위에 그림 (터치가 뒤로 새지 않도록)
         // 배터리 표시 (오른쪽 위): 버튼이 숨겨진 깨끗한 시계 화면에서만. 버튼을 보이면 상태바가 돌아오므로 감춤
@@ -982,6 +932,7 @@ fun ClockScreen(
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
         if (TimetableUi.open && !inPip) TimetableDialog(onDismiss = { TimetableUi.open = false })
+        if (!inPip) NaverDialogs()
         // 기념일 창 ([시보·알람] → 기념일)
         if (AnniversaryUi.open && !inPip) AnniversaryDialog(onDismiss = { AnniversaryUi.open = false })
 
@@ -1375,6 +1326,30 @@ private fun BackgroundButton(
                         BackgroundStore.clear(context)
                         onSettingsChange(settings.copy(backgroundVersion = 0L))
                     },
+                )
+            },
+        )
+        // ── 투명도 ── (검은 배경일 때만: 투명할수록 폰 배경화면이 비침). 끌어도 메뉴는 열려 있음
+        add(
+            MenuSection(
+                title = R.string.transparency,
+                icon = Icons.Filled.Wallpaper,
+                value = { "${(settings.blackTransparency * 100).roundToInt()}%" },
+            ) { _ ->
+                val black = settings.isBlackBackground
+                TransparencySlider(
+                    value = settings.blackTransparency,
+                    onValueChange = { if (black) onSettingsChange(settings.copy(blackTransparency = it)) },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    horizontal = true,
+                    length = SliderDefaultLength,
+                )
+                Text(
+                    if (black) "오른쪽으로 갈수록 투명 (폰 배경화면이 비침)"
+                    else "이미지·동영상·인터넷 배경을 쓰는 중에는 적용되지 않습니다 (검은 배경일 때만)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 300.dp),
                 )
             },
         )

@@ -1,0 +1,400 @@
+package com.example.clock.schedule
+
+import android.content.Context
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+/*
+ * 네이버 일정표 ([시보·알람] → 네이버 일정표)
+ *  - 다운로드 동기화: 네이버 CalDAV 서버에 ID·비밀번호로 접속해 모든 일정(.ics)을 받아 폰에 저장
+ *    (C:\tools\Calendar\NaverCal.java 와 같은 방식: principal → 캘린더 홈 → 캘린더 목록 → 일정 파일 GET)
+ *  - 지난 달 / 이번 달 / 다음 달 조회: 저장한 일정에서 그 달 것만 (반복 일정은 실제 날짜로 펼침)
+ *  - 알림 방식: 시간표 수업 알림과 같은 방식 (몇 분 전 · 알림 / 팝업창 / 소리), 종일 일정은 그날 오전 9시
+ *
+ * 알려진 제한 (NaverCal.java 와 같음): 반복은 DAILY / WEEKLY / MONTHLY / YEARLY 만, COUNT 무시,
+ * 시간대 없는 시각은 한국 시간으로 봄.
+ */
+
+/** 저장해 둔 일정 하나 (원문 그대로, 날짜 펼치기는 조회할 때). */
+data class NaverEvent(
+    val dtStart: String,          // 20261126 / 20261102T180000 / 20261102T090000Z
+    val rrule: String = "",
+    val exdates: Set<String> = emptySet(), // yyyyMMdd
+    val summary: String = "",
+    val location: String = "",
+) {
+    val allDay get() = dtStart.length == 8
+}
+
+/** 펼친 일정 하나 (그 날짜에 실제로 있는 것). [start] = 한국 시간 (종일은 그날 00:00). */
+data class NaverItem(val date: LocalDate, val start: LocalDateTime, val allDay: Boolean, val summary: String, val location: String) {
+    val time get() = if (allDay) "종일" else "%02d:%02d".format(start.hour, start.minute)
+
+    /** 2026-12-26(토)  종일  제목  @장소 */
+    fun line() = "%s(%s)  %s  %s".format(date, DAY_NAMES[date.dayOfWeek.value % 7], time, summary) +
+        if (location.isBlank()) "" else "  @$location"
+}
+
+object NaverCal {
+    private const val PREFS = "naver_cal"
+    private const val HOST = "https://caldav.calendar.naver.com"
+    val KST: ZoneId = ZoneId.of("Asia/Seoul")
+
+    /** 종일 일정 알림 시각 (그날 오전 9시). */
+    private const val ALL_DAY_ALERT_HOUR = 9
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** 바뀔 때마다 늘어남 → 화면이 다시 읽음. */
+    var version by mutableIntStateOf(0)
+        private set
+
+    /** 동기화 진행 상황 (null = 쉬는 중). */
+    var progress by mutableStateOf<String?>(null)
+        private set
+
+    /** 마지막 동기화 결과 안내 (성공 / 실패 이유). */
+    var lastMessage by mutableStateOf<String?>(null)
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // ── 로그인 정보 ──
+
+    fun savedId(context: Context): String = prefs(context).getString("id", "") ?: ""
+    fun savedPw(context: Context): String = prefs(context).getString("pw", "") ?: ""
+
+    fun saveLogin(context: Context, id: String, pw: String) {
+        prefs(context).edit().putString("id", id.trim()).putString("pw", pw).apply()
+        version++
+    }
+
+    // ── 알림 설정 ──
+
+    fun alert(context: Context): AlertSetting {
+        val o = prefs(context).getString("alert", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: return AlertSetting(minutesBefore = 30)
+        return AlertSetting(
+            enabled = o.optBoolean("enabled"), minutesBefore = o.optInt("min", 30),
+            notify = o.optBoolean("notify", true), popup = o.optBoolean("popup", true), sound = o.optBoolean("sound", true),
+            soundUri = o.optString("uri"), soundName = o.optString("uriName"),
+        )
+    }
+
+    fun saveAlert(context: Context, a: AlertSetting) {
+        val o = JSONObject().put("enabled", a.enabled).put("min", a.minutesBefore)
+            .put("notify", a.notify).put("popup", a.popup).put("sound", a.sound).put("uri", a.soundUri).put("uriName", a.soundName)
+        prefs(context).edit().putString("alert", o.toString()).apply()
+        version++
+        ScheduleAlarm.update(context)
+    }
+
+    // ── 저장한 일정 ──
+
+    fun events(context: Context): List<NaverEvent> {
+        val raw = prefs(context).getString("events", null) ?: return emptyList()
+        return runCatching {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                val ex = o.optJSONArray("ex")
+                NaverEvent(
+                    dtStart = o.getString("ds"), rrule = o.optString("rr"),
+                    exdates = if (ex == null) emptySet() else (0 until ex.length()).map { ex.getString(it) }.toSet(),
+                    summary = o.optString("sum"), location = o.optString("loc"),
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    /** 마지막 동기화 시각 (밀리초, 0 = 아직 안 함). */
+    fun lastSync(context: Context): Long = prefs(context).getLong("syncedAt", 0L)
+
+    private fun saveEvents(context: Context, list: List<NaverEvent>) {
+        val a = JSONArray(list.map {
+            JSONObject().put("ds", it.dtStart).put("rr", it.rrule).put("ex", JSONArray(it.exdates.toList()))
+                .put("sum", it.summary).put("loc", it.location)
+        })
+        prefs(context).edit().putString("events", a.toString()).putLong("syncedAt", System.currentTimeMillis()).apply()
+        version++
+        ScheduleAlarm.update(context)
+    }
+
+    // ── 조회 ──
+
+    /** [from]~[to] (둘 다 포함) 에 실제로 있는 일정들 (날짜·시각 순). */
+    fun items(events: List<NaverEvent>, from: LocalDate, to: LocalDate): List<NaverItem> {
+        val out = mutableListOf<NaverItem>()
+        for (e in events) {
+            val st = toDT(e.dtStart) ?: continue
+            val days = if (e.rrule.isBlank()) {
+                listOf(st.toLocalDate()).filter { !it.isBefore(from) && !it.isAfter(to) }
+            } else {
+                generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
+                    .filter { occurs(e.rrule, st.toLocalDate(), it) && it.format(DateTimeFormatter.BASIC_ISO_DATE) !in e.exdates }
+                    .toList()
+            }
+            for (d in days) out += NaverItem(d, d.atTime(st.toLocalTime()), e.allDay, e.summary, e.location)
+        }
+        return out.sortedWith(compareBy({ it.date }, { !it.allDay }, { it.start }))
+    }
+
+    /** 한 달 (오늘 기준 [offset] 달: -1 지난 달, 0 이번 달, 1 다음 달) 일정. */
+    fun month(context: Context, offset: Long): Pair<LocalDate, List<NaverItem>> {
+        val first = LocalDate.now(KST).withDayOfMonth(1).plusMonths(offset)
+        return first to items(events(context), first, first.withDayOfMonth(first.lengthOfMonth()))
+    }
+
+    /** 공유용 글자. */
+    fun monthText(first: LocalDate, list: List<NaverItem>): String = buildString {
+        append("네이버 일정 ${first.year}년 ${first.monthValue}월 (${list.size}건)\n\n")
+        if (list.isEmpty()) append("(일정 없음)\n")
+        list.forEach { append(it.line()).append('\n') }
+    }.trimEnd()
+
+    /** 시간표 알림과 함께 맞출 알림들 ([ScheduleAlarm] 이 씀). */
+    internal fun alertItems(context: Context, from: LocalDate, days: Int): List<AlertItem> {
+        val a = alert(context)
+        if (!a.enabled || !(a.notify || a.popup || a.sound)) return emptyList()
+        // 종일 일정은 그날 9시에, 시각 일정은 [minutesBefore] 분 전 (다음 날 이른 일정을 위해 하루 더 봄)
+        return items(events(context), from, from.plusDays(days.toLong())).map { n ->
+            val at = if (n.allDay) n.date.atTime(ALL_DAY_ALERT_HOUR, 0) else n.start.minusMinutes(a.minutesBefore.toLong())
+            val head = if (n.allDay) "오늘 일정" else "일정 ${a.minutesBefore}분 전"
+            val body = (if (n.allDay) "" else "${n.time} ") + n.summary + if (n.location.isBlank()) "" else " @${n.location}"
+            AlertItem("n:${n.date.toEpochDay()}:${n.time}:${n.summary.hashCode()}", at.atZone(KST).toInstant().toEpochMilli(), a, "$head · $body")
+        }
+    }
+
+    // ── 동기화 ──
+
+    /** 다운로드 동기화 시작 (화면을 닫아도 끝까지). 끝나면 [lastMessage]. */
+    fun sync(context: Context, id: String, pw: String) {
+        if (progress != null) return
+        val app = context.applicationContext
+        progress = "접속 중…"
+        lastMessage = null
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { download(id.trim(), pw) { p -> scope.launch { progress = p } } } }
+            result.onSuccess { list ->
+                saveEvents(app, list)
+                lastMessage = "동기화 완료: 일정 ${list.size}건"
+            }.onFailure { e ->
+                lastMessage = "동기화 실패: " + when {
+                    e.message?.contains("HTTP 401") == true -> "ID 또는 비밀번호가 맞지 않습니다 (2단계 인증을 쓰면 앱 비밀번호)"
+                    e is java.net.UnknownHostException -> "인터넷에 연결되어 있지 않습니다"
+                    else -> e.message ?: e.javaClass.simpleName
+                }
+            }
+            progress = null
+        }
+    }
+
+    private fun download(id: String, pw: String, onProgress: (String) -> Unit): List<NaverEvent> {
+        val auth = "Basic " + Base64.encodeToString("$id:$pw".toByteArray(), Base64.NO_WRAP)
+        val ns = "<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop>%s</d:prop></d:propfind>"
+
+        // 1) principal → 2) 캘린더 홈 → 3) 캘린더 목록
+        var x = req("PROPFIND", "$HOST/", "0", ns.format("<d:current-user-principal/>"), auth)
+        val principal = first(x, "current-user-principal") ?: throw IOException("사용자 정보를 찾지 못했습니다")
+        x = req("PROPFIND", abs(principal), "0", ns.format("<c:calendar-home-set/>"), auth)
+        val home = first(x, "calendar-home-set") ?: throw IOException("캘린더를 찾지 못했습니다")
+        x = req("PROPFIND", abs(home), "1", ns.format("<d:resourcetype/>"), auth)
+        val cals = x.split(Regex("(?i)<(?:\\w+:)?response>"))
+            .filter { Regex("<(?:\\w+:)?calendar[\\s/>]").containsMatchIn(it) }
+            .mapNotNull { first(it, "href") }
+
+        // 네이버 서버는 calendar-data 를 주지 않으므로 파일 목록만 받고 하나씩 GET
+        val q = "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">" +
+            "<d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\">" +
+            "<c:comp-filter name=\"VEVENT\"/></c:comp-filter></c:filter></c:calendar-query>"
+        val files = cals.flatMap { cal ->
+            Regex("<(?:\\w+:)?href>([^<]+\\.ics)</(?:\\w+:)?href>").findAll(req("REPORT", abs(cal), "1", q, auth)).map { it.groupValues[1] }.toList()
+        }.distinct()
+
+        val out = mutableListOf<NaverEvent>()
+        files.forEachIndexed { i, f ->
+            onProgress("일정 받는 중… ${i + 1} / ${files.size}")
+            val ics = runCatching { req("GET", abs(f), null, "", auth) }.getOrNull() ?: return@forEachIndexed
+            // 줄 접기 해제 후 VEVENT 마다
+            ics.replace(Regex("\r?\n[ \t]"), "").split("BEGIN:VEVENT").filter { "END:VEVENT" in it }.forEach { ev ->
+                val ds = prop(ev, "DTSTART")
+                if (toDT(ds) == null) return@forEach
+                out += NaverEvent(ds, prop(ev, "RRULE"), exdates(ev), prop(ev, "SUMMARY"), prop(ev, "LOCATION"))
+            }
+        }
+        return out
+    }
+
+    /**
+     * CalDAV 요청 한 건. PROPFIND / REPORT 는 HttpURLConnection 이 허용하지 않으므로 TLS 소켓으로 HTTP/1.1 을 직접 보냄.
+     * 응답 코드 400 이상이면 IOException ("HTTP 401" 등).
+     */
+    private fun req(method: String, url: String, depth: String?, body: String, auth: String): String {
+        val u = URI(url)
+        val host = u.host
+        val port = if (u.port > 0) u.port else 443
+        val path = (u.rawPath?.ifEmpty { "/" } ?: "/") + (u.rawQuery?.let { "?$it" } ?: "")
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val socket = SSLSocketFactory.getDefault().createSocket(host, port) as SSLSocket
+        socket.use { s ->
+            s.soTimeout = 20_000
+            s.startHandshake()
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, s.session)) throw IOException("인증서 확인 실패")
+            val head = buildString {
+                append("$method $path HTTP/1.1\r\n")
+                append("Host: $host\r\n")
+                append("Authorization: $auth\r\n")
+                append("User-Agent: clock-app\r\n")
+                append("Accept: */*\r\n")
+                append("Connection: close\r\n")
+                if (depth != null) append("Depth: $depth\r\n")
+                if (method != "GET") {
+                    append("Content-Type: application/xml; charset=utf-8\r\n")
+                    append("Content-Length: ${bytes.size}\r\n")
+                }
+                append("\r\n")
+            }
+            val os = s.getOutputStream()
+            os.write(head.toByteArray(Charsets.UTF_8))
+            if (method != "GET") os.write(bytes)
+            os.flush()
+
+            val input = s.getInputStream().buffered()
+            val status = readLine(input) ?: throw IOException("응답 없음")
+            val code = status.split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("잘못된 응답: $status")
+            val headers = mutableMapOf<String, String>()
+            while (true) {
+                val l = readLine(input) ?: break
+                if (l.isEmpty()) break
+                val i = l.indexOf(':')
+                if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
+            }
+            val data = when {
+                headers["transfer-encoding"]?.contains("chunked", true) == true -> readChunked(input)
+                headers["content-length"] != null -> readN(input, headers["content-length"]!!.toInt())
+                else -> input.readBytes()
+            }
+            if (code >= 400) throw IOException("$method -> HTTP $code")
+            return String(data, Charsets.UTF_8)
+        }
+    }
+
+    private fun readLine(input: InputStream): String? {
+        val b = ByteArrayOutputStream()
+        while (true) {
+            val c = input.read()
+            if (c < 0) return if (b.size() == 0) null else b.toString("UTF-8")
+            if (c == '\n'.code) return b.toString("UTF-8").trimEnd('\r')
+            b.write(c)
+        }
+    }
+
+    private fun readN(input: InputStream, n: Int): ByteArray {
+        val buf = ByteArray(n)
+        var off = 0
+        while (off < n) {
+            val r = input.read(buf, off, n - off)
+            if (r < 0) break
+            off += r
+        }
+        return if (off == n) buf else buf.copyOf(off)
+    }
+
+    private fun readChunked(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val size = readLine(input)?.substringBefore(';')?.trim()?.toIntOrNull(16) ?: break
+            if (size == 0) break
+            out.write(readN(input, size))
+            readLine(input) // 조각 끝 CRLF
+        }
+        return out.toByteArray()
+    }
+
+    private fun first(xml: String, tag: String): String? =
+        Regex("<(?:\\w+:)?$tag[^>]*>\\s*(?:<(?:\\w+:)?href[^>]*>)?([^<]+)", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1)?.trim()
+
+    private fun abs(href: String) = if (href.startsWith("http")) href else HOST + href
+
+    private fun prop(ev: String, name: String): String =
+        Regex("(?m)^$name[^:\r\n]*:(.*)$").find(ev)?.groupValues?.get(1)?.trim()?.replace("\\,", ",")?.replace("\\n", " ") ?: ""
+
+    private fun exdates(ev: String): Set<String> =
+        Regex("(?m)^EXDATE[^:\r\n]*:(.*)$").findAll(ev).flatMap { m -> Regex("\\d{8}").findAll(m.groupValues[1]).map { it.value } }.toSet()
+
+    /** iCalendar 날짜/시각 → 한국 시간 (종일은 00:00). 형식이 다르면 null. */
+    fun toDT(v: String): LocalDateTime? = runCatching {
+        val f = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
+        when {
+            v.endsWith("Z") -> LocalDateTime.parse(v.dropLast(1), f).atZone(ZoneOffset.UTC).withZoneSameInstant(KST).toLocalDateTime()
+            v.contains("T") -> LocalDateTime.parse(v.substring(0, 15), f)
+            else -> LocalDate.parse(v.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE).atStartOfDay()
+        }
+    }.getOrNull()
+
+    /** 반복 규칙 [rr] 로 [s] 에 시작한 일정이 [d] 에 있는지. */
+    private fun occurs(rr: String, s: LocalDate, d: LocalDate): Boolean {
+        if (d.isBefore(s)) return false
+        val m = rr.split(";").mapNotNull { kv -> kv.indexOf('=').takeIf { it > 0 }?.let { kv.substring(0, it).uppercase() to kv.substring(it + 1) } }.toMap()
+        m["UNTIL"]?.takeIf { it.length >= 8 }?.let { u ->
+            if (d.isAfter(LocalDate.parse(u.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE))) return false
+        }
+        val iv = m["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val byDay = m["BYDAY"]
+        val byMD = m["BYMONTHDAY"]
+        return when (m["FREQ"]) {
+            "DAILY" -> ChronoUnit.DAYS.between(s, d) % iv == 0L
+            "WEEKLY" -> ChronoUnit.WEEKS.between(s.with(DayOfWeek.MONDAY), d.with(DayOfWeek.MONDAY)) % iv == 0L &&
+                (if (byDay == null) d.dayOfWeek == s.dayOfWeek else dayMatch(byDay, d))
+            "MONTHLY" -> ChronoUnit.MONTHS.between(s.withDayOfMonth(1), d.withDayOfMonth(1)) % iv == 0L && monthDay(byDay, byMD, s, d)
+            "YEARLY" -> (d.year - s.year) % iv == 0 &&
+                d.monthValue == (m["BYMONTH"]?.toIntOrNull() ?: s.monthValue) && monthDay(byDay, byMD, s, d)
+            else -> false
+        }
+    }
+
+    private fun monthDay(byDay: String?, byMD: String?, s: LocalDate, d: LocalDate): Boolean {
+        if (byMD != null) return byMD.split(",").mapNotNull { it.trim().toIntOrNull() }.any { n ->
+            if (n > 0) d.dayOfMonth == n else d.dayOfMonth == d.lengthOfMonth() + n + 1
+        }
+        if (byDay != null) return dayMatch(byDay, d)
+        return d.dayOfMonth == s.dayOfMonth
+    }
+
+    private fun dayMatch(byDay: String, d: LocalDate): Boolean {
+        val names = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+        for (x in byDay.split(",").map { it.trim() }.filter { it.length >= 2 }) {
+            if (names[d.dayOfWeek.value - 1] != x.takeLast(2)) continue
+            val num = x.dropLast(2)
+            if (num.isEmpty()) return true
+            val n = num.toIntOrNull() ?: continue
+            if (n > 0 && (d.dayOfMonth - 1) / 7 + 1 == n) return true
+            if (n < 0 && (d.lengthOfMonth() - d.dayOfMonth) / 7 + 1 == -n) return true
+        }
+        return false
+    }
+}

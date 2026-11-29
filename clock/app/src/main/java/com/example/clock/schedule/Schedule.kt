@@ -427,13 +427,17 @@ object ScheduleAlarm {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    /** 시간표 알림 + 네이버 일정 알림 (시각 순). */
+    private fun allAlerts(context: Context, days: Int): List<AlertItem> =
+        (alertItems(ScheduleStore.load(context), LocalDate.now(), days) + NaverCal.alertItems(context, LocalDate.now(), days)).sortedBy { it.atMs }
+
     private fun fired(context: Context) = ScheduleStore.prefs(context).getStringSet("fired", emptySet())!!.toSet()
 
     fun update(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
         val done = fired(context)
-        val next = alertItems(ScheduleStore.load(context), LocalDate.now(), 8)
+        val next = allAlerts(context, 8)
             .firstOrNull { it.atMs > now && it.key !in done }?.atMs
         if (next == null) {
             am.cancel(pi(context))
@@ -448,7 +452,7 @@ object ScheduleAlarm {
     internal fun takeDue(context: Context): List<AlertItem> {
         val now = System.currentTimeMillis()
         val done = fired(context)
-        val due = alertItems(ScheduleStore.load(context), LocalDate.now(), 2)
+        val due = allAlerts(context, 2)
             .filter { it.atMs in (now - 3 * 60_000L)..(now + 60_000L) && it.key !in done }
         if (due.isNotEmpty()) {
             val keepFrom = LocalDate.now().minusDays(2).toEpochDay()

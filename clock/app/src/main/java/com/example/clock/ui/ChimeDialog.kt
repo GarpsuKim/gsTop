@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -111,6 +112,14 @@ fun ChimeAlarmButton(
                 value = { timetableValue() },
                 action = { TimetableUi.open = true },
             ),
+            // 네이버 일정표: 다운로드 동기화 · 지난 달 / 이번 달 / 다음 달 조회 · 알림 방식 (창은 시계 화면이 띄움)
+            MenuSection(
+                title = R.string.naver_cal,
+                icon = Icons.Filled.EventNote,
+                value = { naverValue() },
+            ) { close ->
+                NaverMenuItems(close)
+            },
             // 기념일: 생일·첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
             MenuSection(
                 title = R.string.anniversary,

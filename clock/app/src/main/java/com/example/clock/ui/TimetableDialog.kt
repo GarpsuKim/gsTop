@@ -554,7 +554,7 @@ private fun ResetButton(text: String, onClick: () -> Unit) {
 }
 
 /** 시간표 창 색 (밝은 바탕 + 청록 강조). */
-private val TimetableColors = lightColorScheme(
+internal val TimetableColors = lightColorScheme(
     primary = Teal,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD3E8F2),
