@@ -1353,6 +1353,7 @@ private fun BackgroundButton(
         add(
             MenuSection(
                 title = R.string.camera_bg,
+                active = { settings.cameraBg != CameraBg.Off },
                 icon = Icons.Filled.PhotoCamera,
                 value = { if (settings.cameraBg == CameraBg.Off) onOff(false) else settings.cameraBg.label },
             ) { close ->
@@ -1385,6 +1386,7 @@ private fun BackgroundButton(
         add(
             MenuSection(
                 title = R.string.video_background,
+                active = { settings.videoUris.isNotEmpty() },
                 icon = Icons.Filled.VideoLibrary,
                 value = { onOff(settings.videoUris.isNotEmpty()) },
             ) { close ->
@@ -1395,6 +1397,7 @@ private fun BackgroundButton(
         add(
             MenuSection(
                 title = R.string.background,
+                active = { settings.backgroundVersion != 0L },
                 icon = Icons.Filled.Image,
                 value = { onOff(settings.backgroundVersion != 0L) },
             ) { close ->
@@ -1458,6 +1461,7 @@ private fun BackgroundButton(
         add(
             MenuSection(
                 title = R.string.web,
+                active = { settings.webUrl.isNotBlank() },
                 icon = Icons.Filled.Language,
                 value = { onOff(settings.webUrl.isNotBlank()) },
             ) { close ->
@@ -1474,6 +1478,7 @@ private fun BackgroundButton(
             MenuSection(
                 dividerBefore = true,
                 title = R.string.transparency,
+                active = { settings.blackTransparency > 0f }, // 0% = 투명 효과 없음
                 icon = Icons.Filled.Wallpaper,
                 value = { "${(settings.blackTransparency * 100).roundToInt()}%" },
             ) { _ ->
@@ -1497,6 +1502,7 @@ private fun BackgroundButton(
             MenuSection(
                 dividerBefore = true,
                 title = R.string.music,
+                active = { music.isPlaying || music.tracks.isNotEmpty() },
                 icon = Icons.Filled.MusicNote,
                 value = {
                     when {
@@ -1514,6 +1520,7 @@ private fun BackgroundButton(
             MenuSection(
                 dividerBefore = music == null || pickMusic == null,
                 title = R.string.white_noise,
+                active = { WhiteNoise.type != null },
                 icon = Icons.Filled.GraphicEq,
                 value = { WhiteNoise.type?.let { stringResource(it.label) } ?: onOff(false) },
             ) { close ->
@@ -1525,6 +1532,7 @@ private fun BackgroundButton(
             MenuSection(
                 dividerBefore = true,
                 title = R.string.sleep_timer,
+                active = { SleepTimer.endAt != null },
                 icon = Icons.Filled.Bedtime,
                 value = { sleepTimerValue() },
             ) { close ->

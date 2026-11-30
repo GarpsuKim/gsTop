@@ -30,6 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 
 /**
  * 2단계 메뉴의 영역 하나.
@@ -45,6 +50,8 @@ class MenuSection(
     val action: (() -> Unit)? = null,
     /** 영역 목록에서 이 영역 위에 구분선. */
     val dividerBefore: Boolean = false,
+    /** 지금 켜져 있는지 (꺼짐이 아님). true 면 영역 목록에서 바탕색으로 강조. null = 강조 안 함. */
+    val active: (@Composable () -> Boolean)? = null,
     val items: @Composable (close: () -> Unit) -> Unit = {},
 )
 
@@ -87,8 +94,28 @@ fun SectionedMenuButton(
         InlineDropdown(expanded = listOpen, onDismissRequest = { listOpen = false }) {
             sections.forEachIndexed { i, s ->
                 if (s.dividerBefore && i > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                // 켜져 있는 영역: 진한 파란 바탕 + 흰 굵은 글자 (눈에 잘 띄게)
+                val on = s.active?.invoke() == true
                 DropdownMenuItem(
-                    text = { Text(stringResource(s.title), style = MaterialTheme.typography.bodyMedium) },
+                    modifier = if (on) {
+                        Modifier
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .background(ActiveBg, RoundedCornerShape(10.dp))
+                    } else {
+                        Modifier
+                    },
+                    colors = if (on) {
+                        MenuDefaults.itemColors(textColor = Color.White, leadingIconColor = Color.White, trailingIconColor = Color.White)
+                    } else {
+                        MenuDefaults.itemColors()
+                    },
+                    text = {
+                        Text(
+                            stringResource(s.title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (on) FontWeight.Bold else null,
+                        )
+                    },
                     leadingIcon = s.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +123,8 @@ fun SectionedMenuButton(
                                 Text(
                                     value(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = if (on) Color.White else MaterialTheme.colorScheme.primary,
+                                    fontWeight = if (on) FontWeight.Bold else null,
                                 )
                                 Spacer(Modifier.width(4.dp))
                             }
@@ -135,3 +163,6 @@ fun SectionedMenuButton(
         }
     }
 }
+
+/** 켜져 있는 영역의 바탕색 (진한 파랑: 어두운 메뉴에서 눈에 잘 띔). */
+private val ActiveBg = Color(0xFF1565C0)
