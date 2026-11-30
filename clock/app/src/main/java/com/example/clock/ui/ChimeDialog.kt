@@ -112,6 +112,7 @@ fun ChimeAlarmButton(
                 title = R.string.med_section,
                 icon = Icons.Filled.Medication,
                 value = { medicineValue() },
+                active = { isOn(medicineValue()) },
                 // 창은 시계 화면(ClockScreen)이 띄움: 버튼이 숨겨져 있어도 알림으로 열 수 있게
                 action = { MedicineUi.open = true },
             ),
@@ -120,6 +121,7 @@ fun ChimeAlarmButton(
                 title = R.string.timetable,
                 icon = Icons.Filled.CalendarViewWeek,
                 value = { timetableValue() },
+                active = { isOn(timetableValue()) },
                 action = { TimetableUi.open = true },
             ),
             // 네이버 일정표: 다운로드 동기화 · 지난 달 / 이번 달 / 다음 달 조회 · 알림 방식 (창은 시계 화면이 띄움)
@@ -127,6 +129,7 @@ fun ChimeAlarmButton(
                 title = R.string.naver_cal,
                 icon = Icons.Filled.EventNote,
                 value = { calValue(NaverSpec) },
+                active = { isOn(calValue(NaverSpec)) },
             ) { close ->
                 CalMenuItems(NaverSpec, close)
             },
@@ -135,6 +138,7 @@ fun ChimeAlarmButton(
                 title = R.string.google_cal,
                 icon = Icons.Filled.CalendarMonth,
                 value = { calValue(GoogleSpec) },
+                active = { isOn(calValue(GoogleSpec)) },
             ) { close ->
                 CalMenuItems(GoogleSpec, close)
             },
@@ -143,6 +147,7 @@ fun ChimeAlarmButton(
                 title = R.string.kakao_cal,
                 icon = Icons.Filled.Event,
                 value = { calValue(KakaoSpec) },
+                active = { isOn(calValue(KakaoSpec)) },
             ) { close ->
                 CalMenuItems(KakaoSpec, close)
             },
@@ -151,6 +156,7 @@ fun ChimeAlarmButton(
                 title = R.string.anniversary,
                 icon = Icons.Filled.Cake,
                 value = { anniversaryValue() },
+                active = { isOn(anniversaryValue()) },
                 action = { AnniversaryUi.open = true },
             ),
             // 자동 기능: 뒤집으면 무음 · 이벤트 때 화면 켜기 · 시계 찾기 · 출근/귀가 인사 · relax · 자동 실행
@@ -158,12 +164,14 @@ fun ChimeAlarmButton(
                 title = R.string.auto_title,
                 icon = Icons.Filled.AutoMode,
                 value = { autoValue() },
+                active = { isOn(autoValue()) },
                 action = { AutoDialogUi.open = true },
             ),
             MenuSection(
                 title = R.string.chime,
                 icon = if (enabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
                 value = { stringResource(if (enabled) R.string.chime_state_on else R.string.chime_state_off) },
+                active = { enabled },
                 action = { open = true },
             ),
             // 알람/스톱워치/타이머 → 폰 기본 시계 앱의 그 화면으로 바로
@@ -521,3 +529,7 @@ private fun displayName(context: Context, uri: Uri): String = try {
 } catch (e: Exception) {
     null
 } ?: uri.lastPathSegment.orEmpty()
+
+/** [시간표...] 메뉴 영역이 작동 중인지: 오른쪽 값이 "꺼짐"·"끔" 이 아니면 작동 중 (영역 목록에서 파란 바탕으로 강조). */
+@Composable
+private fun isOn(value: String): Boolean = value != "끔" && value != stringResource(R.string.chime_state_off)
