@@ -30,7 +30,12 @@ object CalAutoSync {
         }
         val request = PeriodicWorkRequest.Builder(src.workerClass, minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES)
             .setInputData(workDataOf(CalSyncWorker.KEY_SOURCE to src.id))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            // Wi-Fi 연결일 때만: 요금 없는 연결(Wi-Fi)에서만 실행. 아니면 아무 인터넷 연결
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (src.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .build(),
+            )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
             .build()
         // UPDATE: 간격을 바꾸면 새 간격으로, 같으면 이어서

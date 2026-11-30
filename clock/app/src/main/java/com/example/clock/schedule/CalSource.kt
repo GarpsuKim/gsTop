@@ -230,6 +230,11 @@ abstract class CalSource(
      */
     protected fun runSync(context: Context, fetch: ((String) -> Unit) -> List<CalEvent>, onSuccess: (Context) -> Unit) {
         if (progress != null) return
+        // [Wi-Fi 연결일 때만 동기화] 를 켰는데 지금 Wi-Fi 가 아니면 받지 않음 (모바일 데이터 아낌)
+        if (wifiOnly(context) && !onWifi(context)) {
+            lastMessage = "동기화 실패: Wi-Fi 에 연결되어 있지 않습니다 ([Wi-Fi 연결일 때만 동기화] 켜짐)"
+            return
+        }
         val app = context.applicationContext
         progress = "접속 중…"
         lastMessage = null
@@ -254,6 +259,16 @@ abstract class CalSource(
         e is java.net.UnknownHostException -> "인터넷에 연결되어 있지 않습니다"
         e is java.net.SocketTimeoutException -> "서버가 응답하지 않습니다 (잠시 뒤 다시 하세요)"
         else -> e.message ?: e.javaClass.simpleName
+    }
+
+    // ── Wi-Fi 연결일 때만 동기화 ([동기화] 버튼과 자동 동기화 모두. 기본 꺼짐) ──
+
+    fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean("wifiOnly", false)
+
+    fun setWifiOnly(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("wifiOnly", on).apply()
+        version++
+        CalAutoSync.update(context, this) // 자동 동기화 조건(인터넷 / Wi-Fi) 다시 맞춤
     }
 
     // ── 자동 동기화 (WorkManager 주기 작업, 인터넷 연결 때만, 실패하면 재시도) ──
@@ -307,6 +322,13 @@ abstract class CalSource(
 
         val AUTO_MSG_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d일 HH:mm", java.util.Locale.KOREAN)
     }
+}
+
+/** 지금 Wi-Fi 로 인터넷에 연결돼 있는지. */
+internal fun onWifi(context: Context): Boolean {
+    val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
 }
 
 /** iCalendar(.ics) 해석과 날짜 펼치기 (네이버·구글 공용). */
