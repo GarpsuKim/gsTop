@@ -940,7 +940,8 @@ fun ClockScreen(
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
         if (TimetableUi.open && !inPip) TimetableDialog(onDismiss = { TimetableUi.open = false })
-        if (!inPip) NaverDialogs()
+        // 네이버 · 구글 · 카카오 일정표 창 ([시보·알람] → 각 일정표)
+        if (!inPip) CalendarDialogs()
         // 기념일 창 ([시보·알람] → 기념일)
         if (AnniversaryUi.open && !inPip) AnniversaryDialog(onDismiss = { AnniversaryUi.open = false })
 

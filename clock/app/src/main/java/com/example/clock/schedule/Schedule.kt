@@ -427,9 +427,10 @@ object ScheduleAlarm {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    /** 시간표 알림 + 네이버 일정 알림 (시각 순). */
+    /** 시간표 알림 + 네이버·구글 일정 알림 (시각 순). */
     private fun allAlerts(context: Context, days: Int): List<AlertItem> =
-        (alertItems(ScheduleStore.load(context), LocalDate.now(), days) + NaverCal.alertItems(context, LocalDate.now(), days)).sortedBy { it.atMs }
+        (alertItems(ScheduleStore.load(context), LocalDate.now(), days) + CalSources.all.flatMap { it.alertItems(context, LocalDate.now(), days) })
+            .sortedBy { it.atMs }
 
     private fun fired(context: Context) = ScheduleStore.prefs(context).getStringSet("fired", emptySet())!!.toSet()
 

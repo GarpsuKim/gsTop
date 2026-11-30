@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -96,9 +98,14 @@ fun ChimeAlarmButton(
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
 
     SectionedMenuButton(
-        // 네이버 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (3번째 영역)
-        openSectionRequest = if (NaverUi.backToMenu) 2 else null,
-        onOpenSectionRequestHandled = { NaverUi.backToMenu = false },
+        // 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (네이버 = 3번째, 구글 = 4번째, 카카오 = 5번째 영역)
+        openSectionRequest = when (CalUi.backToMenu) {
+            NaverSpec -> 2
+            GoogleSpec -> 3
+            KakaoSpec -> 4
+            else -> null
+        },
+        onOpenSectionRequestHandled = { CalUi.backToMenu = null },
         sections = listOf(
             // 약 먹을 시간 (맨 위): 회차별 계획·실행 체크, 30분 지나도 체크 안 하면 알림
             MenuSection(
@@ -119,9 +126,25 @@ fun ChimeAlarmButton(
             MenuSection(
                 title = R.string.naver_cal,
                 icon = Icons.Filled.EventNote,
-                value = { naverValue() },
+                value = { calValue(NaverSpec) },
             ) { close ->
-                NaverMenuItems(close)
+                CalMenuItems(NaverSpec, close)
+            },
+            // 구글 일정표: 네이버 일정표와 같은 구조 (받는 방법만 iCal 비공개 주소)
+            MenuSection(
+                title = R.string.google_cal,
+                icon = Icons.Filled.CalendarMonth,
+                value = { calValue(GoogleSpec) },
+            ) { close ->
+                CalMenuItems(GoogleSpec, close)
+            },
+            // 카카오 일정표: 같은 구조 (톡캘린더의 iCal 형식 주소로 받음)
+            MenuSection(
+                title = R.string.kakao_cal,
+                icon = Icons.Filled.Event,
+                value = { calValue(KakaoSpec) },
+            ) { close ->
+                CalMenuItems(KakaoSpec, close)
             },
             // 기념일: 생일·첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
             MenuSection(

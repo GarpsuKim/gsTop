@@ -19,6 +19,10 @@ object InfoNotice {
     const val ID_CLOSED = 9403
     const val ID_NAVER_CHANGED = 9404 // 네이버 일정 자동 동기화: 일정이 바뀜
     const val ID_NAVER_FAILED = 9405  // 네이버 일정 자동 동기화: 못 함 (ID·비밀번호)
+    const val ID_GOOGLE_CHANGED = 9406 // 구글 일정 자동 동기화: 일정이 바뀜
+    const val ID_GOOGLE_FAILED = 9407  // 구글 일정 자동 동기화: 못 함 (주소)
+    const val ID_KAKAO_CHANGED = 9408  // 카카오 일정 자동 동기화: 일정이 바뀜
+    const val ID_KAKAO_FAILED = 9409   // 카카오 일정 자동 동기화: 못 함 (주소)
 
     /** [timeoutMs] 가 지나면 저절로 사라짐 (null = 사용자가 지울 때까지). */
     fun post(context: Context, id: Int, title: String, text: String, timeoutMs: Long? = 10 * 60_000L) {

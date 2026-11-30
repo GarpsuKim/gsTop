@@ -256,6 +256,8 @@
     <string name="chime_channel">시보</string>
     <string name="timetable">시간표</string>
     <string name="naver_cal">네이버 일정표</string>
+    <string name="google_cal">구글 일정표</string>
+    <string name="kakao_cal">카카오 일정표</string>
     <string name="anniversary">기념일</string>
     <string name="med_section">약 먹을 시간</string>
     <string name="med_title">약 먹는 시간</string>
