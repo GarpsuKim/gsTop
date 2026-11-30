@@ -75,6 +75,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Language
@@ -833,10 +835,8 @@ fun ClockScreen(
                     onAbout = { aboutOpen = true },
                 )
                 if (digitalOnly) {
-                    // [글자 ▾] → ☑ 굵게 / ☑ 네온사인 / (구분선) 글자색
+                    // [글자 ▾] → 굵게 · 네온사인 | 크기 | 시분초 색 › | 날짜: 날짜 위치 › · 날짜 색 ›
                     DigitalTextMenu(settings, onSettingsChange)
-                    // [날짜 ▾] → 위치 (끔 / 상 / 하) + 구분선 + 날짜색 을 한 메뉴에서
-                    DigitalDateMenu(settings, onSettingsChange)
                 }
                 // [⏱ 초침 ▾] → off(강한 절전) / 1초 간격(보통 절전) / 부드럽게(절전 없음)  (디지털은 off 없음)
                 // + 구분선 + 배터리 (맨 마지막)
@@ -1562,60 +1562,6 @@ private fun BackgroundButton(
 }
 
 /**
- * 디지털 [날짜 ▾] 버튼 (2단계 메뉴, [SectionedMenuButton]). 영역 목록:
- *  - 위치 (지금: 날짜 끔 / 날짜(상) / 날짜(하)) → 영역 팝업
- *  - 날짜색 (지금: 흰색 …) → 영역 팝업: 흰색 ~ 무지개 (날짜를 껐을 때는 흐리게, 고를 수 없음)
- * 버튼에는 지금 위치와, 날짜를 켰으면 날짜색 동그라미. 영역 팝업에서 골라도 팝업은 열려 있음.
- */
-@Composable
-private fun DigitalDateMenu(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit) {
-    val dateOn = settings.digitalDate != DigitalDate.Off
-    val checkIcon: @Composable () -> Unit = {
-        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-    }
-    SectionedMenuButton(
-        sections = listOf(
-            MenuSection(
-                title = R.string.date_section_position,
-                icon = Icons.Filled.CalendarMonth,
-                value = { stringResource(settings.digitalDate.label) },
-            ) {
-                DigitalDate.entries.forEach { d ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(d.label), style = MaterialTheme.typography.bodyMedium) },
-                        trailingIcon = if (d == settings.digitalDate) checkIcon else null,
-                        onClick = { onSettingsChange(settings.copy(digitalDate = d)) },
-                    )
-                }
-            },
-            MenuSection(
-                title = R.string.date_section_color,
-                icon = Icons.Filled.Palette,
-                value = {
-                    if (dateOn) stringResource(settings.digitalDateColor.label) else stringResource(R.string.chime_state_off)
-                },
-            ) {
-                DigitalColor.entries.forEach { c ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { ColorSwatch(c) },
-                        trailingIcon = if (dateOn && c == settings.digitalDateColor) checkIcon else null,
-                        enabled = dateOn,
-                        onClick = { onSettingsChange(settings.copy(digitalDateColor = c)) },
-                    )
-                }
-            },
-        ),
-    ) {
-        if (dateOn) {
-            ColorSwatch(settings.digitalDateColor)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(stringResource(settings.digitalDate.label), style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-/**
  * [⏱ 초침 ▾] 목록 항목 = 초침 표시 + 전원 모드 묶음.
  *  - off (강한 절전): 초침 없음 → 1분에 한 번만 갱신, 애니메이션 초당 15장
  *  - 1초 간격 (보통 절전): 초침 똑딱 (1초에 한 번), 애니메이션 초당 15장
@@ -1943,16 +1889,25 @@ private fun AnalogClockArea(
 }
 
 /**
- * 디지털 [🔤 글자 ▾] 버튼 (한 단계 목록, 버튼에는 지금 글자색 견본):
- *  ☑ 굵게 / ☑ 네온사인   ← 누를 때마다 켜기·끄기
+ * 디지털 [🔤 글자 ▾] 버튼 (버튼에는 지금 시분초 색 견본, 날짜를 켰으면 날짜 색 견본도):
+ *  ☑ 굵게 / ☑ 네온사인                    ← 누를 때마다 켜기·끄기
  *  ── 구분선 ──
  *  크기: 큰 글자 / 작은 글자 (지금 값에 ✓)
  *  ── 구분선 ──
- *  글자색: 흰색 / 빨강 / … / 무지개 (지금 값에 ✓)
- * 무엇을 눌러도 목록은 열려 있어서 바로 바뀐 모습을 보며 여러 개를 고를 수 있음.
+ *  시분초 색 ›  (지금 색)                   ← 누르면 같은 목록 안에서 한 단계 아래: 흰색 ~ 무지개
+ *  ── 구분선 ──
+ *  날짜
+ *  날짜 위치 ›  (날짜 끔 / 날짜(상) / 날짜(하))
+ *  날짜 색 ›    (지금 색, 날짜를 껐으면 꺼짐)
+ * 한 단계 아래 목록 맨 위 [← 이름] = 처음 목록으로. 무엇을 골라도 목록은 열려 있어서 바뀐 모습을 바로 봄.
  */
 @Composable
 private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit) {
+    val dateOn = settings.digitalDate != DigitalDate.Off
+    val checkIcon: @Composable () -> Unit = {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+
     @Composable
     fun CheckItem(@StringRes label: Int, checked: Boolean, onToggle: (Boolean) -> Unit) {
         DropdownMenuItem(
@@ -1961,6 +1916,24 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
             onClick = { onToggle(!checked) },
         )
     }
+
+    /** 한 단계 아래로 가는 항목: 이름 + (오른쪽) 지금 값 › */
+    @Composable
+    fun SubItem(@StringRes label: Int, value: String, leading: @Composable () -> Unit, onClick: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = leading,
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(value, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            },
+            onClick = onClick,
+        )
+    }
+
     FlatMenuButton(
         button = {
             Icon(Icons.Filled.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1968,35 +1941,89 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
             Text(stringResource(R.string.digital_text_menu), style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(6.dp))
             ColorSwatch(settings.digitalColor)
+            if (dateOn) {
+                Spacer(Modifier.width(3.dp))
+                ColorSwatch(settings.digitalDateColor)
+            }
         },
     ) {
-        CheckItem(R.string.digital_bold, settings.digitalBold) { onSettingsChange(settings.copy(digitalBold = it)) }
-        CheckItem(R.string.digital_neon, settings.digitalNeon) { onSettingsChange(settings.copy(digitalNeon = it)) }
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        // 크기: 큰 글자 (화면에 꽉 차게) / 작은 글자. 글자색 목록이 길어서 그 위에
-        MenuSectionTitle(R.string.digital_text_size)
-        DigitalTextSize.entries.forEach { s ->
-            DropdownMenuItem(
-                text = { Text(stringResource(s.label), style = MaterialTheme.typography.bodyMedium) },
-                trailingIcon = if (s == settings.digitalTextSize) {
-                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                } else null,
-                onClick = { onSettingsChange(settings.copy(digitalTextSize = s)) },
-            )
-        }
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSectionTitle(R.string.digital_text_color)
-        DigitalColor.entries.forEach { c ->
-            DropdownMenuItem(
-                text = { Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium) },
-                leadingIcon = { ColorSwatch(c) },
-                trailingIcon = if (c == settings.digitalColor) {
-                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                } else null,
-                onClick = { onSettingsChange(settings.copy(digitalColor = c)) },
-            )
+        // 지금 보이는 목록: null = 처음 목록, 아니면 그 한 단계 아래 목록 (목록을 닫으면 처음으로)
+        var sub by remember { mutableStateOf<TextSub?>(null) }
+        when (val open = sub) {
+            null -> {
+                CheckItem(R.string.digital_bold, settings.digitalBold) { onSettingsChange(settings.copy(digitalBold = it)) }
+                CheckItem(R.string.digital_neon, settings.digitalNeon) { onSettingsChange(settings.copy(digitalNeon = it)) }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                // 크기: 큰 글자 (화면에 꽉 차게) / 작은 글자
+                MenuSectionTitle(R.string.digital_text_size)
+                DigitalTextSize.entries.forEach { size ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(size.label), style = MaterialTheme.typography.bodyMedium) },
+                        trailingIcon = if (size == settings.digitalTextSize) checkIcon else null,
+                        onClick = { onSettingsChange(settings.copy(digitalTextSize = size)) },
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SubItem(R.string.digital_text_color, stringResource(settings.digitalColor.label), { ColorSwatch(settings.digitalColor) }) {
+                    sub = TextSub.TimeColor
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                MenuSectionTitle(R.string.date_title)
+                SubItem(
+                    R.string.date_section_position, stringResource(settings.digitalDate.label),
+                    { Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                ) { sub = TextSub.DatePosition }
+                SubItem(
+                    R.string.date_section_color,
+                    if (dateOn) stringResource(settings.digitalDateColor.label) else stringResource(R.string.chime_state_off),
+                    { if (dateOn) ColorSwatch(settings.digitalDateColor) else Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                ) { sub = TextSub.DateColor }
+            }
+            else -> {
+                // 맨 위: [← 이름] → 처음 목록으로
+                DropdownMenuItem(
+                    text = { Text(stringResource(open.title), style = MaterialTheme.typography.titleSmall) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = { sub = null },
+                )
+                HorizontalDivider(Modifier.padding(bottom = 4.dp))
+                when (open) {
+                    TextSub.TimeColor -> DigitalColor.entries.forEach { c ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = { ColorSwatch(c) },
+                            trailingIcon = if (c == settings.digitalColor) checkIcon else null,
+                            onClick = { onSettingsChange(settings.copy(digitalColor = c)) },
+                        )
+                    }
+                    TextSub.DatePosition -> DigitalDate.entries.forEach { d ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(d.label), style = MaterialTheme.typography.bodyMedium) },
+                            trailingIcon = if (d == settings.digitalDate) checkIcon else null,
+                            onClick = { onSettingsChange(settings.copy(digitalDate = d)) },
+                        )
+                    }
+                    TextSub.DateColor -> DigitalColor.entries.forEach { c ->
+                        // 날짜를 껐을 때는 흐리게 (고를 수 없음)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = { ColorSwatch(c) },
+                            trailingIcon = if (dateOn && c == settings.digitalDateColor) checkIcon else null,
+                            enabled = dateOn,
+                            onClick = { onSettingsChange(settings.copy(digitalDateColor = c)) },
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+/** [글자 ▾] 의 한 단계 아래 목록: 시분초 색 / 날짜 위치 / 날짜 색. */
+private enum class TextSub(@StringRes val title: Int) {
+    TimeColor(R.string.digital_text_color),
+    DatePosition(R.string.date_section_position),
+    DateColor(R.string.date_section_color),
 }
 
 /** [숫자 전부] 의 바깥 숫자 크기 (시계판 반지름 대비). */
