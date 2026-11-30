@@ -33,7 +33,13 @@ object CalAutoSync {
             // Wi-Fi 연결일 때만: 요금 없는 연결(Wi-Fi)에서만 실행. 아니면 아무 인터넷 연결
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(if (src.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .setRequiredNetworkType(
+                        when {
+                            !src.needsNetwork -> NetworkType.NOT_REQUIRED // 폰 캘린더: 인터넷 없이 폰 안에서 읽음
+                            src.wifiOnly(context) -> NetworkType.UNMETERED
+                            else -> NetworkType.CONNECTED
+                        },
+                    )
                     .build(),
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)

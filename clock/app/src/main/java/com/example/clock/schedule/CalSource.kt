@@ -75,7 +75,7 @@ data class CalItem(
 
 /** 앱에 있는 일정표들 (알림·자동 동기화가 모두 돌아봄). */
 object CalSources {
-    val all: List<CalSource> get() = listOf(NaverCal, GoogleCal, KakaoCal)
+    val all: List<CalSource> get() = listOf(PhoneCal, NaverCal, GoogleCal, KakaoCal)
     fun byId(id: String?): CalSource? = all.firstOrNull { it.id == id }
 }
 
@@ -103,6 +103,8 @@ abstract class CalSource(
 
     /** 자동 동기화 주기 작업 이름 · 작업 클래스 · 알림 번호 (바뀜 / 실패). */
     abstract val workName: String
+    /** 받을 때 인터넷이 필요한지 (폰 캘린더는 폰 안에서 읽으므로 필요 없음). */
+    open val needsNetwork: Boolean get() = true
     open val workerClass: Class<out ListenableWorker> get() = CalSyncWorker::class.java
     abstract val changedNoticeId: Int
     abstract val failedNoticeId: Int

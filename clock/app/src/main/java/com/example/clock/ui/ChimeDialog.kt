@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -100,9 +101,10 @@ fun ChimeAlarmButton(
     SectionedMenuButton(
         // 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (네이버 = 3번째, 구글 = 4번째, 카카오 = 5번째 영역)
         openSectionRequest = when (CalUi.backToMenu) {
-            NaverSpec -> 2
-            GoogleSpec -> 3
-            KakaoSpec -> 4
+            PhoneSpec -> 2
+            NaverSpec -> 3
+            GoogleSpec -> 4
+            KakaoSpec -> 5
             else -> null
         },
         onOpenSectionRequestHandled = { CalUi.backToMenu = null },
@@ -124,6 +126,15 @@ fun ChimeAlarmButton(
                 active = { isOn(timetableValue()) },
                 action = { TimetableUi.open = true },
             ),
+            // 폰 캘린더: 폰에 이미 있는 캘린더(구글 계정·삼성 캘린더 등)를 주소 없이 바로 읽음
+            MenuSection(
+                title = R.string.phone_cal,
+                icon = Icons.Filled.EventAvailable,
+                value = { calValue(PhoneSpec) },
+                active = { isOn(calValue(PhoneSpec)) },
+            ) { close ->
+                CalMenuItems(PhoneSpec, close)
+            },
             // 네이버 일정표: 다운로드 동기화 · 지난 달 / 이번 달 / 다음 달 조회 · 알림 방식 (창은 시계 화면이 띄움)
             MenuSection(
                 title = R.string.naver_cal,

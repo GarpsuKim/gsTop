@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 폰 캘린더: 폰에 있는 캘린더 일정을 읽기만 함 (고르면 그때 물음) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- 이벤트 때 시계 화면 켜기, 출근·귀가 앱·자동 실행(브라우저·앱): 백그라운드에서 화면을 여는 데 필요 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 위 권한이 없을 때 대신: 화면이 꺼져 있으면 알람처럼 전체 화면으로 시계를 엶 -->

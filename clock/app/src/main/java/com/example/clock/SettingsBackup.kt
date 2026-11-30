@@ -52,6 +52,7 @@ object SettingsBackup {
         "naver_cal" to "네이버 일정표 (알림 방식·자동 동기화 …)",
         "google_cal" to "구글 일정표",
         "kakao_cal" to "카카오 일정표",
+        "phone_cal" to "폰 캘린더 (읽을 캘린더·알림·자동 동기화)",
     )
 
     /** 백업하지 않는 값: 다시 받으면 되는 것·기록. 복원할 때도 지금 값을 그대로 둠. */

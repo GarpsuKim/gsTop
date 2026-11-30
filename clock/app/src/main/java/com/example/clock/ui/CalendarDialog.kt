@@ -80,6 +80,7 @@ import com.example.clock.schedule.IcalUrlCal
 import com.example.clock.schedule.KakaoCal
 import com.example.clock.schedule.Ics
 import com.example.clock.schedule.NaverCal
+import com.example.clock.schedule.PhoneCal
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -92,7 +93,7 @@ import java.util.Locale
  */
 
 /** 로그인 방법: 네이버 = ID·비밀번호, 구글·카카오 = iCal 주소. */
-enum class CalLogin { IdPassword, IcalUrl }
+enum class CalLogin { IdPassword, IcalUrl, PhoneCalendar }
 
 /** 일정표 하나의 화면 설정. */
 class CalSpec(
@@ -126,6 +127,11 @@ val GoogleSpec = CalSpec(
         "주소 얻는 곳: 컴퓨터에서 calendar.google.com → 오른쪽 위 ⚙ [설정] → 왼쪽 [내 캘린더의 설정] 에서 캘린더 → " +
         "[캘린더 통합] → [iCal 형식의 비공개 주소] 복사. 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
     settingsLink = "구글 캘린더 설정 열기 (브라우저)" to "https://calendar.google.com/calendar/r/settings",
+)
+/** 폰 캘린더: 청록. 앱 = 폰의 기본 캘린더 앱 (패키지 대신 "캘린더 앱" 종류로 엶). */
+val PhoneSpec = CalSpec(
+    PhoneCal, accent = Color(0xFF00897B), todayBg = Color(0xFFE0F2F1), login = CalLogin.PhoneCalendar,
+    appName = "캘린더 앱", appPkg = "",
 )
 val KakaoSpec = CalSpec(
     KakaoCal, accent = Color(0xFF8A6A00), todayBg = Color(0xFFFFF8C4), login = CalLogin.IcalUrl,
@@ -197,7 +203,12 @@ fun CalMenuItems(spec: CalSpec, close: () -> Unit) {
                 close()
                 // 일정표 앱: 설치되어 있으면 바로 실행, 없으면 설치 안내 창
                 if (key == "app") {
-                    if (!openApp(context, spec.appPkg)) CalUi.open(spec, "app")
+                    if (spec.appPkg.isEmpty()) {
+                        // 폰 캘린더: 기본 캘린더 앱
+                        if (!openCalendarApp(context)) {
+                            android.widget.Toast.makeText(context, "캘린더 앱을 찾지 못했습니다", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } else if (!openApp(context, spec.appPkg)) CalUi.open(spec, "app")
                 } else {
                     CalUi.open(spec, key)
                 }
@@ -264,9 +275,12 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
     var pw by remember { mutableStateOf(NaverCal.savedPw(context)) }
     val ical = src as? IcalUrlCal
     var urls by remember { mutableStateOf(ical?.savedUrls(context).orEmpty()) }
+    var phoneTick by remember { mutableStateOf(0) }
     val ready = when (spec.login) {
         CalLogin.IdPassword -> id.isNotBlank() && pw.isNotEmpty()
         CalLogin.IcalUrl -> IcalUrlCal.looksValid(urls)
+        // 폰 캘린더: 권한이 있고 고른 캘린더가 있으면 (권한 허용·체크를 바꿀 때마다 다시 계산)
+        CalLogin.PhoneCalendar -> remember(phoneTick, src.version) { PhoneCal.hasSavedLogin(context) }
     }
 
     LightBox(onDismiss) {
@@ -275,6 +289,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
             when (spec.login) {
                 CalLogin.IdPassword -> NaverLogin(id, { id = it; saved = null }, pw, { pw = it; saved = null }) { saved = it }
                 CalLogin.IcalUrl -> IcalLogin(spec, urls, { urls = it; saved = null }) { saved = it }
+                CalLogin.PhoneCalendar -> PhoneLogin(spec, phoneTick) { phoneTick++; saved = null }
             }
             Text(
                 if (last == 0L) "아직 동기화하지 않았습니다"
@@ -285,7 +300,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) NRed else spec.accent)
             }
             AutoSyncRow(spec)
-            WifiOnlyRow(spec)
+            if (src.needsNetwork) WifiOnlyRow(spec) // 폰 캘린더는 인터넷을 쓰지 않음
             // [동기화] 는 가로 꽉 차게 (세로 화면·큰 글자에서도 버튼이 찌그러지지 않게), 그 아래 [닫기]
             Button(
                 enabled = !busy && ready,
@@ -298,6 +313,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                     when (spec.login) {
                         CalLogin.IdPassword -> NaverCal.sync(context, id, pw)
                         CalLogin.IcalUrl -> ical?.sync(context, urls)
+                        CalLogin.PhoneCalendar -> PhoneCal.sync(context)
                     }
                 },
             ) {
@@ -587,6 +603,13 @@ private fun openApp(context: android.content.Context, pkg: String): Boolean {
     return runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 }
 
+/** 폰의 기본 캘린더 앱 실행 (삼성 캘린더·구글 캘린더 등). 없으면 false. */
+private fun openCalendarApp(context: android.content.Context): Boolean = runCatching {
+    context.startActivity(
+        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}.isSuccess
+
 private fun openUrl(context: android.content.Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -658,7 +681,8 @@ private fun AutoSyncRow(spec: CalSpec) {
         Text(
             if (minutes == 0) "끄면 [동기화] 를 누를 때만 받습니다."
             else "${intervalText(minutes)}마다 저장된 ${src.loginWhat}로 받습니다 (" +
-                (if (wifiOnly) "Wi-Fi 에 연결돼 있을 때" else "인터넷이 연결돼 있을 때") + ", 앱이 꺼져 있어도). " +
+                (if (!src.needsNetwork) "인터넷 없이 폰 안에서" else if (wifiOnly) "Wi-Fi 에 연결돼 있을 때" else "인터넷이 연결돼 있을 때") +
+                ", 앱이 꺼져 있어도). " +
                 "일정이 바뀌었거나 ${src.loginWhat}가 맞지 않을 때만 알림을 보냅니다. 실패하면 잠시 뒤 다시 시도합니다. " +
                 "시스템이 배터리를 아끼려고 몇 분 늦추거나, 화면이 꺼진 절전 중에는 더 늦출 수 있습니다.",
             fontSize = 12.sp, color = NSub,
@@ -715,6 +739,62 @@ private fun SyncProgressDialog(spec: CalSpec, progress: String, onHide: () -> Un
                 Text("끝나면 이 창은 저절로 닫힙니다", fontSize = 12.sp, color = NSub)
                 // 흰 바탕 팝업이라 버튼 글자색을 직접 (기본 테마색은 흐려서 안 보임)
                 TextButton(onClick = onHide) { Text("숨기기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = spec.accent) }
+            }
+        }
+    }
+}
+
+/**
+ * 폰 캘린더: [캘린더 읽기 허용] (권한이 없을 때) / 읽을 캘린더 체크 목록 (색 · 이름 · 계정) / 안내.
+ * [tick] = 권한 허용·체크를 바꿀 때마다 늘림 → 목록을 다시 읽음. [onChanged] = 바뀜 알림.
+ */
+@Composable
+private fun PhoneLogin(spec: CalSpec, tick: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onChanged() }
+    val granted = remember(tick) { PhoneCal.hasPermission(context) }
+    Text(
+        "폰에 이미 들어 있는 캘린더(폰에 로그인한 구글 계정의 구글 캘린더, 삼성 캘린더, 폰 설정에 추가한 네이버 계정 등)의 일정을 " +
+            "주소·비밀번호 없이 바로 읽습니다. 읽기만 하고 고치지 않습니다. 인터넷도 쓰지 않습니다 (폰이 이미 동기화해 둔 것을 읽음).",
+        fontSize = 13.sp, color = NSub,
+    )
+    if (!granted) {
+        Button(
+            onClick = { askPermission.launch(android.Manifest.permission.READ_CALENDAR) },
+            colors = ButtonDefaults.buttonColors(containerColor = spec.fill, contentColor = spec.onFill),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("캘린더 읽기 허용", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        Text("허용하지 않으면 읽을 수 없습니다. 거부했다면 폰 설정 → 애플리케이션 → 이 앱 → 권한 → 캘린더 에서 허용하세요.", fontSize = 12.sp, color = NSub)
+        return
+    }
+    val cals = remember(tick) { PhoneCal.calendars(context) }
+    val selected = remember(tick) { PhoneCal.selectedIds(context, cals) }
+    Text("읽을 캘린더", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NInk)
+    if (cals.isEmpty()) {
+        Text("폰에 캘린더가 없습니다. 폰 설정 → 계정 에서 구글 계정 등을 추가하고 캘린더 동기화를 켜세요.", fontSize = 13.sp, color = NRed)
+        return
+    }
+    cals.forEach { cal ->
+        val on = cal.id in selected
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
+                PhoneCal.setSelected(context, if (on) selected - cal.id else selected + cal.id)
+                onChanged()
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Checkbox(
+                checked = on, onCheckedChange = null,
+                colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = spec.fill, checkmarkColor = spec.onFill),
+                modifier = Modifier.padding(8.dp),
+            )
+            androidx.compose.foundation.layout.Box(
+                Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(cal.color or 0xFF000000.toInt())),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(cal.name.ifBlank { "(이름 없음)" }, fontSize = 15.sp, color = NInk)
+                if (cal.account.isNotBlank() && cal.account != cal.name) Text(cal.account, fontSize = 12.sp, color = NSub)
             }
         }
     }
