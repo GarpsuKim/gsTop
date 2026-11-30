@@ -164,6 +164,17 @@ private fun clipboardWebUrl(context: Context): String? {
     return text?.let { t -> Regex("""https?://\S+""").find(t)?.value }?.let { normalizeWebUrl(it) }
 }
 
+/**
+ * [인터넷 배경] 창에서 마지막으로 [열기] 한 주소. 배경을 끄거나 다른 배경으로 바꿔도 남아서,
+ * 다음에 창을 열면 이 주소가 미리 채워짐 (설정 백업에도 들어감: clock_prefs).
+ */
+object WebUrlMemory {
+    private const val KEY = "web_last_url"
+    private fun prefs(context: Context) = context.getSharedPreferences("clock_prefs", Context.MODE_PRIVATE)
+    fun load(context: Context): String = prefs(context).getString(KEY, "").orEmpty()
+    fun save(context: Context, url: String) = prefs(context).edit().putString(KEY, url).apply()
+}
+
 /** 인터넷 주소 입력 창 상태: 열림 여부 + 공유받은 주소. [WebItems] (메뉴) 와 [WebDialogHost] (창) 가 함께 씀. */
 class WebDialogState {
     var open by mutableStateOf(false)
@@ -230,9 +241,11 @@ fun WebDialogHost(
     }
 
     if (open) {
-        // 공유받은 주소가 있으면 그걸로, 없으면 현재 주소 → 클립보드 순
+        // 미리 채울 주소: 공유받은 주소 → 마지막으로 [열기] 한 주소 → 지금 주소 → 클립보드 순
         var input by remember(shared) {
-            mutableStateOf(shared ?: url.ifBlank { clipboardWebUrl(context).orEmpty() })
+            mutableStateOf(
+                shared ?: WebUrlMemory.load(context).ifBlank { url }.ifBlank { clipboardWebUrl(context).orEmpty() },
+            )
         }
         val valid = normalizeWebUrl(input) != null
 
@@ -321,8 +334,11 @@ fun WebDialogHost(
                             TextButton(
                                 enabled = valid,
                                 onClick = {
+                                    val u = normalizeWebUrl(input).orEmpty()
+                                    // 이 주소를 저장해 두고 (다음에 창을 열면 기본값), 그다음 페이지 열기
+                                    WebUrlMemory.save(context, u)
                                     close()
-                                    onChange(normalizeWebUrl(input).orEmpty())
+                                    onChange(u)
                                 },
                             ) { Text(stringResource(R.string.web_open)) }
                         }
