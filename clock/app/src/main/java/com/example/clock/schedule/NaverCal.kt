@@ -31,7 +31,7 @@ import javax.net.ssl.SSLSocketFactory
 /*
  * 네이버 일정표 ([시보·알람] → 네이버 일정표)
  *  - 다운로드 동기화: 네이버 CalDAV 서버에 ID·비밀번호로 접속해 모든 일정(.ics)을 받아 폰에 저장
- *    (C:\tools\Calendar\NaverCal.java 와 같은 방식: principal → 캘린더 홈 → 캘린더 목록 → 일정 파일 GET)
+ *    (C:\Android\Calendar\NaverCal.java 와 같은 방식: principal → 캘린더 홈 → 캘린더 목록 → 일정 파일 GET)
  *  - 지난 달 / 이번 달 / 다음 달 조회: 저장한 일정에서 그 달 것만 (반복 일정은 실제 날짜로 펼침)
  *  - 알림 방식: 시간표 수업 알림과 같은 방식 (몇 분 전 · 알림 / 팝업창 / 소리), 종일 일정은 그날 오전 9시
  *
