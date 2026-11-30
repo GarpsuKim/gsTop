@@ -74,6 +74,7 @@ private class CameraPreview(private val context: Context, private val front: Boo
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var previewSize: Size? = null
+    private var fpsRange: android.util.Range<Int>? = null
 
     fun attach(v: TextureView) {
         view = v
@@ -109,11 +110,16 @@ private class CameraPreview(private val context: Context, private val front: Boo
             val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
             val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
                 ?: cm.cameraIdList.firstOrNull() ?: return
-            val sizes = cm.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            val ch = cm.getCameraCharacteristics(id)
+            val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
-            // 1920×1080 이하 중 가장 큰 것 (너무 크면 배터리·발열)
-            previewSize = sizes.filter { it.width <= 1920 && it.height <= 1080 }.maxByOrNull { it.width * it.height }
+            // 배경이라 선명할 필요가 적으므로 1280×720 이하 중 가장 큰 것 (1080p 는 카메라·화면 처리 부담 → 발열)
+            previewSize = sizes.filter { it.width <= MAX_W && it.height <= MAX_H }.maxByOrNull { it.width * it.height }
                 ?: sizes.minByOrNull { it.width * it.height } ?: return
+            // 초당 장수: 15장 이하 중 가장 빠른 것 (없으면 가장 느린 것). 30장 → 15장이면 카메라·화면 일이 절반
+            val ranges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+            fpsRange = ranges.filter { it.upper <= MAX_FPS }.maxWithOrNull(compareBy({ it.upper }, { it.lower }))
+                ?: ranges.minByOrNull { it.upper }
             opening = true
             cm.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(cam: CameraDevice) {
@@ -151,6 +157,7 @@ private class CameraPreview(private val context: Context, private val front: Boo
             val request = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(surface)
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
             }.build()
             cam.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
@@ -210,5 +217,9 @@ private class CameraPreview(private val context: Context, private val front: Boo
 
     companion object {
         private const val TAG = "ClockCamera"
+        /** 배경 영상 최대 크기·초당 장수 (발열을 줄이려고 낮춤). */
+        private const val MAX_W = 1280
+        private const val MAX_H = 720
+        private const val MAX_FPS = 15
     }
 }

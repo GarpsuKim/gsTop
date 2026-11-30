@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -315,7 +316,7 @@ data class ClockSettings(
     val digitalColor: DigitalColor = DigitalColor.Rainbow,
     val digitalBold: Boolean = true,
     val digitalNeon: Boolean = false,
-    val digitalScroll: DigitalScroll = DigitalScroll.Left,
+    val digitalScroll: DigitalScroll = DigitalScroll.Off, // 켤 때는 경고 창에서 [스크롤] 을 눌러야 함
     /** 0 = 검은 바탕, 그 외 = 배경 사진 있음 (바뀔 때마다 새 값 → 다시 불러옴). */
     val backgroundVersion: Long = 0L,
     /** 카메라 배경 (꺼짐 / 후면 / 전면). 켜져 있으면 다른 배경보다 우선. */
@@ -330,9 +331,9 @@ data class ClockSettings(
     /** 이미지 슬라이드쇼: true = 무한 반복, false = 한 번씩만 보여주고 마지막 사진에서 멈춤. */
     val imageRepeat: Boolean = true,
     /** 고급 모드(기본) / 전원 절약 모드. */
-    val powerMode: PowerMode = PowerMode.Advanced,
-    /** 검은 배경 투명도 (0 = 완전 검정, 1 = 완전 투명 → 폰 배경화면이 보임). 검은 배경일 때만 적용. */
-    val blackTransparency: Float = 1f,
+    val powerMode: PowerMode = PowerMode.Saving, // 기본 = 1초 간격 (발열·배터리)
+    /** 배경 투명도 (0 = 배경 그대로, 1 = 완전 투명 → 폰 배경화면이 보임). 모든 배경에 적용. 기본값 0 (헷갈리지 않게). */
+    val blackTransparency: Float = 0f,
     /** 시계 닫히는 시간 (Off = 무한). */
     val autoClose: AutoClose = AutoClose.Off,
     /** 아날로그·하이브리드 시계판 숫자 (끔 / 3·6·9·12 / 전부). */
@@ -378,18 +379,21 @@ data class ClockSettings(
 
 /**
  * 전원 모드. 순서 = 저장값(ordinal). 고른 설정(테마·애니메이션·스크롤·네온 등)은 바꾸지 않는다.
- * - 고급 모드: 처음 방식 그대로. 시각 1초에 20번 갱신(부드러운 초침), 애니메이션·스크롤은 화면 최대 속도,
- *   네온사인 흐림(블러) 빛 번짐.
- * - 전원 절약 모드: 시각 1초에 1번(초침 똑딱), 애니메이션·스크롤 초당 15장, 네온사인 흐림 없음.
+ * - 고급 모드 ("부드럽게"): 시각 1초에 20번 갱신(부드러운 초침), 애니메이션·스크롤 초당 30장,
+ *   네온사인 흐림(블러) 빛 번짐. (화면 최대 속도 120장으로 그리면 폰이 뜨거워져서 30장으로 제한)
+ * - 전원 절약 모드 ("1초 간격", 기본값): 시각 1초에 1번(초침 똑딱), 애니메이션·스크롤 초당 15장, 네온사인 흐림 없음.
  */
 enum class PowerMode(@StringRes val label: Int) {
     Advanced(R.string.power_advanced),
     Saving(R.string.power_saving),
 }
 
-/** 애니메이션·스크롤 한 장면 간격 (밀리초). 0 = 화면 최대 속도 (매 프레임). */
+/** 애니메이션·스크롤 한 장면 간격 (밀리초). */
 val PowerMode.frameMs: Long
-    get() = if (this == PowerMode.Saving) POWER_SAVING_FRAME_MS else 0L
+    get() = if (this == PowerMode.Saving) POWER_SAVING_FRAME_MS else ADVANCED_FRAME_MS
+
+/** 고급 모드의 장면 간격: 33 = 초당 약 30번 (눈으로는 부드럽고, 120번보다 일이 1/4). */
+private const val ADVANCED_FRAME_MS = 33L
 
 /** 전원 절약 모드의 장면 간격: 66 = 초당 약 15번. */
 private const val POWER_SAVING_FRAME_MS = 66L
@@ -417,7 +421,8 @@ fun loadClockSettings(context: Context): ClockSettings {
         digitalColor = DigitalColor.entries.getOrElse(p.getInt(KEY_DIGITAL_COLOR, d.digitalColor.ordinal)) { d.digitalColor },
         digitalBold = p.getBoolean(KEY_DIGITAL_BOLD, d.digitalBold),
         digitalNeon = p.getBoolean(KEY_DIGITAL_NEON, d.digitalNeon),
-        digitalScroll = DigitalScroll.entries.getOrElse(p.getInt(KEY_DIGITAL_SCROLL, d.digitalScroll.ordinal)) { d.digitalScroll },
+        // 스크롤은 앱을 열 때마다 꺼진 채로 시작 (저장된 값으로 저절로 시작하지 않게: 켤 때는 늘 경고 창)
+        digitalScroll = DigitalScroll.Off,
         backgroundVersion = p.getLong(KEY_BACKGROUND_VERSION, d.backgroundVersion),
         webUrl = p.getString(KEY_WEB_URL, d.webUrl).orEmpty(),
         cameraBg = CameraBg.entries.getOrElse(p.getInt(KEY_CAMERA_BG, d.cameraBg.ordinal)) { d.cameraBg },
@@ -546,6 +551,37 @@ fun ClockScreen(
             )
         }
         }
+    }
+
+    // 스크롤: 켤 때(꺼짐 → 방향)는 경고 창에서 [스크롤] 을 눌러야만 시작. 켠 뒤 30분이 지나면 저절로 끔.
+    // (전체 화면을 계속 다시 그리므로 오래 켜 두면 폰이 뜨거워짐) 이미 스크롤 중에 방향만 바꾸면 창 없이, 30분은 이어서 셈.
+    var scrollAsk by remember { mutableStateOf<DigitalScroll?>(null) }
+    val scrollSettings by rememberUpdatedState(settings)
+    val scrollOnChange by rememberUpdatedState(onSettingsChange)
+    fun requestScroll(dir: DigitalScroll) {
+        val s = scrollSettings
+        if (dir == DigitalScroll.Off || s.digitalScroll != DigitalScroll.Off) {
+            scrollOnChange(s.copy(digitalScroll = dir))
+        } else {
+            scrollAsk = dir
+        }
+    }
+    val scrolling = settings.digitalScroll != DigitalScroll.Off
+    val scrollContext = LocalContext.current
+    LaunchedEffect(scrolling) {
+        if (!scrolling) return@LaunchedEffect
+        delay(SCROLL_MAX_MS)
+        scrollOnChange(scrollSettings.copy(digitalScroll = DigitalScroll.Off))
+        Toast.makeText(scrollContext, "스크롤을 30분 동안 해서 껐습니다 (폰 온도 보호)", Toast.LENGTH_LONG).show()
+    }
+    scrollAsk?.let { dir ->
+        ScrollWarningDialog(
+            onScroll = {
+                scrollAsk = null
+                scrollOnChange(scrollSettings.copy(digitalScroll = dir))
+            },
+            onCancel = { scrollAsk = null },
+        )
     }
 
     val style = dialStyle(theme)
@@ -762,12 +798,10 @@ fun ClockScreen(
         if (digitalOnly) {
             // 디지털: 글자(시각·날짜)를 끌면 손가락을 따라 움직이고, 놓으면 그 방향으로 스크롤 (설정에 저장됨).
             // 글자 밖 빈 공간에서 밀면 한 손가락 스와이프 (화면 분할·앱 종료)
-            val dragSettings by rememberUpdatedState(settings)
-            val dragOnChange by rememberUpdatedState(onSettingsChange)
             BigDigitalClock(
                 time = now,
                 textSize = settings.digitalTextSize,
-                onScrollChange = { dragOnChange(dragSettings.copy(digitalScroll = it)) },
+                onScrollChange = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
                 color = settings.digitalColor,
                 bold = settings.digitalBold,
                 neon = settings.digitalNeon,
@@ -825,7 +859,7 @@ fun ClockScreen(
                         selected = settings.digitalScroll,
                         items = DigitalScroll.entries,
                         label = { stringResource(it.label) },
-                        onSelect = { onSettingsChange(settings.copy(digitalScroll = it)) },
+                        onSelect = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
                     )
                 } else {
                     // [🎨 디자인 ▾] → 테마 / 애니메이션 / 숫자 를 한 메뉴에서
@@ -2311,5 +2345,25 @@ private fun DrawScope.drawHand(degrees: Double, length: Float, width: Float, col
         end = center + polar(angle, length),
         strokeWidth = width,
         cap = StrokeCap.Round,
+    )
+}
+
+/** 스크롤 작동 최대 시간: 30분 (1800초). 넘으면 스크롤을 저절로 끔. */
+private const val SCROLL_MAX_MS = 1_800_000L
+
+/**
+ * 스크롤 시작 전 경고 창. 기본은 [취소] (눈에 띄는 버튼, 바깥 누르기·뒤로 가기도 취소).
+ * [스크롤] 을 직접 눌러야만 스크롤 시작.
+ */
+@Composable
+private fun ScrollWarningDialog(onScroll: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("스크롤 경고") },
+        text = {
+            Text("전체화면 장시간 스크롤은 폰의 온도를 과다하게 상승시킵니다. 스크롤 작동 최대 시간을 30분으로 제한합니다.")
+        },
+        confirmButton = { Button(onClick = onCancel) { Text("취소") } },
+        dismissButton = { TextButton(onClick = onScroll) { Text("스크롤") } },
     )
 }

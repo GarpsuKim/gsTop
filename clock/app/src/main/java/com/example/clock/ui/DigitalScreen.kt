@@ -14,11 +14,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -302,9 +310,74 @@ fun BigDigitalClock(
             }
         }
 
+        // 글자가 지금 그려지는 왼쪽 위 (가운데면 NaN 대신 가운데 값)
+        fun drawX() = if (x.isNaN()) (latestMaxW - contentWidth) / 2f else x
+        fun drawY() = if (y.isNaN()) (latestMaxH - contentHeight) / 2f else y
+
         Box(
             Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                // 접근성: 움직이는 글자는 접근성 트리에서 빼고, 움직이지 않는 이 화면 전체에 시각 글자만 붙임.
+                .clearAndSetSemantics { contentDescription = content.text + if (showDate) " " + dateLine.text else "" }
+                // 글자(시각·날짜) 위에서 시작한 끌기만: 손가락을 따라 이동, 손을 떼면 끈 방향
+                // (상하좌우 중 많이 움직인 쪽)으로 스크롤 (설정에 저장).
+                // 글자는 그리는 자리만 옮기므로(아래) 누른 곳이 지금 글자 위인지 직접 확인.
+                // 빈 공간에서 민 것은 건드리지 않음(consume 안 함) → 화면 분할·앱 종료 스와이프·버튼 보이기가 그대로 받음.
+                .pointerInput(Unit) {
+                    fun backToCenterIfOff() {
+                        if (latestScroll == DigitalScroll.Off) {
+                            x = Float.NaN
+                            y = Float.NaN
+                        }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val left = drawX()
+                        val top = drawY()
+                        val onText = down.position.x in left..(left + contentWidth) && down.position.y in top..(top + contentHeight)
+                        if (!onText) return@awaitEachGesture
+                        var dragX = 0f
+                        var dragY = 0f
+                        // 손가락이 조금(터치 슬롭) 움직여야 끌기로 봄 → 그냥 누르기(버튼 보이기)는 그대로 통과
+                        val slop = awaitTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            dragX += over.x
+                            dragY += over.y
+                        } ?: return@awaitEachGesture
+                        if (x.isNaN()) x = (latestMaxW - contentWidth) / 2f
+                        if (y.isNaN()) y = (latestMaxH - contentHeight) / 2f
+                        x += dragX
+                        y += dragY
+                        dragging = true
+                        val finished = drag(slop.id) { change ->
+                            val d = change.positionChange()
+                            change.consume()
+                            dragX += d.x
+                            dragY += d.y
+                            x += d.x
+                            y += d.y
+                        }
+                        dragging = false
+                        if (!finished) {
+                            backToCenterIfOff()
+                            return@awaitEachGesture
+                        }
+                        val horizontal = abs(dragX) >= abs(dragY)
+                        val dir = when {
+                            horizontal && dragX <= -swipeMinPx -> DigitalScroll.Left
+                            horizontal && dragX >= swipeMinPx -> DigitalScroll.Right
+                            !horizontal && dragY <= -swipeMinPx -> DigitalScroll.Up
+                            !horizontal && dragY >= swipeMinPx -> DigitalScroll.Down
+                            else -> null
+                        }
+                        // 조금만 끌었고 스크롤도 꺼져 있으면 가운데로 돌아감
+                        if (dir == null) {
+                            backToCenterIfOff()
+                        } else if (dir != latestScroll) {
+                            latestOnScrollChange(dir)
+                        }
+                    }
+                },
             contentAlignment = Alignment.TopStart,
         ) {
             Box(
@@ -314,59 +387,12 @@ fun BigDigitalClock(
                         contentWidth = it.width
                         contentHeight = it.height
                     }
-                    .graphicsLayer {
-                        translationX = if (x.isNaN()) centerX else x
-                        translationY = if (y.isNaN()) centerY else y
-                    }
-                    // 글자(시각·날짜) 위에서 시작한 끌기만: 손가락을 따라 이동, 손을 떼면 끈 방향
-                    // (상하좌우 중 많이 움직인 쪽)으로 스크롤 (설정에 저장).
-                    // 글자 상자에만 붙어 있으므로 빈 공간에서 민 것은 여기로 오지 않고 화면 분할·앱 종료 스와이프가 됨.
-                    // 여기서 끌기를 가져가면(consume) 바깥 스와이프 감지기는 "이미 받은 끌기"로 보고 무시함.
-                    .pointerInput(Unit) {
-                        var dragX = 0f
-                        var dragY = 0f
-                        fun backToCenterIfOff() {
-                            if (latestScroll == DigitalScroll.Off) {
-                                x = Float.NaN
-                                y = Float.NaN
-                            }
-                        }
-                        detectDragGestures(
-                            onDragStart = {
-                                dragX = 0f
-                                dragY = 0f
-                                if (x.isNaN()) x = (latestMaxW - contentWidth) / 2f
-                                if (y.isNaN()) y = (latestMaxH - contentHeight) / 2f
-                                dragging = true
-                            },
-                            onDragEnd = {
-                                dragging = false
-                                val horizontal = abs(dragX) >= abs(dragY)
-                                val dir = when {
-                                    horizontal && dragX <= -swipeMinPx -> DigitalScroll.Left
-                                    horizontal && dragX >= swipeMinPx -> DigitalScroll.Right
-                                    !horizontal && dragY <= -swipeMinPx -> DigitalScroll.Up
-                                    !horizontal && dragY >= swipeMinPx -> DigitalScroll.Down
-                                    else -> null
-                                }
-                                // 조금만 끌었고 스크롤도 꺼져 있으면 가운데로 돌아감
-                                if (dir == null) {
-                                    backToCenterIfOff()
-                                } else if (dir != latestScroll) {
-                                    latestOnScrollChange(dir)
-                                }
-                            },
-                            onDragCancel = {
-                                dragging = false
-                                backToCenterIfOff()
-                            },
-                        ) { change, amount ->
-                            change.consume()
-                            dragX += amount.x
-                            dragY += amount.y
-                            x += amount.x
-                            y += amount.y
-                        }
+                    // 스크롤·끌기: 글자 상자는 그대로 두고 "그리는 자리"만 옮김 (그리기 단계에서만 x·y 를 읽음).
+                    // graphicsLayer 로 상자를 옮기면 Compose 가 위치가 바뀐 것으로 보고, 접근성 서비스
+                    // (삼성 보조 메뉴 등)가 켜져 있을 때 매 장면 화면 전체의 접근성 정보를 다시 계산함
+                    // → 초당 15장만 움직여도 CPU 를 크게 써서 폰이 뜨거워졌음.
+                    .drawWithContent {
+                        translate(left = drawX(), top = drawY()) { this@drawWithContent.drawContent() }
                     },
             ) {
                 clockText()
