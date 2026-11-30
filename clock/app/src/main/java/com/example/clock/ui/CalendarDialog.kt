@@ -60,6 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -251,6 +254,8 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
     val src = spec.src
     var saved by remember { mutableStateOf<String?>(null) }
     val busy = src.progress != null
+    // 진행 팝업을 [숨기기] 로 닫았는지 (다음 [동기화] 때 다시 보임)
+    var progressHidden by remember { mutableStateOf(false) }
     val count = remember(src.version) { src.events(context).size }
     val last = remember(src.version) { src.lastSync(context) }
 
@@ -276,7 +281,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 else "마지막 동기화: " + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREAN).format(Date(last)) + " · 일정 ${count}건",
                 fontSize = 14.sp, color = NInk,
             )
-            (src.progress ?: saved ?: src.lastMessage)?.let {
+            (saved ?: if (busy) null else src.lastMessage)?.let {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) NRed else spec.accent)
             }
             AutoSyncRow(spec)
@@ -288,6 +293,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     saved = null
+                    progressHidden = false
                     // 끝나면 로그인 정보·일정 자동 저장
                     when (spec.login) {
                         CalLogin.IdPassword -> NaverCal.sync(context, id, pw)
@@ -302,6 +308,9 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
         }
     }
+
+    // 동기화 진행 팝업: 받는 동안만 (끝나면 progress 가 null 이 되어 저절로 사라짐)
+    src.progress?.let { p -> if (!progressHidden) SyncProgressDialog(spec, p) { progressHidden = true } }
 }
 
 /** 네이버: [ID] [저장] / [비밀번호 👁] / 도움말. */
@@ -344,17 +353,33 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
     var show by remember { mutableStateOf(urls.isBlank()) }
     val n = IcalUrlCal.parseUrls(urls).size
 
+    // 주소는 길고 복잡해서 손으로 칠 수 없음 → 읽기 전용 (눌러도 키보드가 뜨지 않음). 넣기는 [붙여넣기], 빼기는 [지우기]
     OutlinedTextField(
-        value = urls, onValueChange = onUrls,
+        value = urls, onValueChange = {}, readOnly = true,
         label = { Text(spec.icalLabel + if (n > 1) " (${n}개)" else "") },
         placeholder = { Text(spec.icalPlaceholder) },
         modifier = Modifier.fillMaxWidth(), singleLine = !show, maxLines = 4,
         // 주소를 아는 사람은 누구나 일정을 볼 수 있으므로 비밀번호처럼 가림
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         trailingIcon = { ShowToggle(show) { show = !show } },
     )
+    // 안내: 직접 입력은 안 되고 복사/붙여넣기로만 (강조 색)
+    Text(
+        buildAnnotatedString {
+            append("주소는 직접 입력할 수 없습니다. 캘린더에서 주소를 ")
+            withStyle(SpanStyle(color = PasteEmphasis, fontWeight = FontWeight.ExtraBold, background = PasteEmphasisBg)) {
+                append("[복사/붙여넣기]하세요")
+            }
+            append(".")
+        },
+        fontSize = 15.sp, color = NInk,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        OutlinedButton(
+            enabled = urls.isNotBlank(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            onClick = { onUrls("") },
+        ) { Text("지우기", fontSize = 16.sp, maxLines = 1, softWrap = false) }
         OutlinedButton(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             onClick = {
@@ -663,6 +688,34 @@ private fun WifiOnlyRow(spec: CalSpec) {
                 "모바일 데이터로는 받지 않습니다 ([동기화] 버튼과 자동 동기화 모두)",
                 fontSize = 12.sp, color = NSub,
             )
+        }
+    }
+}
+
+/** [복사/붙여넣기]하세요 강조 색 (주황 글자 + 연한 주황 바탕). */
+private val PasteEmphasis = Color(0xFFE65100)
+private val PasteEmphasisBg = Color(0xFFFFF3E0)
+
+/**
+ * 동기화 진행 팝업: 돌아가는 원 + "일정 받는 중… 12 / 340". 동기화가 끝나면 저절로 닫힘.
+ * [숨기기] = 팝업만 닫음 (동기화는 계속, 결과는 동기화 창에 나옴).
+ */
+@Composable
+private fun SyncProgressDialog(spec: CalSpec, progress: String, onHide: () -> Unit) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false)) {
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White, contentColor = NInk) {
+            Column(
+                Modifier.padding(24.dp).widthIn(min = 260.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("${spec.src.menuTitle} 동기화", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NInk)
+                androidx.compose.material3.CircularProgressIndicator(color = spec.accent, strokeWidth = 4.dp)
+                Text(progress, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = spec.accent)
+                Text("끝나면 이 창은 저절로 닫힙니다", fontSize = 12.sp, color = NSub)
+                // 흰 바탕 팝업이라 버튼 글자색을 직접 (기본 테마색은 흐려서 안 보임)
+                TextButton(onClick = onHide) { Text("숨기기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = spec.accent) }
+            }
         }
     }
 }
