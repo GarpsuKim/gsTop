@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Schedule
@@ -589,6 +590,8 @@ fun ClockScreen(
     // [모드] → 도움말 / 정보 창 (화면을 돌려도 유지)
     var helpOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    // [모드] → 설정 백업 · 복원 창
+    var backupOpen by rememberSaveable { mutableStateOf(false) }
 
     // 배터리: 지금 상태 + 충전 완료·충전기 빠짐·배터리 부족 안내 (화면 위쪽 가운데에 잠깐, 알림음 한 번)
     val battery by rememberBatteryState()
@@ -791,6 +794,7 @@ fun ClockScreen(
                     onModeChange = { onSettingsChange(settings.copy(mode = it)) },
                     onReset = { onSettingsChange(ClockSettings()) },
                     onUserRegister = { userDialog = true },
+                    onBackup = { backupOpen = true },
                     onHelp = { helpOpen = true },
                     onAbout = { aboutOpen = true },
                 )
@@ -932,6 +936,8 @@ fun ClockScreen(
         // 도움말 / 정보 창 (축소 화면에서는 띄우지 않음)
         if (helpOpen && !inPip) HelpDialog(onDismiss = { helpOpen = false })
         if (aboutOpen && !inPip) AboutDialog(onDismiss = { aboutOpen = false })
+        // 설정 백업 · 복원 창 ([모드] → 설정 백업 · 복원)
+        if (backupOpen && !inPip) BackupDialog(onDismiss = { backupOpen = false })
         // 약 먹는 시간 관리 창 ([시보·알람] → 약 먹을 시간, 또는 30분 지남 알림을 눌러서)
         if (MedicineUi.open && !inPip) MedicineDialog(onDismiss = { MedicineUi.open = false })
         // 약 먹을 시간 30분 지남 팝업: [확인] 을 눌러야만 닫힘 (축소 화면에서는 기다렸다가 돌아오면 띄움)
@@ -1135,6 +1141,7 @@ private fun MenuItem(
  *  초기화 → 확인 창 → [초기화] 를 누르면 모든 설정(표시 방식, 테마, 애니메이션, 초침, 글자색,
  *    굵게, 네온사인, 스크롤, 배경 사진 …)을 처음 상태로. 배경 사진 파일도 지운다.
  *  사용자 등록 → 성명 + 긴급 연락처 창
+ *  설정 백업 · 복원 → 모든 설정을 텍스트 파일로 저장 / 그 파일로 되돌림 ([BackupDialog])
  *  ── 구분선 ──
  *  도움말 → README 의 사용자용 부분 ([HelpDialog]),  정보 → 버전·빌드·기기 ([AboutDialog])
  * 무엇을 골라도 목록은 닫힘.
@@ -1145,6 +1152,7 @@ private fun ModeMenu(
     onModeChange: (DisplayMode) -> Unit,
     onReset: () -> Unit,
     onUserRegister: () -> Unit,
+    onBackup: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -1172,6 +1180,10 @@ private fun ModeMenu(
         MenuItem(R.string.user_register, Icons.Filled.Person) {
             close()
             onUserRegister()
+        }
+        MenuItem(R.string.backup_restore, Icons.Filled.SettingsBackupRestore) {
+            close()
+            onBackup()
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         MenuItem(R.string.help_title, Icons.AutoMirrored.Filled.HelpOutline) {
