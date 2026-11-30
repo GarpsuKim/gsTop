@@ -20,6 +20,7 @@ import java.net.URI
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -31,7 +32,7 @@ import javax.net.ssl.SSLSocketFactory
 /*
  * 네이버 일정표 ([시보·알람] → 네이버 일정표)
  *  - 다운로드 동기화: 네이버 CalDAV 서버에 ID·비밀번호로 접속해 모든 일정(.ics)을 받아 폰에 저장
- *    (C:\Android\Calendar\NaverCal.java 와 같은 방식: principal → 캘린더 홈 → 캘린더 목록 → 일정 파일 GET)
+ *    (C:\tools\Calendar\NaverCal.java 와 같은 방식: principal → 캘린더 홈 → 캘린더 목록 → 일정 파일 GET)
  *  - 지난 달 / 이번 달 / 다음 달 조회: 저장한 일정에서 그 달 것만 (반복 일정은 실제 날짜로 펼침)
  *  - 알림 방식: 시간표 수업 알림과 같은 방식 (몇 분 전 · 알림 / 팝업창 / 소리), 종일 일정은 그날 오전 9시
  *
@@ -43,19 +44,36 @@ import javax.net.ssl.SSLSocketFactory
 data class NaverEvent(
     val dtStart: String,          // 20261126 / 20261102T180000 / 20261102T090000Z
     val rrule: String = "",
-    val exdates: Set<String> = emptySet(), // yyyyMMdd
+    val exdates: Set<String> = emptySet(), // yyyyMMdd (한국 날짜)
     val summary: String = "",
     val location: String = "",
+    /** 끝 (DTEND 원문, DURATION 이면 계산한 값, 없으면 ""). 종일 일정의 끝 날짜는 포함하지 않음 (iCalendar 규칙). */
+    val dtEnd: String = "",
 ) {
     val allDay get() = dtStart.length == 8
 }
 
-/** 펼친 일정 하나 (그 날짜에 실제로 있는 것). [start] = 한국 시간 (종일은 그날 00:00). */
-data class NaverItem(val date: LocalDate, val start: LocalDateTime, val allDay: Boolean, val summary: String, val location: String) {
-    val time get() = if (allDay) "종일" else "%02d:%02d".format(start.hour, start.minute)
+/**
+ * 펼친 일정 하나 (그 날짜에 실제로 있는 것). [start] = 한국 시간 (종일·이어지는 날은 그날 00:00).
+ * 여러 날 일정은 날마다 하나씩: [first]~[last] = 그 일정의 기간, [continued] = 시작일이 아닌 날.
+ */
+data class NaverItem(
+    val date: LocalDate, val start: LocalDateTime, val allDay: Boolean, val summary: String, val location: String,
+    val first: LocalDate = date, val last: LocalDate = date,
+) {
+    val continued get() = date != first
+    val multiDay get() = last != first
+    val time get() = when {
+        continued -> "이어짐"
+        allDay -> "종일"
+        else -> "%02d:%02d".format(start.hour, start.minute)
+    }
+    /** 여러 날 일정의 기간 "11/26~11/28" (하루짜리는 ""). */
+    val span get() = if (!multiDay) "" else "${first.monthValue}/${first.dayOfMonth}~${last.monthValue}/${last.dayOfMonth}"
 
-    /** 2026-12-26(토)  종일  제목  @장소 */
+    /** 2026-12-26(토)  종일  제목  (12/26~12/28)  @장소 */
     fun line() = "%s(%s)  %s  %s".format(date, DAY_NAMES[date.dayOfWeek.value % 7], time, summary) +
+        (if (span.isEmpty()) "" else "  ($span)") +
         if (location.isBlank()) "" else "  @$location"
 }
 
@@ -125,11 +143,17 @@ object NaverCal {
                 NaverEvent(
                     dtStart = o.getString("ds"), rrule = o.optString("rr"),
                     exdates = if (ex == null) emptySet() else (0 until ex.length()).map { ex.getString(it) }.toSet(),
-                    summary = o.optString("sum"), location = o.optString("loc"),
+                    summary = o.optString("sum"), location = o.optString("loc"), dtEnd = o.optString("de"),
                 )
             }
         }.getOrElse { emptyList() }
     }
+
+    /**
+     * 저장 형식 판: 2 = 끝 시각(de)·바뀐 반복 회차·UTC EXDATE 반영.
+     * 판이 바뀐 뒤 첫 자동 동기화는 내용이 같아도 모두 달라 보이므로 "바뀜" 알림을 내지 않음.
+     */
+    private const val EVENTS_FORMAT = 2
 
     /** 마지막 동기화 시각 (밀리초, 0 = 아직 안 함). */
     fun lastSync(context: Context): Long = prefs(context).getLong("syncedAt", 0L)
@@ -137,30 +161,61 @@ object NaverCal {
     private fun saveEvents(context: Context, list: List<NaverEvent>) {
         val a = JSONArray(list.map {
             JSONObject().put("ds", it.dtStart).put("rr", it.rrule).put("ex", JSONArray(it.exdates.toList()))
-                .put("sum", it.summary).put("loc", it.location)
+                .put("sum", it.summary).put("loc", it.location).put("de", it.dtEnd)
         })
-        prefs(context).edit().putString("events", a.toString()).putLong("syncedAt", System.currentTimeMillis()).apply()
+        prefs(context).edit().putString("events", a.toString()).putLong("syncedAt", System.currentTimeMillis())
+            .putInt("fmt", EVENTS_FORMAT).apply()
         version++
         ScheduleAlarm.update(context)
     }
 
     // ── 조회 ──
 
-    /** [from]~[to] (둘 다 포함) 에 실제로 있는 일정들 (날짜·시각 순). */
+    /**
+     * [from]~[to] (둘 다 포함) 에 실제로 있는 일정들 (날짜·시각 순, 같은 시각은 받은 순서).
+     * 여러 날 일정은 기간이 조회 기간과 겹치면 (조회 전에 시작했어도) 겹치는 날마다 하나씩.
+     * 일정 하나가 이상해도 그 일정만 건너뜀.
+     */
     fun items(events: List<NaverEvent>, from: LocalDate, to: LocalDate): List<NaverItem> {
         val out = mutableListOf<NaverItem>()
         for (e in events) {
-            val st = toDT(e.dtStart) ?: continue
-            val days = if (e.rrule.isBlank()) {
-                listOf(st.toLocalDate()).filter { !it.isBefore(from) && !it.isAfter(to) }
-            } else {
-                generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
-                    .filter { occurs(e.rrule, st.toLocalDate(), it) && it.format(DateTimeFormatter.BASIC_ISO_DATE) !in e.exdates }
-                    .toList()
-            }
-            for (d in days) out += NaverItem(d, d.atTime(st.toLocalTime()), e.allDay, e.summary, e.location)
+            runCatching {
+                val st = toDT(e.dtStart) ?: return@runCatching
+                val sd = st.toLocalDate()
+                val span = spanDays(e, st)
+                // 이 일정(회차)이 시작하는 날들: 조회 시작보다 [span] 일 앞에서 시작한 것도 조회 기간에 걸침
+                val starts = if (e.rrule.isBlank()) {
+                    listOf(sd).filter { !it.plusDays(span).isBefore(from) && !it.isAfter(to) }
+                } else {
+                    val countEnd = countEnd(e.rrule, sd)
+                    generateSequence(maxOf(sd, from.minusDays(span))) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
+                        .filter {
+                            (countEnd == null || !it.isAfter(countEnd)) && occurs(e.rrule, sd, it) &&
+                                it.format(DateTimeFormatter.BASIC_ISO_DATE) !in e.exdates
+                        }
+                        .toList()
+                }
+                for (o in starts) {
+                    val last = o.plusDays(span)
+                    for (k in 0..span) {
+                        val d = o.plusDays(k)
+                        if (d.isBefore(from) || d.isAfter(to)) continue
+                        val at = if (k == 0L) d.atTime(st.toLocalTime()) else d.atStartOfDay()
+                        out += NaverItem(d, at, e.allDay, e.summary, e.location, o, last)
+                    }
+                }
+            }.onFailure { android.util.Log.w("NaverCal", "일정 건너뜀: ${e.summary} ${e.dtStart} ${e.rrule}", it) }
         }
-        return out.sortedWith(compareBy({ it.date }, { !it.allDay }, { it.start }))
+        // 그날 안에서: 이어지는 일정·종일 일정 먼저, 그다음 시각 순 (sortedWith 는 안정 정렬 → 같으면 받은 순서)
+        return out.sortedWith(compareBy({ it.date }, { !(it.allDay || it.continued) }, { it.start }))
+    }
+
+    /** 이 일정이 시작일 뒤로 며칠 더 이어지는지 (하루짜리 = 0). 너무 긴 것은 1년으로 자름. */
+    private fun spanDays(e: NaverEvent, st: LocalDateTime): Long {
+        val end = toDT(e.dtEnd) ?: return 0
+        // 종일: 끝 날짜는 포함 안 함 (11/26~11/27 = 하루) / 시각: 끝이 다음 날 00:00 이면 그날은 안 침
+        val lastDay = if (e.allDay || end.toLocalTime() == LocalTime.MIDNIGHT) end.toLocalDate().minusDays(1) else end.toLocalDate()
+        return ChronoUnit.DAYS.between(st.toLocalDate(), lastDay).coerceIn(0, 366)
     }
 
     /** 한 달 (오늘 기준 [offset] 달: -1 지난 달, 0 이번 달, 1 다음 달) 일정. */
@@ -189,7 +244,8 @@ object NaverCal {
         val a = alert(context)
         if (!a.enabled || !(a.notify || a.popup || a.sound)) return emptyList()
         // 종일 일정은 그날 9시에, 시각 일정은 [minutesBefore] 분 전 (다음 날 이른 일정을 위해 하루 더 봄)
-        return items(events(context), from, from.plusDays(days.toLong())).map { n ->
+        // 여러 날 일정은 시작하는 날에만 알림
+        return items(events(context), from, from.plusDays(days.toLong())).filter { !it.continued }.map { n ->
             val at = if (n.allDay) n.date.atTime(ALL_DAY_ALERT_HOUR, 0) else n.start.minusMinutes(a.minutesBefore.toLong())
             val head = if (n.allDay) "오늘 일정" else "일정 ${a.minutesBefore}분 전"
             val body = (if (n.allDay) "" else "${n.time} ") + n.summary + if (n.location.isBlank()) "" else " @${n.location}"
@@ -259,7 +315,7 @@ object NaverCal {
     /** 저장된 ID·비밀번호로 지금 받아서 저장 (자동 동기화 작업용, 이 스레드에서 끝까지). */
     internal fun syncBlocking(context: Context): SyncResult {
         check(hasSavedLogin(context)) { "저장된 ID·비밀번호 없음" }
-        val firstSync = lastSync(context) == 0L
+        val firstSync = lastSync(context) == 0L || prefs(context).getInt("fmt", 1) < EVENTS_FORMAT
         val old = events(context)
         val list = download(savedId(context), savedPw(context)) {}
         saveEvents(context, list)
@@ -284,9 +340,9 @@ object NaverCal {
 
         // 1) principal → 2) 캘린더 홈 → 3) 캘린더 목록
         var x = req("PROPFIND", "$HOST/", "0", ns.format("<d:current-user-principal/>"), auth)
-        val principal = first(x, "current-user-principal") ?: throw IOException("사용자 정보를 찾지 못했습니다")
+        val principal = first(x, "current-user-principal") ?: throw IOException("사용자 정보를 찾지 못했습니다 (로그인 실패 또는 서버 응답 이상)")
         x = req("PROPFIND", abs(principal), "0", ns.format("<c:calendar-home-set/>"), auth)
-        val home = first(x, "calendar-home-set") ?: throw IOException("캘린더를 찾지 못했습니다")
+        val home = first(x, "calendar-home-set") ?: throw IOException("캘린더를 찾지 못했습니다 (서버 응답 이상)")
         x = req("PROPFIND", abs(home), "1", ns.format("<d:resourcetype/>"), auth)
         val cals = x.split(Regex("(?i)<(?:\\w+:)?response>"))
             .filter { Regex("<(?:\\w+:)?calendar[\\s/>]").containsMatchIn(it) }
@@ -304,14 +360,53 @@ object NaverCal {
         files.forEachIndexed { i, f ->
             onProgress("일정 받는 중… ${i + 1} / ${files.size}")
             val ics = runCatching { req("GET", abs(f), null, "", auth) }.getOrNull() ?: return@forEachIndexed
-            // 줄 접기 해제 후 VEVENT 마다
-            ics.replace(Regex("\r?\n[ \t]"), "").split("BEGIN:VEVENT").filter { "END:VEVENT" in it }.forEach { ev ->
-                val ds = prop(ev, "DTSTART")
-                if (toDT(ds) == null) return@forEach
-                out += NaverEvent(ds, prop(ev, "RRULE"), exdates(ev), prop(ev, "SUMMARY"), prop(ev, "LOCATION"))
+            out += runCatching { parseIcs(ics) }.getOrElse { emptyList() } // 파일 하나가 이상해도 나머지는 받음
+        }
+        return out
+    }
+
+    /**
+     * .ics 하나 → 일정들.
+     *  - 취소된 일정 (STATUS:CANCELLED) 은 뺌
+     *  - 반복 일정에서 한 회차만 고친 것 (RECURRENCE-ID) 은 따로 한 건으로 두고, 원래 반복에서는 그 날을 뺌
+     *  - VALARM (미리 알림) 안의 속성은 무시
+     */
+    internal fun parseIcs(raw: String): List<NaverEvent> {
+        val ics = raw.replace(Regex("\r?\n[ \t]"), "") // 줄 접기 해제
+        val blocks = ics.split("BEGIN:VEVENT").filter { "END:VEVENT" in it }
+            .map { it.substringBefore("END:VEVENT").replace(Regex("BEGIN:VALARM.*?END:VALARM", RegexOption.DOT_MATCHES_ALL), "") }
+        // 고친 회차·취소된 회차의 원래 날짜 → 같은 UID 반복 일정에서 뺌
+        val movedDays = mutableMapOf<String, MutableSet<String>>()
+        for (b in blocks) {
+            val rid = prop(b, "RECURRENCE-ID")
+            if (rid.isEmpty()) continue
+            val day = toDT(rid)?.toLocalDate()?.format(DateTimeFormatter.BASIC_ISO_DATE) ?: continue
+            movedDays.getOrPut(prop(b, "UID")) { mutableSetOf() } += day
+        }
+        val out = mutableListOf<NaverEvent>()
+        for (b in blocks) {
+            runCatching {
+                if (prop(b, "STATUS").equals("CANCELLED", ignoreCase = true)) return@runCatching
+                val ds = prop(b, "DTSTART")
+                val st = toDT(ds) ?: return@runCatching
+                val isOverride = prop(b, "RECURRENCE-ID").isNotEmpty()
+                val rr = if (isOverride) "" else prop(b, "RRULE")
+                val ex = exdates(b) + (if (rr.isEmpty()) emptySet() else movedDays[prop(b, "UID")].orEmpty())
+                val de = prop(b, "DTEND").ifEmpty { durationEnd(prop(b, "DURATION"), st, ds.length == 8) }
+                out += NaverEvent(ds, rr, ex, prop(b, "SUMMARY"), prop(b, "LOCATION"), de)
             }
         }
         return out
+    }
+
+    /** DURATION (P1D, PT1H30M, P1W …) → 끝 ("yyyyMMdd" 또는 "yyyyMMdd'T'HHmmss", 한국 시간). 없거나 못 읽으면 "". */
+    private fun durationEnd(dur: String, st: LocalDateTime, allDay: Boolean): String {
+        val m = Regex("^P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?$").find(dur.trim()) ?: return ""
+        val n = m.groupValues.drop(1).map { it.toLongOrNull() ?: 0L }
+        val end = st.plusWeeks(n[0]).plusDays(n[1]).plusHours(n[2]).plusMinutes(n[3]).plusSeconds(n[4])
+        if (end == st) return ""
+        return if (allDay) end.toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE)
+        else end.format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"))
     }
 
     /**
@@ -405,11 +500,18 @@ object NaverCal {
 
     private fun abs(href: String) = if (href.startsWith("http")) href else HOST + href
 
-    private fun prop(ev: String, name: String): String =
-        Regex("(?m)^$name[^:\r\n]*:(.*)$").find(ev)?.groupValues?.get(1)?.trim()?.replace("\\,", ",")?.replace("\\n", " ") ?: ""
+    /** 속성 값 (이름 바로 뒤가 ; 또는 : 인 줄). 이스케이프 풂: 역슬래시+[역슬래시 ; ,] → 그 글자, \n \N → 빈칸. */
+    private fun prop(ev: String, name: String): String {
+        val v = Regex("(?m)^$name(?:;[^:\r\n]*)?:(.*)$").find(ev)?.groupValues?.get(1)?.trim() ?: return ""
+        return Regex("\\\\([\\\\;,nN])").replace(v) { if (it.groupValues[1] == "n" || it.groupValues[1] == "N") " " else it.groupValues[1] }
+    }
 
+    /** EXDATE 들 → 한국 날짜 yyyyMMdd (UTC "…Z" 는 한국 시간으로 바꿔서: 새벽 일정이 하루 어긋나지 않게). */
     private fun exdates(ev: String): Set<String> =
-        Regex("(?m)^EXDATE[^:\r\n]*:(.*)$").findAll(ev).flatMap { m -> Regex("\\d{8}").findAll(m.groupValues[1]).map { it.value } }.toSet()
+        Regex("(?m)^EXDATE(?:;[^:\r\n]*)?:(.*)$").findAll(ev)
+            .flatMap { m -> m.groupValues[1].split(",").asSequence() }
+            .mapNotNull { toDT(it.trim())?.toLocalDate()?.format(DateTimeFormatter.BASIC_ISO_DATE) }
+            .toSet()
 
     /** iCalendar 날짜/시각 → 한국 시간 (종일은 00:00). 형식이 다르면 null. */
     fun toDT(v: String): LocalDateTime? = runCatching {
@@ -425,9 +527,8 @@ object NaverCal {
     private fun occurs(rr: String, s: LocalDate, d: LocalDate): Boolean {
         if (d.isBefore(s)) return false
         val m = rr.split(";").mapNotNull { kv -> kv.indexOf('=').takeIf { it > 0 }?.let { kv.substring(0, it).uppercase() to kv.substring(it + 1) } }.toMap()
-        m["UNTIL"]?.takeIf { it.length >= 8 }?.let { u ->
-            if (d.isAfter(LocalDate.parse(u.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE))) return false
-        }
+        // UNTIL 이 UTC ("…T145959Z") 면 한국 날짜로 바꿔서 비교
+        m["UNTIL"]?.let { u -> toDT(u)?.toLocalDate()?.let { if (d.isAfter(it)) return false } }
         val iv = m["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val byDay = m["BYDAY"]
         val byMD = m["BYMONTHDAY"]
@@ -437,9 +538,24 @@ object NaverCal {
                 (if (byDay == null) d.dayOfWeek == s.dayOfWeek else dayMatch(byDay, d))
             "MONTHLY" -> ChronoUnit.MONTHS.between(s.withDayOfMonth(1), d.withDayOfMonth(1)) % iv == 0L && monthDay(byDay, byMD, s, d)
             "YEARLY" -> (d.year - s.year) % iv == 0 &&
-                d.monthValue == (m["BYMONTH"]?.toIntOrNull() ?: s.monthValue) && monthDay(byDay, byMD, s, d)
+                // BYMONTH=1,7 처럼 여러 달일 수 있음
+                d.monthValue in (m["BYMONTH"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty().ifEmpty { listOf(s.monthValue) }) &&
+                monthDay(byDay, byMD, s, d)
             else -> false
         }
+    }
+
+    /** COUNT 가 있으면 마지막 회차 날짜 (없으면 null). 시작일부터 세어 봄 (최대 50년). */
+    private fun countEnd(rr: String, s: LocalDate): LocalDate? {
+        val count = Regex("(?i)(?:^|;)COUNT=(\\d+)").find(rr)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        var n = 0
+        var d = s
+        val limit = s.plusYears(50)
+        while (!d.isAfter(limit)) {
+            if (occurs(rr, s, d) && ++n >= count) return d
+            d = d.plusDays(1)
+        }
+        return limit
     }
 
     private fun monthDay(byDay: String?, byMD: String?, s: LocalDate, d: LocalDate): Boolean {

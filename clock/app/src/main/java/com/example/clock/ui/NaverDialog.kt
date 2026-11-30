@@ -337,6 +337,11 @@ private fun ItemRow(it: NaverItem, today: Boolean) {
             )
             Spacer(Modifier.width(10.dp))
             Text(it.time, fontSize = 14.sp, color = NaverGreen, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (it.multiDay) {
+                // 여러 날 일정: 기간 (11/26~11/28)
+                Spacer(Modifier.width(8.dp))
+                Text(it.span, fontSize = 13.sp, color = NSub, maxLines = 1)
+            }
             if (today) {
                 Spacer(Modifier.width(8.dp))
                 Text("오늘", fontSize = 12.sp, color = NaverGreen, fontWeight = FontWeight.Bold)
