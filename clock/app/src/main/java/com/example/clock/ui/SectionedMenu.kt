@@ -43,6 +43,8 @@ class MenuSection(
     val icon: ImageVector? = null,
     val value: (@Composable () -> String)? = null,
     val action: (() -> Unit)? = null,
+    /** 영역 목록에서 이 영역 위에 구분선. */
+    val dividerBefore: Boolean = false,
     val items: @Composable (close: () -> Unit) -> Unit = {},
 )
 
@@ -84,6 +86,7 @@ fun SectionedMenuButton(
         // 1단계: 영역 이름만
         InlineDropdown(expanded = listOpen, onDismissRequest = { listOpen = false }) {
             sections.forEachIndexed { i, s ->
+                if (s.dividerBefore && i > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(
                     text = { Text(stringResource(s.title), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = s.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },

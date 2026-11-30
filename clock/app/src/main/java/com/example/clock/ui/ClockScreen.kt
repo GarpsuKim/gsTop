@@ -1263,12 +1263,20 @@ private fun ModeMenu(
 @Composable
 private fun BackgroundButton(
     settings: ClockSettings,
-    onSettingsChange: (ClockSettings) -> Unit,
+    onSettingsChangeRaw: (ClockSettings) -> Unit,
     video: VideoBackgroundViewModel?,
     music: MusicViewModel?,
     incomingWeb: String? = null,
     onIncomingWebConsumed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    // 배경(카메라·동영상·이미지·인터넷)은 하나만: 하나를 켜면 나머지 셋은 저절로 끔.
+    // 이 메뉴에서 바꾸는 설정은 모두 이것을 거침 (사진·동영상 고르기, 카메라 권한 뒤, 공유 받은 인터넷 주소 포함)
+    val latestRawSettings by rememberUpdatedState(settings)
+    val latestRawOnChange by rememberUpdatedState(onSettingsChangeRaw)
+    val onSettingsChange: (ClockSettings) -> Unit = { new ->
+        latestRawOnChange(exclusiveBackground(latestRawSettings, new, context))
+    }
     val webDialog = remember { WebDialogState() }
     val onWebChange: (String) -> Unit = { url ->
         onSettingsChange(settings.copy(webUrl = url))
@@ -1280,7 +1288,6 @@ private fun BackgroundButton(
         incoming = incomingWeb,
         onIncomingConsumed = onIncomingWebConsumed,
     )
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 사진을 복사하는 동안 설정이 바뀌어도 최신 값에 반영되도록
     val latestSettings by rememberUpdatedState(settings)
@@ -1340,7 +1347,50 @@ private fun BackgroundButton(
     @Composable
     fun onOff(on: Boolean) = stringResource(if (on) R.string.chime_state_on else R.string.chime_state_off)
 
+    // 순서: 카메라 · 동영상 · 이미지 · 인터넷 | 투명도 | 음악 · 백색 소음 | 잠들기 타이머
     val sections = buildList {
+        // ── 카메라 ── (폰 카메라의 실시간 영상을 배경으로, 다른 배경보다 우선. 화면을 나가면 카메라 꺼짐)
+        add(
+            MenuSection(
+                title = R.string.camera_bg,
+                icon = Icons.Filled.PhotoCamera,
+                value = { if (settings.cameraBg == CameraBg.Off) onOff(false) else settings.cameraBg.label },
+            ) { close ->
+                listOf(
+                    Triple(CameraBg.Back, "후면 카메라 (기본)", Icons.Filled.PhotoCamera),
+                    Triple(CameraBg.Front, "전면 카메라 (셀카)", Icons.Filled.CameraFront),
+                ).forEach { (c, label, icon) ->
+                    DropdownMenuItem(
+                        text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (settings.cameraBg == c) checkIcon else null,
+                        onClick = {
+                            close()
+                            chooseCamera(c)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.image_off), style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = { Icon(Icons.Filled.NoPhotography, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    enabled = settings.cameraBg != CameraBg.Off,
+                    onClick = {
+                        close()
+                        chooseCamera(CameraBg.Off)
+                    },
+                )
+            },
+        )
+        // ── 동영상 ──
+        add(
+            MenuSection(
+                title = R.string.video_background,
+                icon = Icons.Filled.VideoLibrary,
+                value = { onOff(settings.videoUris.isNotEmpty()) },
+            ) { close ->
+                VideoBackgroundItems(settings, onSettingsChange, video, onPick = pickVideo, close = close)
+            },
+        )
         // ── 이미지 ──
         add(
             MenuSection(
@@ -1404,41 +1454,25 @@ private fun BackgroundButton(
                 )
             },
         )
-        // ── 카메라 ── (폰 카메라의 실시간 영상을 배경으로, 다른 배경보다 우선. 화면을 나가면 카메라 꺼짐)
+        // ── 인터넷 ──
         add(
             MenuSection(
-                title = R.string.camera_bg,
-                icon = Icons.Filled.PhotoCamera,
-                value = { if (settings.cameraBg == CameraBg.Off) onOff(false) else settings.cameraBg.label },
+                title = R.string.web,
+                icon = Icons.Filled.Language,
+                value = { onOff(settings.webUrl.isNotBlank()) },
             ) { close ->
-                listOf(
-                    Triple(CameraBg.Back, "후면 카메라 (기본)", Icons.Filled.PhotoCamera),
-                    Triple(CameraBg.Front, "전면 카메라 (셀카)", Icons.Filled.CameraFront),
-                ).forEach { (c, label, icon) ->
-                    DropdownMenuItem(
-                        text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = if (settings.cameraBg == c) checkIcon else null,
-                        onClick = {
-                            close()
-                            chooseCamera(c)
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.image_off), style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = { Icon(Icons.Filled.NoPhotography, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    enabled = settings.cameraBg != CameraBg.Off,
-                    onClick = {
-                        close()
-                        chooseCamera(CameraBg.Off)
-                    },
+                WebItems(
+                    url = settings.webUrl,
+                    onChange = onWebChange,
+                    dialog = webDialog,
+                    close = close,
                 )
             },
         )
         // ── 투명도 ── (모든 배경: 검정·카메라·이미지·동영상·인터넷. 투명할수록 폰 배경화면이 비침). 끌어도 메뉴는 열려 있음
         add(
             MenuSection(
+                dividerBefore = true,
                 title = R.string.transparency,
                 icon = Icons.Filled.Wallpaper,
                 value = { "${(settings.blackTransparency * 100).roundToInt()}%" },
@@ -1458,19 +1492,10 @@ private fun BackgroundButton(
                 )
             },
         )
-        // ── 동영상 ──
-        add(
-            MenuSection(
-                title = R.string.video_background,
-                icon = Icons.Filled.VideoLibrary,
-                value = { onOff(settings.videoUris.isNotEmpty()) },
-            ) { close ->
-                VideoBackgroundItems(settings, onSettingsChange, video, onPick = pickVideo, close = close)
-            },
-        )
         // ── 음악 ──
         if (music != null && pickMusic != null) add(
             MenuSection(
+                dividerBefore = true,
                 title = R.string.music,
                 icon = Icons.Filled.MusicNote,
                 value = {
@@ -1484,24 +1509,10 @@ private fun BackgroundButton(
                 MusicItems(music, onPick = pickMusic, close = close)
             },
         )
-        // ── 인터넷 ──
-        add(
-            MenuSection(
-                title = R.string.web,
-                icon = Icons.Filled.Language,
-                value = { onOff(settings.webUrl.isNotBlank()) },
-            ) { close ->
-                WebItems(
-                    url = settings.webUrl,
-                    onChange = onWebChange,
-                    dialog = webDialog,
-                    close = close,
-                )
-            },
-        )
         // ── 백색 소음 ── (빗소리·파도·선풍기·백색·핑크·갈색, 앱이 직접 만든 소리)
         add(
             MenuSection(
+                dividerBefore = music == null || pickMusic == null,
                 title = R.string.white_noise,
                 icon = Icons.Filled.GraphicEq,
                 value = { WhiteNoise.type?.let { stringResource(it.label) } ?: onOff(false) },
@@ -1512,6 +1523,7 @@ private fun BackgroundButton(
         // ── 잠들기 타이머 ── (정한 시간 뒤 모든 소리 끔)
         add(
             MenuSection(
+                dividerBefore = true,
                 title = R.string.sleep_timer,
                 icon = Icons.Filled.Bedtime,
                 value = { sleepTimerValue() },
@@ -2366,4 +2378,24 @@ private fun ScrollWarningDialog(onScroll: () -> Unit, onCancel: () -> Unit) {
         confirmButton = { Button(onClick = onCancel) { Text("취소") } },
         dismissButton = { TextButton(onClick = onScroll) { Text("스크롤") } },
     )
+}
+
+/**
+ * 배경은 카메라 · 동영상 · 이미지 · 인터넷 중 하나만: [new] 에서 새로 켠(또는 새로 고른) 것을 남기고 나머지 셋은 끔.
+ * 이미지를 끄면 복사해 둔 사진 파일도 지움 (이미지 [끄기] 와 같게).
+ */
+internal fun exclusiveBackground(old: ClockSettings, new: ClockSettings, context: android.content.Context): ClockSettings {
+    val cameraOn = new.cameraBg != CameraBg.Off && new.cameraBg != old.cameraBg
+    val videoOn = new.videoUris.isNotEmpty() && new.videoUris != old.videoUris
+    val imageOn = new.backgroundVersion != 0L && new.backgroundVersion != old.backgroundVersion
+    val webOn = new.webUrl.isNotBlank() && new.webUrl != old.webUrl
+    val r = when {
+        cameraOn -> new.copy(videoUris = emptyList(), backgroundVersion = 0L, webUrl = "")
+        videoOn -> new.copy(cameraBg = CameraBg.Off, backgroundVersion = 0L, webUrl = "")
+        imageOn -> new.copy(cameraBg = CameraBg.Off, videoUris = emptyList(), webUrl = "")
+        webOn -> new.copy(cameraBg = CameraBg.Off, videoUris = emptyList(), backgroundVersion = 0L)
+        else -> return new
+    }
+    if (old.backgroundVersion != 0L && r.backgroundVersion == 0L) BackgroundStore.clear(context)
+    return r
 }

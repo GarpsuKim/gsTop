@@ -59,8 +59,8 @@
     <string name="cancel">취소</string>
     <string name="reset_title">모든 설정 초기화</string>
     <string name="reset_message">표시 방식, 테마, 애니메이션, 글자색, 스크롤, 배경 사진 등 모든 설정을 처음 상태로 되돌립니다. 고른 배경 사진도 삭제됩니다.</string>
-    <string name="background">배경(이미지)</string>
-    <string name="video_background">배경(동영상)</string>
+    <string name="background">이미지</string>
+    <string name="video_background">동영상</string>
     <string name="video_pick">동영상 선택 (여러 개 = 연속 재생)</string>
     <string name="video_sound">소리 켜기</string>
     <string name="video_repeat">무한 반복</string>
