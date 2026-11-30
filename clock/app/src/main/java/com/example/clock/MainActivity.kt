@@ -112,8 +112,10 @@ class MainActivity : ComponentActivity() {
         }
         // 자동 기능: 출근·귀가 Wi-Fi 감시와 자동 실행 알람을 다시 맞춤 (강제 중지 등으로 지워졌어도 복구)
         WifiMonitor.register(this)
+        com.example.clock.auto.ChargeWatch.update(this) // 충전 시작 때 시계 켜기 (켜 두었으면 예약 작업)
         AutoRunScheduler.update(this)
         com.example.clock.schedule.ScheduleAlarm.update(this) // 시간표 알림
+        Periodic.schedule(this) // 지킴이 (1시간마다 알람·감시 점검) + 새 버전 확인 (하루 1번)
         setContent {
             // [뒤로] 버튼으로는 앱을 닫지 않음. 앱이 닫히는 경우는 두 가지뿐:
             //  1) 한 손가락 스와이프 (분할 안 됨: 세로 ←→, 가로 ↑↓ / 분할 중: 시계 쪽으로)   2) [닫힘] 시간이 다 됨
@@ -525,6 +527,8 @@ class MainActivity : ComponentActivity() {
                 GreetingPlayer.play(this, place.musicUri)
                 ComponentName.unflattenFromString(place.app)?.let { launchInFront(it) }
             }
+            // Wi-Fi 연결 / 충전 시작: 시계 화면 + 위쪽 안내
+            AutoEvent.WIFI, AutoEvent.CHARGE, AutoEvent.BOOT -> AutoUi.banner = ClockWaker.eventTitle(this, event)
             AutoEvent.SCHEDULE -> {
                 // 시간표 알림 팝업창: 위쪽 안내로 보여 줌
                 com.example.clock.schedule.ScheduleAlarm.takePopupText(this)?.let { AutoUi.banner = "⏰ $it" }

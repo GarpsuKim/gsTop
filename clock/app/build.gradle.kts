@@ -158,5 +158,6 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.commonmark) // 도움말: README.md → HTML
     implementation(libs.commonmark.ext.gfm.tables)
+    implementation(libs.androidx.work.runtime.ktx) // 네이버 일정 자동 동기화 (주기 작업, 인터넷 연결 때만, 실패하면 재시도)
     debugImplementation(libs.androidx.ui.tooling)
 }

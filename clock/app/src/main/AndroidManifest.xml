@@ -144,6 +144,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- 자동 기능 [충전 시작 때 시계 켜기]: "충전 중일 때 실행" 예약 작업 (상시 감시 없음) -->
+        <service
+            android:name=".auto.ChargeJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- 메인 화면을 나가도 음악·백색 소음 계속 재생 (알림 [정지]) -->
         <service
             android:name=".ui.BackgroundSoundService"

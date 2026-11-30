@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -126,6 +127,7 @@ fun autoValue(): String {
     val s = remember(AutoStore.version) { AutoStore.load(context) }
     val n = listOf(
         s.flipMute, s.watchBt.isNotBlank(), s.work.registered, s.home.registered, s.speakerBt.isNotBlank(),
+        s.wakeOnWifi, s.wakeOnCharge, s.wakeOnBoot,
     ).count { it } + s.runs.count { it.ready }
     return if (n == 0) stringResource(R.string.chime_state_off) else stringResource(R.string.auto_count_on, n)
 }
@@ -226,6 +228,16 @@ fun AutoDialog(onDismiss: () -> Unit) {
         onDispose { lifecycle.removeObserver(obs) }
     }
 
+    // 시계 화면을 띄우는 데 필요한 권한 (다른 앱 위에 표시 + 알림). 없으면 깨어나도 화면에 아무것도 안 뜸
+    fun notifyOk() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    fun canShowClock() = Settings.canDrawOverlays(context) && notifyOk()
+    var askPerm by remember { mutableStateOf(false) }
+    /** "시계 켜기" 스위치: 켤 때 권한이 빠져 있으면 안내 창. */
+    fun updateWake(new: AutoSettings, turnedOn: Boolean) {
+        update(new)
+        if (turnedOn && !canShowClock()) askPerm = true
+    }
+
     // 고르기 창들
     var btPickFor by remember { mutableStateOf<String?>(null) }      // "watch" / "speaker"
     var appPickFor by remember { mutableStateOf<String?>(null) }     // "work" / "home" / "run0".."run4"
@@ -300,6 +312,23 @@ fun AutoDialog(onDismiss: () -> Unit) {
         if (!hasBgLocation()) askLocation()
     }
 
+    // 권한 안내 창: 빠진 것부터 설정 화면 열기 (다른 앱 위에 표시 → 알림)
+    if (askPerm) {
+        val overlayOk = Settings.canDrawOverlays(context)
+        AlertDialog(
+            onDismissRequest = { askPerm = false },
+            title = { Text(stringResource(R.string.auto_perm_ask_title), fontWeight = FontWeight.ExtraBold) },
+            text = { Text(stringResource(R.string.auto_perm_ask_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askPerm = false
+                    PermissionGuide.openSettings(context, if (!overlayOk) AppPerm.Overlay else AppPerm.Notify)
+                }) { Text(stringResource(if (!overlayOk) R.string.auto_perm_ask_overlay else R.string.auto_perm_ask_notify)) }
+            },
+            dismissButton = { TextButton(onClick = { askPerm = false }) { Text(stringResource(R.string.auto_perm_ask_later)) } },
+        )
+    }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -322,6 +351,9 @@ fun AutoDialog(onDismiss: () -> Unit) {
                                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
                             )
                         }
+                        PermRow(R.string.auto_perm_notify, notifyOk()) {
+                            PermissionGuide.openSettings(context, AppPerm.Notify)
+                        }
                         PermRow(R.string.auto_perm_location, hasFineLocation() && hasBgLocation()) { askLocation() }
                         PermRow(R.string.auto_perm_bluetooth, hasBluetoothPermission(context)) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
@@ -333,7 +365,19 @@ fun AutoDialog(onDismiss: () -> Unit) {
                     // ── 1) 뒤집으면 무음 · 2) 이벤트 때 화면 켜기 ──
                     Section(Icons.Filled.FlipToBack, R.string.auto_basic_title) {
                         SwitchRow(R.string.auto_flip_mute, R.string.auto_flip_mute_desc, s.flipMute) { update(s.copy(flipMute = it)) }
-                        SwitchRow(R.string.auto_wake_event, R.string.auto_wake_event_desc, s.wakeOnEvent) { update(s.copy(wakeOnEvent = it)) }
+                        SwitchRow(R.string.auto_wake_event, R.string.auto_wake_event_desc, s.wakeOnEvent) { updateWake(s.copy(wakeOnEvent = it), it) }
+                        SwitchRow(R.string.auto_wake_wifi, R.string.auto_wake_wifi_desc, s.wakeOnWifi) { updateWake(s.copy(wakeOnWifi = it), it) }
+                        SwitchRow(R.string.auto_wake_charge, R.string.auto_wake_charge_desc, s.wakeOnCharge) { updateWake(s.copy(wakeOnCharge = it), it) }
+                        SwitchRow(R.string.auto_wake_boot, R.string.auto_wake_boot_desc, s.wakeOnBoot) { updateWake(s.copy(wakeOnBoot = it), it) }
+                        // 켜 둔 "시계 켜기" 가 있는데 권한이 없으면 빨간 안내 (설정에서 돌아오면 다시 확인)
+                        key(permTick) {
+                            if (s.wakesClock && !canShowClock()) {
+                                Text(
+                                    stringResource(R.string.auto_perm_needed),
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF6E6E),
+                                )
+                            }
+                        }
                     }
 
                     // ── 3) 분실 폰 찾기 ──

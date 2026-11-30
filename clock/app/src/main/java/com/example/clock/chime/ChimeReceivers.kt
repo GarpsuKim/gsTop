@@ -3,6 +3,12 @@ package com.example.clock.chime
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.provider.Settings
+import com.example.clock.Periodic
+import com.example.clock.auto.AutoEvent
+import com.example.clock.auto.AutoStore
+import com.example.clock.auto.ClockWaker
 import java.time.Instant
 import java.time.ZoneId
 
@@ -25,7 +31,7 @@ class ChimeAlarmReceiver : BroadcastReceiver() {
 
         ChimeService.play(context)
         // 이벤트 때 화면 켜기: 시계 화면을 켜서 보여 줌 (그 뒤 화면 꺼짐은 시스템 설정대로)
-        com.example.clock.auto.ClockWaker.bring(context, com.example.clock.auto.AutoEvent.CHIME)
+        ClockWaker.bring(context, AutoEvent.CHIME)
     }
 
     private companion object {
@@ -46,12 +52,27 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             -> {
-                ChimeScheduler.update(context)
-                MedScheduler.update(context) // 약 먹을 시간 확인 알람
-                com.example.clock.auto.AutoRunScheduler.update(context) // 자동 실행
-                com.example.clock.auto.WifiMonitor.register(context) // 출근·귀가 Wi-Fi 감시
-                com.example.clock.schedule.ScheduleAlarm.update(context) // 시간표 알림
+                // 시보·약·시간표 알람, 자동 실행, Wi-Fi·충전 감시, 위젯을 모두 다시 맞춤 (지킴이와 같은 목록)
+                Periodic.refreshAll(context)
+                // 부팅 때 시계 켜기 (자동 기능 스위치, 기본 꺼짐): 폰을 켜고 잠금을 푼 뒤 시계 화면
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED && AutoStore.load(context).wakeOnBoot && isRealBoot(context)) {
+                    ClockWaker.bring(context, AutoEvent.BOOT)
+                }
             }
         }
+    }
+
+    /**
+     * 진짜 부팅인지: 강제 중지했던 앱을 다시 열면 시스템이 BOOT_COMPLETED 를 다시 보내므로
+     * (폰은 켜져 있던 그대로) 부팅 횟수당 한 번, 그리고 켜진 지 30분 안일 때만.
+     */
+    private fun isRealBoot(context: Context): Boolean {
+        if (SystemClock.elapsedRealtime() > 30 * 60_000L) return false
+        val count = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        if (count < 0) return true
+        val p = context.getSharedPreferences("boot", Context.MODE_PRIVATE)
+        if (p.getInt("handled_boot_count", -1) == count) return false
+        p.edit().putInt("handled_boot_count", count).apply()
+        return true
     }
 }

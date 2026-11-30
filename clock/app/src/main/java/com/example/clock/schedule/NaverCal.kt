@@ -223,6 +223,61 @@ object NaverCal {
         }
     }
 
+    // ── 자동 동기화 (WorkManager 주기 작업, 인터넷 연결 때만, 실패하면 재시도) ──
+
+    /** 자동 동기화 간격 (분, 0 = 끔. 시스템 주기 작업이라 최소 15분). 예전 "시간" 값도 읽음. */
+    fun autoMinutes(context: Context): Int {
+        val p = prefs(context)
+        return if (p.contains("autoMin")) p.getInt("autoMin", 0) else p.getInt("autoHours", 0) * 60
+    }
+
+    fun setAutoMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt("autoMin", minutes).remove("autoHours").apply()
+        version++
+        NaverAutoSync.update(context)
+    }
+
+    /** 마지막 자동 동기화 결과 ("11월 30일 09:00 자동 동기화 완료: 일정 721건" 등, 없으면 null). */
+    fun lastAutoMessage(context: Context): String? = prefs(context).getString("autoMsg", null)
+
+    internal fun setLastAutoMessage(context: Context, msg: String) {
+        val at = LocalDateTime.now().format(AUTO_MSG_TIME)
+        prefs(context).edit().putString("autoMsg", "$at $msg").apply()
+        version++
+    }
+
+    private val AUTO_MSG_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm", java.util.Locale.KOREAN)
+
+    /** ID·비밀번호가 저장돼 있음 (자동 동기화를 할 수 있음). */
+    fun hasSavedLogin(context: Context): Boolean = savedId(context).isNotBlank() && savedPw(context).isNotEmpty()
+
+    /** 자동 동기화 한 번의 결과. [added]·[removed] 는 지난번 저장한 일정과 비교 (내용이 바뀐 일정은 삭제 1 + 추가 1). */
+    internal data class SyncResult(val total: Int, val added: Int, val removed: Int, val firstSync: Boolean) {
+        val changed get() = added + removed
+    }
+
+    /** 저장된 ID·비밀번호로 지금 받아서 저장 (자동 동기화 작업용, 이 스레드에서 끝까지). */
+    internal fun syncBlocking(context: Context): SyncResult {
+        check(hasSavedLogin(context)) { "저장된 ID·비밀번호 없음" }
+        val firstSync = lastSync(context) == 0L
+        val old = events(context)
+        val list = download(savedId(context), savedPw(context)) {}
+        saveEvents(context, list)
+        val (added, removed) = diff(old, list)
+        return SyncResult(list.size, added, removed, firstSync)
+    }
+
+    /** (추가된 수, 삭제된 수). 같은 일정이 여러 개 있어도 개수대로 비교. */
+    private fun diff(old: List<NaverEvent>, new: List<NaverEvent>): Pair<Int, Int> {
+        val left = old.groupingBy { it }.eachCount().toMutableMap()
+        var added = 0
+        for (e in new) {
+            val c = left[e] ?: 0
+            if (c > 0) left[e] = c - 1 else added++
+        }
+        return added to left.values.sum()
+    }
+
     private fun download(id: String, pw: String, onProgress: (String) -> Unit): List<NaverEvent> {
         val auth = "Basic " + Base64.encodeToString("$id:$pw".toByteArray(), Base64.NO_WRAP)
         val ns = "<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop>%s</d:prop></d:propfind>"

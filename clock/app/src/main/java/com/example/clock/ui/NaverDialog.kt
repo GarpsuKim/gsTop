@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -220,6 +224,7 @@ private fun NaverSyncDialog(onDismiss: () -> Unit) {
             (NaverCal.progress ?: saved ?: NaverCal.lastMessage)?.let {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) Color(0xFFD32F2F) else NaverGreen)
             }
+            AutoSyncRow()
             // [동기화] 는 가로 꽉 차게 (세로 화면·큰 글자에서도 버튼이 찌그러지지 않게), 그 아래 [닫기]
             Button(
                 enabled = !busy && id.isNotBlank() && pw.isNotEmpty(),
@@ -414,5 +419,51 @@ private fun NaverAppInstallDialog(onDismiss: () -> Unit) {
             ) { Text("구글 플레이에서 설치", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
         }
+    }
+}
+
+// ─────────────────────────────── 자동 동기화 ───────────────────────────────
+
+/** 자동 동기화 간격 (분). 0 = 끔. 시스템 주기 작업은 15분보다 짧게 할 수 없음. */
+private val AUTO_MINUTES = listOf(0, 15, 30, 60, 180, 360, 720, 1440)
+
+private fun intervalText(m: Int) = when {
+    m == 0 -> "끔"
+    m < 60 -> "${m}분"
+    else -> "${m / 60}시간"
+}
+
+/**
+ * "자동 동기화"  [끔] [15분] [30분] [1시간] [3시간] [6시간] [12시간] [24시간] + 마지막 자동 동기화 결과.
+ * 저장된 ID·비밀번호로, 인터넷이 연결돼 있을 때 정한 간격마다 (앱이 꺼져 있어도).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutoSyncRow() {
+    val context = LocalContext.current
+    val minutes = remember(NaverCal.version) { NaverCal.autoMinutes(context) }
+    val last = remember(NaverCal.version) { NaverCal.lastAutoMessage(context) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("자동 동기화", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NInk)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AUTO_MINUTES.forEach { m ->
+                val selected = m == minutes
+                FilterChip(
+                    selected = selected,
+                    onClick = { NaverCal.setAutoMinutes(context, m) },
+                    label = { Text(intervalText(m), fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NaverGreen, selectedLabelColor = Color.White,
+                    ),
+                )
+            }
+        }
+        Text(
+            if (minutes == 0) "끄면 [동기화] 를 누를 때만 받습니다."
+            else "${intervalText(minutes)}마다 저장된 ID·비밀번호로 받습니다 (인터넷이 연결돼 있을 때, 앱이 꺼져 있어도). " +
+                "일정이 바뀌었거나 ID·비밀번호가 맞지 않을 때만 알림을 보냅니다. 실패하면 잠시 뒤 다시 시도합니다. 시스템이 배터리를 아끼려고 몇 분 늦추거나, 화면이 꺼진 절전 중에는 더 늦출 수 있습니다.",
+            fontSize = 12.sp, color = NSub,
+        )
+        last?.let { Text(it, fontSize = 13.sp, color = if ("실패" in it || "못 함" in it) Color(0xFFD32F2F) else NaverGreen) }
     }
 }

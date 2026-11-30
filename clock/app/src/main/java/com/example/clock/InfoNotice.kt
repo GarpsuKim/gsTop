@@ -17,8 +17,11 @@ object InfoNotice {
     const val ID_CHIME = 9401
     const val ID_RECORD = 9402
     const val ID_CLOSED = 9403
+    const val ID_NAVER_CHANGED = 9404 // 네이버 일정 자동 동기화: 일정이 바뀜
+    const val ID_NAVER_FAILED = 9405  // 네이버 일정 자동 동기화: 못 함 (ID·비밀번호)
 
-    fun post(context: Context, id: Int, title: String, text: String) {
+    /** [timeoutMs] 가 지나면 저절로 사라짐 (null = 사용자가 지울 때까지). */
+    fun post(context: Context, id: Int, title: String, text: String, timeoutMs: Long? = 10 * 60_000L) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
@@ -40,8 +43,12 @@ object InfoNotice {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setTimeoutAfter(10 * 60_000L)
+            .apply { if (timeoutMs != null) setTimeoutAfter(timeoutMs) }
             .build()
         runCatching { nm.notify(id, n) }
+    }
+
+    fun cancel(context: Context, id: Int) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(id)
     }
 }
