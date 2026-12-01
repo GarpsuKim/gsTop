@@ -149,7 +149,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import com.example.clock.UserStore
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -286,6 +285,9 @@ enum class AutoClose(val seconds: Long, @StringRes val unit: Int, val amount: In
 
 /** OLED 번인 방지: 이 간격마다 시계 화면 전체를 조금씩 옮김. */
 private const val BURN_IN_SHIFT_MS = 3 * 60_000L
+
+/** 메뉴 설정 버튼이 보이는 채로 이만큼 화면을 만지지 않으면 버튼을 숨김. */
+private const val CONTROLS_IDLE_HIDE_MS = 5 * 60_000L
 /** 번인 방지로 옮기는 거리 (가운데 기준 상하좌우·대각선). */
 private val BurnInShift = 4.dp
 /** 번인 방지 위치 순서: 가운데 → 8방향을 한 바퀴 (3분 × 9 = 27분 주기). */
@@ -622,9 +624,9 @@ fun ClockScreen(
         }
     }
 
-    // 사용자 등록 창: 사용자 성명이 아직 없으면 앱을 시작할 때 자동으로 띄움
+    // 사용자 등록 창: [모드] → 사용자 등록 을 직접 고를 때만 엶 (앱을 시작할 때 저절로 띄우지 않음)
     val appContext = LocalContext.current
-    var userDialog by rememberSaveable { mutableStateOf(UserStore.load(appContext).name.isBlank()) }
+    var userDialog by rememberSaveable { mutableStateOf(false) }
     // [모드] → 도움말 / 정보 창 (화면을 돌려도 유지)
     var helpOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -688,6 +690,13 @@ fun ClockScreen(
                 delay(remain.coerceAtMost(60_000L))
             }
         }
+    }
+
+    // 메뉴 설정 버튼: 보이는 상태에서 5분 동안 화면을 만지지 않으면 저절로 숨김 (만질 때마다 처음부터 다시 셈)
+    LaunchedEffect(showControls, touchCount) {
+        if (!showControls) return@LaunchedEffect
+        delay(CONTROLS_IDLE_HIDE_MS)
+        controlsVisible = false
     }
 
     // 한 손가락 스와이프에서 최신 값을 쓰도록
