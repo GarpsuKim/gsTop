@@ -29,6 +29,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 
 // ─────────────────────────────── 백색 소음 ───────────────────────────────
@@ -41,6 +43,10 @@ enum class NoiseType(@StringRes val label: Int) {
     White(R.string.noise_white), // 백색 소음: 고르게 "쉬~"
     Pink(R.string.noise_pink),   // 핑크 소음: 백색보다 부드러움
     Brown(R.string.noise_brown), // 갈색 소음: 가장 낮고 묵직함
+    // 크리스마스 분위기
+    Fireplace(R.string.noise_fireplace), // 벽난로: 낮게 웅웅 타는 소리 + 장작이 탁탁 튀는 소리
+    Sleigh(R.string.noise_sleigh),       // 썰매 방울: 눈바람 + 말발굽 박자로 딸랑딸랑 (가까워졌다 멀어짐)
+    MusicBox(R.string.noise_music_box),  // 오르골 캐럴: 고요한 밤 → 징글벨을 오르골 소리로 천천히 되풀이
 }
 
 /** 백색 소음 크기. [volume]: 재생기 볼륨 (0~1, 폰의 미디어 음량 안에서). */
@@ -185,6 +191,147 @@ private class NoiseGenerator(private val type: NoiseType) {
     // 빗방울: 남은 세기
     private var drop = 0f
 
+    // ── 크리스마스 소리 ──
+    // 울리는 음(방울·오르골)들: 사인파를 회전으로 만들어 (매 샘플 sin 계산 없이) 저절로 줄어듦
+    private val vSin = FloatArray(VOICES)
+    private val vCos = FloatArray(VOICES)
+    private val vRotS = FloatArray(VOICES)
+    private val vRotC = FloatArray(VOICES)
+    private val vAmp = FloatArray(VOICES)
+    private val vDecay = FloatArray(VOICES)
+
+    /** 음 하나 울리기: [freq] Hz, 세기 [amp], [decaySec] 초 만에 약 1/1000 로 줄어듦. 가장 작은 자리를 씀. */
+    private fun strike(freq: Float, amp: Float, decaySec: Float) {
+        if (freq <= 0f || freq >= rate / 2f) return
+        var k = 0
+        for (i in 1 until VOICES) if (vAmp[i] < vAmp[k]) k = i
+        val w = 2.0 * PI * freq / rate
+        vSin[k] = 0f
+        vCos[k] = 1f
+        vRotS[k] = sin(w).toFloat()
+        vRotC[k] = cos(w).toFloat()
+        vAmp[k] = amp
+        vDecay[k] = exp(-6.9 / (rate * decaySec)).toFloat()
+    }
+
+    /** 울리는 음들을 한 샘플 진행하고 합을 돌려줌. */
+    private fun voices(): Float {
+        var sum = 0f
+        for (i in 0 until VOICES) {
+            val a = vAmp[i]
+            if (a < 1e-4f) continue
+            val s0 = vSin[i]
+            val c0 = vCos[i]
+            vSin[i] = s0 * vRotC[i] + c0 * vRotS[i]
+            vCos[i] = c0 * vRotC[i] - s0 * vRotS[i]
+            sum += vSin[i] * a
+            vAmp[i] = a * vDecay[i]
+        }
+        return sum
+    }
+
+    // 벽난로: 탁 소리의 남은 세기·줄어드는 빠르기, 큰 튐 뒤 잔불꽃 수, 고역만 남기기용 이전 값, 불길 넘실거림
+    private var crackle = 0f
+    private var crackleDecay = 0f
+    private var sparks = 0
+    private var prevW = 0f
+    private var flame = 0f
+
+    // 썰매: 다음 방울까지 남은 샘플, 박자 번호, 가까워졌다 멀어지는 시간(초), 방울 흔들림, 바람 시간(초)
+    private var bellWait = 0
+    private var beat = 0
+    private var rideT = 0f
+    private var shake = 0f
+    private var windT = 0f
+
+    // 오르골: 지금 곡·음 번호, 다음 음까지 남은 샘플
+    private var song = 0
+    private var note = 0
+    private var noteWait = (rate * 1.0f).toInt()
+
+    private fun fireplace(): Float {
+        // 낮게 웅웅 타는 불 (갈색 소음이 천천히 넘실거림)
+        flame = ((flame + (rnd.nextFloat() - 0.5f) * 0.0004f).coerceIn(-0.25f, 0.25f)) * 0.9999f
+        val roar = brownNext() * (0.55f + flame)
+        // 탁탁: 작은 튐은 자주, 큰 튐은 드물게 + 뒤따르는 잔불꽃
+        if (crackle < 0.01f) {
+            val r = rnd.nextFloat()
+            when {
+                r < 0.00002f -> {
+                    crackle = 0.8f + rnd.nextFloat() * 0.2f
+                    crackleDecay = POP_SLOW
+                    sparks = 3 + rnd.nextInt(6)
+                }
+                sparks > 0 && r < 0.0015f -> {
+                    crackle = 0.15f + rnd.nextFloat() * 0.3f
+                    crackleDecay = POP_FAST
+                    sparks--
+                }
+                r < 0.00035f -> {
+                    crackle = 0.1f + rnd.nextFloat() * 0.35f
+                    crackleDecay = POP_FAST
+                }
+            }
+        }
+        val w = white()
+        val hi = w - prevW // 고역만 (탁 하고 마른 소리)
+        prevW = w
+        val pop = hi * crackle
+        crackle *= crackleDecay
+        return roar + pop * 0.5f + pink() * 0.04f
+    }
+
+    private fun sleigh(): Float {
+        // 눈바람: 핑크 소음이 천천히 세졌다 약해짐
+        windT += 1f / rate
+        if (windT > 1000f) windT -= 1000f
+        val gust = 0.55f + 0.45f * (sin(2.0 * PI * windT / 17.0) * sin(2.0 * PI * windT / 7.3)).toFloat()
+        val wind = pink() * 0.35f * gust
+        // 썰매가 50초에 한 번 가까워졌다 멀어짐 (멀 때도 조금 들림)
+        rideT += 1f / rate
+        if (rideT > 50f) rideT = 0f
+        val near = 0.2f + 0.8f * (0.5f - 0.5f * cos(2.0 * PI * rideT / 50f).toFloat())
+        // 말발굽 박자 (짧게-길게 흔들리는 박자)로 방울 한 묶음
+        if (--bellWait <= 0) {
+            beat++
+            bellWait = (rate * (if (beat % 2 == 0) 0.22f else 0.30f) * (0.92f + rnd.nextFloat() * 0.16f)).toInt()
+            repeat(3 + rnd.nextInt(3)) {
+                val f = 2_600f + rnd.nextFloat() * 3_800f
+                strike(f, (0.05f + rnd.nextFloat() * 0.05f) * near, 0.12f + rnd.nextFloat() * 0.15f)
+            }
+            shake = 0.25f * near
+        }
+        val w = white()
+        val hi = w - prevW
+        prevW = w
+        val sh = hi * shake
+        shake *= SHAKE_DECAY
+        return wind + voices() + sh * 0.5f
+    }
+
+    private fun musicBox(): Float {
+        if (--noteWait <= 0) {
+            val tune = SONGS[song]
+            val (midi, beats) = tune.notes[note]
+            // 한 옥타브 위 (오르골 음역)
+            val f = (440.0 * 2.0.pow((midi + 12 - 69) / 12.0)).toFloat()
+            // 오르골 쇳조각 소리: 기본음 + 배음 (높은 배음일수록 빨리 사라짐)
+            strike(f, 0.22f, 1.6f)
+            strike(f * 2f, 0.07f, 0.6f)
+            strike(f * 3.01f, 0.035f, 0.25f)
+            strike(f * 5.4f, 0.02f, 0.08f) // 딩 하고 부딪히는 소리
+            noteWait = (rate * beats * tune.beatSec).toInt()
+            note++
+            if (note >= tune.notes.size) {
+                note = 0
+                song = (song + 1) % SONGS.size
+                noteWait += (rate * 3f).toInt() // 곡 사이 3초 쉼
+            }
+        }
+        // 아주 작은 방 소리 (완전히 조용하지 않게)
+        return voices() + pink() * 0.03f
+    }
+
     private fun white() = rnd.nextFloat() * 2f - 1f
 
     private fun pink(): Float {
@@ -227,6 +374,9 @@ private class NoiseGenerator(private val type: NoiseType) {
                     val shaped = env * env * (3f - 2f * env)
                     brownNext() * (0.25f + 0.75f * shaped) + pink() * 0.35f * shaped
                 }
+                NoiseType.Fireplace -> fireplace()
+                NoiseType.Sleigh -> sleigh()
+                NoiseType.MusicBox -> musicBox()
                 NoiseType.Rain -> {
                     if (drop < 0.02f && rnd.nextFloat() < 0.0009f) drop = 0.3f + rnd.nextFloat() * 0.5f
                     val d = drop * white()
@@ -241,6 +391,51 @@ private class NoiseGenerator(private val type: NoiseType) {
     companion object {
         /** 빗방울 소리가 약 4ms 만에 사라지게. */
         private val DROP_DECAY = exp(-1.0 / (22_050 * 0.004)).toFloat()
+
+        /** 동시에 울릴 수 있는 음 수. */
+        private const val VOICES = 24
+
+        /** 장작 탁 소리: 작은 것 약 2ms, 큰 것 약 8ms. 방울 흔들림 약 25ms. */
+        private val POP_FAST = exp(-1.0 / (22_050 * 0.002)).toFloat()
+        private val POP_SLOW = exp(-1.0 / (22_050 * 0.008)).toFloat()
+        private val SHAKE_DECAY = exp(-1.0 / (22_050 * 0.025)).toFloat()
+
+        /** 곡: (MIDI 음 번호, 박 수) 목록 + 한 박 길이(초). 둘 다 저작권이 끝난 옛 캐럴. */
+        private class Tune(val beatSec: Float, val notes: List<Pair<Int, Float>>)
+
+        private val SILENT_NIGHT = Tune(
+            0.62f,
+            listOf(
+                67 to 1.5f, 69 to 0.5f, 67 to 1f, 64 to 3f,
+                67 to 1.5f, 69 to 0.5f, 67 to 1f, 64 to 3f,
+                74 to 2f, 74 to 1f, 71 to 3f,
+                72 to 2f, 72 to 1f, 67 to 3f,
+                69 to 2f, 69 to 1f, 72 to 1.5f, 71 to 0.5f, 69 to 1f,
+                67 to 1.5f, 69 to 0.5f, 67 to 1f, 64 to 3f,
+                69 to 2f, 69 to 1f, 72 to 1.5f, 71 to 0.5f, 69 to 1f,
+                67 to 1.5f, 69 to 0.5f, 67 to 1f, 64 to 3f,
+                74 to 2f, 74 to 1f, 77 to 1.5f, 74 to 0.5f, 71 to 1f,
+                72 to 3f, 76 to 3f,
+                72 to 1.5f, 67 to 0.5f, 64 to 1f, 67 to 1.5f, 65 to 0.5f, 62 to 1f,
+                60 to 6f,
+            ),
+        )
+
+        private val JINGLE_BELLS = Tune(
+            0.42f,
+            listOf(
+                64 to 1f, 64 to 1f, 64 to 2f, 64 to 1f, 64 to 1f, 64 to 2f,
+                64 to 1f, 67 to 1f, 60 to 1.5f, 62 to 0.5f, 64 to 4f,
+                65 to 1f, 65 to 1f, 65 to 1.5f, 65 to 0.5f, 65 to 1f, 64 to 1f, 64 to 1f, 64 to 0.5f, 64 to 0.5f,
+                64 to 1f, 62 to 1f, 62 to 1f, 64 to 1f, 62 to 2f, 67 to 2f,
+                64 to 1f, 64 to 1f, 64 to 2f, 64 to 1f, 64 to 1f, 64 to 2f,
+                64 to 1f, 67 to 1f, 60 to 1.5f, 62 to 0.5f, 64 to 4f,
+                65 to 1f, 65 to 1f, 65 to 1f, 65 to 1f, 65 to 1f, 64 to 1f, 64 to 1f, 64 to 0.5f, 64 to 0.5f,
+                67 to 1f, 67 to 1f, 65 to 1f, 62 to 1f, 60 to 4f,
+            ),
+        )
+
+        private val SONGS = listOf(SILENT_NIGHT, JINGLE_BELLS)
     }
 }
 
@@ -366,7 +561,7 @@ fun sleepTimerValue(): String {
     return if (left < 60_000L) stringResource(R.string.sleep_less_than_minute) else stringResource(R.string.sleep_remaining, min)
 }
 
-/** [배경 ▾] 메뉴의 "백색 소음" 영역: 종류 6가지 (누르면 재생, 지금 것에 ✓) / ── / 크기 / ── / 끄기. */
+/** [배경 ▾] 메뉴의 "백색 소음" 영역: 종류 9가지 (크리스마스 3가지 포함) (누르면 재생, 지금 것에 ✓) / ── / 크기 / ── / 끄기. */
 @Composable
 fun WhiteNoiseItems(close: () -> Unit) {
     val check: @Composable () -> Unit = { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }

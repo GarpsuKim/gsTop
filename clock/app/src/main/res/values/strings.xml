@@ -179,6 +179,9 @@
     <string name="noise_white">백색 소음</string>
     <string name="noise_pink">핑크 소음 (부드럽게)</string>
     <string name="noise_brown">갈색 소음 (낮고 묵직하게)</string>
+    <string name="noise_fireplace">🔥 벽난로 (장작 타는 소리)</string>
+    <string name="noise_sleigh">🛷 썰매 방울 (눈바람 + 딸랑딸랑)</string>
+    <string name="noise_music_box">🎄 오르골 캐럴 (고요한 밤 · 징글벨)</string>
     <string name="noise_level">크기</string>
     <string name="noise_level_low">작게</string>
     <string name="noise_level_medium">보통</string>
