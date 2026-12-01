@@ -20,7 +20,8 @@ import java.time.format.DateTimeFormatter
  * 텔레그램 연동 ([모드] → 사용자 등록): 봇 토큰을 넣고 [앱 개발 디버깅 정보 전송] 을 켜면,
  * 메인 화면이 나올 때마다 그 봇으로 디버깅 정보(앱 버전·기기·배터리·메모리·주요 설정)를 보냄.
  *
- * 받는 대화방(chat id): 봇에게 먼저 아무 말이나 보낸 뒤, 앱이 getUpdates 로 마지막 대화방을 찾아 저장.
+ * 받는 대화방(chat id): 사용자 등록 창에 직접 넣음. 비워 두면 봇에게 먼저 아무 말이나 보낸 뒤
+ * 앱이 getUpdates 로 마지막 대화방을 찾아 저장 (텔레그램은 받은 메시지를 24시간만 보관).
  * 토큰은 비밀 (설정 백업에는 고를 때만 들어감).
  */
 object Telegram {
@@ -46,13 +47,12 @@ object Telegram {
         )
     }
 
-    /** 토큰이 바뀌면 찾아 둔 대화방은 지움 (다른 봇). */
-    fun save(context: Context, token: String, debug: Boolean) {
-        val old = load(context)
+    /** 봇 토큰 + 대화방 번호(chat_id) 저장. 대화방을 비워 두면 보낼 때 getUpdates 로 찾아 채움. */
+    fun save(context: Context, token: String, chatId: String, debug: Boolean) {
         prefs(context).edit {
-            putString(KEY_TOKEN, token)
+            putString(KEY_TOKEN, token.trim())
+            putString(KEY_CHAT, chatId.trim())
             putBoolean(KEY_DEBUG, debug)
-            if (token != old.token) remove(KEY_CHAT)
         }
     }
 
@@ -70,24 +70,99 @@ object Telegram {
         }.start()
     }
 
-    /** 시험 전송 (설정 창의 [시험 전송]). 결과 문구를 돌려줌. 백그라운드 스레드에서 부를 것. */
-    fun sendTest(context: Context, token: String): String = try {
-        send(context, "✅ 영원한 시계: 텔레그램 연동 시험\n" + debugInfo(context, "시험 전송"), token)
+    /** 시험 전송 (설정 창의 [시험 전송], 저장된 토큰·대화방으로). 결과 문구를 돌려줌. 백그라운드 스레드에서 부를 것. */
+    fun sendTest(context: Context): String = try {
+        send(context, "✅ 영원한 시계: 텔레그램 연동 시험\n" + debugInfo(context, "시험 전송"))
         "보냈습니다. 텔레그램을 확인하세요."
     } catch (e: Exception) {
         e.message ?: e.toString()
     }
 
-    /** 보내기. 대화방을 모르면 getUpdates 로 찾아 저장. 실패하면 읽을 수 있는 문구의 예외. */
-    private fun send(context: Context, text: String, token: String = load(context).token) {
+    /** 보내기. 대화방 번호가 비어 있으면 getUpdates 로 찾아 저장. 실패하면 읽을 수 있는 문구의 예외. */
+    private fun send(context: Context, text: String) {
+        val s = load(context)
+        val token = s.token
         require(token.isNotBlank()) { "봇 토큰이 없습니다" }
-        var chat = load(context).chatId.takeIf { token == load(context).token }.orEmpty()
+        var chat = s.chatId
         if (chat.isBlank()) {
-            chat = findChat(token) ?: throw IllegalStateException("받을 대화방을 못 찾았습니다. 텔레그램에서 봇에게 먼저 아무 말이나 보낸 뒤 다시 하세요")
-            if (token == load(context).token) prefs(context).edit { putString(KEY_CHAT, chat) }
+            chat = findChat(token) ?: throw IllegalStateException(
+                "대화방 번호(Chat ID)가 없고 찾지도 못했습니다. 번호를 넣거나, 텔레그램에서 봇에게 먼저 아무 말이나 보낸 뒤 다시 하세요",
+            )
+            prefs(context).edit { putString(KEY_CHAT, chat) }
         }
         val body = "chat_id=" + enc(chat) + "&text=" + enc(text.take(4000))
         call(token, "sendMessage", body)
+    }
+
+    // ─────────────── 설정 도우미 (사용자 등록 창): 토큰 확인 · 연결 링크 · 대화방 자동 등록 ───────────────
+
+    private const val KEY_INVITE = "tg_invite"
+    private const val KEY_LAST_UPDATE = "tg_last_update"
+    private const val KEY_LAST_UPDATE_BOT = "tg_last_update_bot"
+
+    /** BotFather 메시지 등 아무 글자에서 봇 토큰만 골라냄 (없으면 null). */
+    fun extractToken(text: CharSequence?): String? =
+        text?.let { Regex("\\d{6,}:[A-Za-z0-9_-]{30,}").find(it)?.value }
+
+    /** 토큰 확인 (getMe): 봇 아이디(@ 뒤)를 돌려줌. 틀리면 읽을 수 있는 문구의 예외. 백그라운드에서. */
+    fun getMe(token: String): String =
+        call(token, "getMe", null).optJSONObject("result")?.optString("username").orEmpty()
+            .ifBlank { throw IllegalStateException("봇 정보를 읽지 못했습니다") }
+
+    /** 연결 링크의 초대 코드 (이 코드로 [시작] 한 대화방만 등록). 없으면 새로 만듦. */
+    fun inviteCode(context: Context): String =
+        prefs(context).getString(KEY_INVITE, null) ?: newInviteCode(context)
+
+    /** 새 초대 코드 (예전 링크로는 더 이상 등록되지 않음). */
+    fun newInviteCode(context: Context): String {
+        val abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        val rnd = java.security.SecureRandom()
+        val code = "c" + (1..11).map { abc[rnd.nextInt(abc.length)] }.joinToString("")
+        prefs(context).edit { putString(KEY_INVITE, code) }
+        return code
+    }
+
+    /** 연결 링크: 누르면 텔레그램에서 봇이 열리고 [시작] 을 누르면 봇에게 "/start 코드" 가 감. */
+    fun link(bot: String, code: String) = "https://t.me/$bot?start=$code"
+
+    /**
+     * 봇이 받은 새 메시지 중 "/start 코드" 를 찾음 → (대화방 번호, 이름) 또는 null. 백그라운드에서.
+     * 처리한 메시지는 다음에 다시 보지 않음 (offset). 찾으면 그 대화방에 "연결되었습니다" 를 보내고, 토큰·대화방을 저장.
+     */
+    fun checkStart(context: Context, token: String, code: String): Pair<String, String>? {
+        // 처리한 메시지 번호는 봇마다 따로 (토큰을 바꾸면 처음부터)
+        val botId = token.substringBefore(':')
+        val last = if (prefs(context).getString(KEY_LAST_UPDATE_BOT, null) == botId) prefs(context).getLong(KEY_LAST_UPDATE, 0L) else 0L
+        val list = call(token, "getUpdates?offset=${last + 1}&timeout=0", null).optJSONArray("result") ?: return null
+        var max = last
+        var found: Pair<String, String>? = null
+        val start = Regex("^/start(@\\S+)?(\\s+(\\S+))?\\s*$")
+        for (i in 0 until list.length()) {
+            val u = list.optJSONObject(i) ?: continue
+            max = maxOf(max, u.optLong("update_id"))
+            val msg = u.optJSONObject("message") ?: continue
+            val chat = msg.optJSONObject("chat") ?: continue
+            val m = start.find(msg.optString("text")) ?: continue
+            if (m.groupValues[3] != code) continue // 링크 없이 [시작] 한 사람은 등록 안 함
+            val name = listOf(chat.optString("first_name"), chat.optString("last_name"), chat.optString("title"))
+                .filter { it.isNotBlank() }.joinToString(" ").ifBlank { chat.optString("username") }
+            val kind = if (chat.optString("type") == "private") "개인" else "단체방"
+            found = chat.get("id").toString() to "$name · $kind"
+        }
+        prefs(context).edit {
+            putLong(KEY_LAST_UPDATE, max)
+            putString(KEY_LAST_UPDATE_BOT, botId)
+        }
+        found?.let { (id, _) ->
+            prefs(context).edit {
+                putString(KEY_TOKEN, token)
+                putString(KEY_CHAT, id)
+            }
+            runCatching {
+                call(token, "sendMessage", "chat_id=" + enc(id) + "&text=" + enc("✅ 연결되었습니다!\n이제 이 대화방으로 영원한 시계의 디버깅 정보가 옵니다."))
+            }
+        }
+        return found
     }
 
     /** 봇이 받은 마지막 메시지의 대화방. */
@@ -103,7 +178,29 @@ object Telegram {
         return null
     }
 
-    private fun call(token: String, method: String, form: String?): JSONObject {
+    /** 토큰이 틀림 (401·404): 화면에서 "토큰을 다시 복사" 안내. 나머지는 서버·인터넷 문제. */
+    class BadTokenException(message: String) : IllegalStateException(message)
+
+    /** 텔레그램 서버 일시 오류(5xx)·연결 실패면 2초 뒤 한 번 더. */
+    private fun call(token: String, method: String, form: String?): JSONObject = try {
+        callOnce(token, method, form)
+    } catch (e: BadTokenException) {
+        throw e
+    } catch (e: Exception) {
+        if (e !is java.io.IOException && e !is ServerError) throw e
+        Thread.sleep(2_000L)
+        try {
+            callOnce(token, method, form)
+        } catch (e2: ServerError) {
+            throw IllegalStateException("텔레그램 서버 일시 오류 (${e2.message}). 잠시 뒤 다시 해 보세요")
+        } catch (e2: java.io.IOException) {
+            throw IllegalStateException("인터넷 연결을 확인하세요 (${e2.javaClass.simpleName})")
+        }
+    }
+
+    private class ServerError(message: String) : Exception(message)
+
+    private fun callOnce(token: String, method: String, form: String?): JSONObject {
         val c = URL("https://api.telegram.org/bot$token/$method").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
@@ -117,7 +214,8 @@ object Telegram {
             val code = c.responseCode
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
             val json = runCatching { JSONObject(text) }.getOrNull()
-            if (code == 401 || code == 404) throw IllegalStateException("봇 토큰이 틀렸습니다 (HTTP $code)")
+            if (code == 401 || code == 404) throw BadTokenException("봇 토큰이 틀렸습니다 (HTTP $code)")
+            if (code >= 500) throw ServerError("HTTP $code")
             if (json == null || !json.optBoolean("ok")) {
                 throw IllegalStateException("텔레그램 오류 (HTTP $code): " + (json?.optString("description") ?: text.take(200)))
             }
