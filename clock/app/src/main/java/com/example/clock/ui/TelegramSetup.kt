@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 
 private val OkGreen = Color(0xFF2E7D32)
 private val ErrRed = Color(0xFFC62828)
+private val PasteHint = Color(0xFFE65100)
 
 /**
  * 텔레그램 연동 설정 (사용자 등록 창 아래쪽), 단계별 도우미:
@@ -169,8 +170,17 @@ fun TelegramSetup(
                 "[텔레그램에서 연결] 을 누르고, 열린 봇 화면에서 [시작] 을 누르세요. 3초마다 확인해서 Chat ID 를 저절로 채웁니다. " +
                     "다른 폰(또는 단체방)에서 받으려면 [링크 보내기].",
             )
+            // 이미 대화한 적 있는 봇은 [시작] 버튼이 안 나오고 링크의 코드도 안 감 → "/start 코드" 를 복사해 둠
+            Small(
+                "※ [시작] 버튼이 안 보이면 (전에 이 봇과 대화한 적 있음): 메시지 칸을 길게 눌러 [붙여넣기] → 보내기. " +
+                    "(\"/start ${code}\" 가 복사돼 있습니다)",
+                PasteHint,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { open(Telegram.link(b, code)) }, Modifier.weight(1f)) { Text("텔레그램에서 연결") }
+                OutlinedButton(onClick = {
+                    clipboard.setText(AnnotatedString("/start $code"))
+                    open(Telegram.link(b, code))
+                }, Modifier.weight(1f)) { Text("텔레그램에서 연결") }
                 OutlinedButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
                         Intent.EXTRA_TEXT,
