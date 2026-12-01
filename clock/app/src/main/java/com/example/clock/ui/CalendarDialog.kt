@@ -390,6 +390,11 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
         },
         fontSize = 15.sp, color = NInk,
     )
+    // 주소 받는 순서 (빨간색 강조): 폰에서는 주소 발급이 어려우므로 PC 에서 만들어 이메일로 보내 폰에서 복사
+    Text(
+        "1) PC에서 iCal 주소 발급 처리\n2) PC에서 이메일로 본인에게 전송\n3) 스마트폰에서 이메일 열어보기\n4) 복사/붙여넣기 방식으로 주소 등록",
+        fontSize = 15.sp, color = IcalStepsRed, fontWeight = FontWeight.Bold, lineHeight = 22.sp,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         OutlinedButton(
             enabled = urls.isNotBlank(),
@@ -719,6 +724,8 @@ private fun WifiOnlyRow(spec: CalSpec) {
 /** [복사/붙여넣기]하세요 강조 색 (주황 글자 + 연한 주황 바탕). */
 private val PasteEmphasis = Color(0xFFE65100)
 private val PasteEmphasisBg = Color(0xFFFFF3E0)
+/** iCal 주소 받는 순서 안내 (빨간색). */
+private val IcalStepsRed = Color(0xFFD32F2F)
 
 /**
  * 동기화 진행 팝업: 돌아가는 원 + "일정 받는 중… 12 / 340". 동기화가 끝나면 저절로 닫힘.

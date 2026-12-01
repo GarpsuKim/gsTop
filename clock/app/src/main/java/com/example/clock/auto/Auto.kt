@@ -253,11 +253,12 @@ object ClockWaker {
     /**
      * 이벤트로 시계 화면을 켜고 앞으로 가져옴.
      * [다른 앱 위에 표시] 권한이 있으면 바로 열고, 없으면 전체 화면 알림으로 (화면이 꺼져 있을 때 열림).
-     * [AutoSettings.wakeOnEvent] 를 끈 경우 시보·약 이벤트는 화면을 켜지 않음.
+     * [AutoSettings.wakeOnEvent] 를 끈 경우 약 이벤트는 화면을 켜지 않음. (시보는 늘 켬)
      */
     fun bring(context: Context, event: String) {
         val s = AutoStore.load(context)
-        if (event == AutoEvent.CHIME || event == AutoEvent.MEDICINE) {
+        // 매시 시보는 늘 메인 화면을 띄움 ("N시를 알려드립니다" 팝업)
+        if (event == AutoEvent.MEDICINE) {
             if (!s.wakeOnEvent) return
             // 시보·약은 "화면 켜기": 이미 화면을 보고 있으면(다른 앱을 쓰는 중 등) 끼어들지 않음 (약은 알림이 따로 뜸)
             if (context.getSystemService(PowerManager::class.java)?.isInteractive == true) return
@@ -332,6 +333,7 @@ object ClockWaker {
             AutoEvent.HOME -> R.string.auto_home_hello
             AutoEvent.RELAX -> R.string.auto_relax_hello
             AutoEvent.MEDICINE -> R.string.med_now_title
+            AutoEvent.CHIME -> R.string.chime_title
             AutoEvent.MEDICINE_LATE -> R.string.med_late_title
             AutoEvent.WIFI -> R.string.auto_wifi_hello
             AutoEvent.CHARGE -> R.string.auto_charge_hello

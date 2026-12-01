@@ -13,6 +13,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -63,6 +70,12 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(saved.name) }
     var emergencyName by rememberSaveable { mutableStateOf(saved.emergencyName) }
     var emergencyNumber by rememberSaveable { mutableStateOf(saved.emergencyNumber) }
+    val tg = remember { com.example.clock.Telegram.load(context) }
+    var tgToken by rememberSaveable { mutableStateOf(tg.token) }
+    var tgDebug by rememberSaveable { mutableStateOf(tg.debug) }
+    var tgResult by remember { mutableStateOf<String?>(null) }
+    var tgSending by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     // 결과와 상관없이 진행 (거부하면 전화 앱에 번호만 띄워 줌)
     val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -84,7 +97,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.user_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -113,6 +126,44 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.user_emergency_pick))
                 }
+                // 텔레그램 연동: 봇 토큰 + 앱 개발 디버깅 정보 전송 (켜면 메인 화면이 나올 때마다 전송)
+                Spacer(Modifier.height(16.dp))
+                Text("텔레그램 연동", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = tgToken,
+                    onValueChange = { tgToken = it.trim() },
+                    label = { Text("텔레그램 Bot Token ID") },
+                    placeholder = { Text("123456789:AA…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("앱 개발 디버깅 정보 전송", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = tgDebug, onCheckedChange = { tgDebug = it }, enabled = tgToken.isNotBlank() || tgDebug)
+                }
+                Text(
+                    "켜면 메인 화면이 나올 때마다 앱 버전·기기·배터리·메모리·주요 설정을 텔레그램으로 보냅니다. " +
+                        "처음에는 텔레그램에서 봇에게 먼저 아무 말이나 보내 두세요 (받을 대화방을 찾기 위해).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(
+                    enabled = tgToken.isNotBlank() && !tgSending,
+                    onClick = {
+                        tgSending = true
+                        tgResult = "보내는 중…"
+                        val token = tgToken
+                        scope.launch {
+                            // 시험 전에 토큰을 저장해 둠 (찾은 대화방을 이 토큰과 함께 기억)
+                            com.example.clock.Telegram.save(context, token, tgDebug)
+                            tgResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.example.clock.Telegram.sendTest(context, token)
+                            }
+                            tgSending = false
+                        }
+                    },
+                ) { Text("시험 전송") }
+                tgResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
             }
         },
         confirmButton = {
@@ -123,6 +174,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                         context,
                         UserInfo(name.trim(), emergencyName.trim(), emergencyNumber.trim()),
                     )
+                    com.example.clock.Telegram.save(context, tgToken.trim(), tgDebug && tgToken.isNotBlank())
                     onDismiss()
                 },
             ) { Text(stringResource(R.string.user_save)) }

@@ -102,8 +102,12 @@ class MainActivity : ComponentActivity() {
         // 홈 화면 위젯을 다시 그림 (누르기 동작·성명·글자색).
         // 재부팅·앱 업데이트 뒤 위젯 갱신 신호가 늦거나 막혀도(삼성 절전 앱 등) 앱을 한 번 열면 복구됨
         ClockWidgetProvider.updateAll(this)
+        // 시보 설정이 한 번도 저장된 적 없으면 기본값으로 강제 저장 (켜짐·매시 00분·괘종시계·끝까지·1~5시 건너뜀)
+        // 하고, 어떤 소리인지 한 번 들려줌 (들어보기)
+        val chimeFirst = com.example.clock.chime.ChimeStore.ensureDefaults(this)
         // 시보 정각 알람 다시 맞춤 (강제 중지 등으로 알람이 지워졌어도 앱을 열면 복구)
         ChimeScheduler.update(this)
+        if (chimeFirst) com.example.clock.chime.ChimeService.preview(this)
         if (savedInstanceState == null) {
             updateHomeShortcut()
             receiveShared(intent) // 앱이 꺼져 있을 때 "공유 → 시계" 로 시작된 경우
@@ -388,6 +392,8 @@ class MainActivity : ComponentActivity() {
         AutoUi.appVisible = true
         // 앱이 꺼져 있는 동안 생긴 "30분 지남" 팝업도 다시 읽어 띄움
         com.example.clock.chime.MedLatePopup.version++
+        // 텔레그램 연동: [앱 개발 디버깅 정보 전송] 을 켰으면 메인 화면이 나올 때마다 전송
+        Telegram.onMainScreen(this, "화면 나옴")
         // 잠들기 타이머로 소리를 모두 끈 뒤 앱을 다시 열면 → 동영상·유튜브 소리를 원래대로
         // (음악·백색 소음은 멈춘 채로, 사용자가 다시 켤 때 나옴)
         SleepTimer.releaseSoundOff()
@@ -514,6 +520,8 @@ class MainActivity : ComponentActivity() {
         val auto = AutoStore.load(this)
         when (event) {
             AutoEvent.MEDICINE -> com.example.clock.ui.MedicineUi.open = true
+            // 매시 시보: 메인 화면 앞에 "N시를 알려드립니다" 팝업 (30초 뒤 저절로 닫힘)
+            AutoEvent.CHIME -> com.example.clock.ui.ChimePopup.show()
             // 30분 지남 팝업: 저장된 목록을 다시 읽어 메인 화면에 띄움
             AutoEvent.MEDICINE_LATE -> com.example.clock.chime.MedLatePopup.version++
             AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF -> {

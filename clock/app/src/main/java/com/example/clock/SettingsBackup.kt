@@ -42,7 +42,7 @@ object SettingsBackup {
     private val SECTIONS = linkedMapOf(
         "clock_prefs" to "시계 화면 (모드·글자·배경·배터리·수면등 …)",
         "chime_prefs" to "시보",
-        "user_prefs" to "사용자 등록 (성명·긴급 연락처)",
+        "user_prefs" to "사용자 등록 (성명·긴급 연락처·텔레그램)",
         "app_list" to "고정한 앱 목록",
         "widget_colors" to "홈 화면 위젯 색",
         "medicine" to "약 먹을 시간",
@@ -59,9 +59,10 @@ object SettingsBackup {
     private fun isCache(section: String, key: String): Boolean =
         section.endsWith("_cal") && key in setOf("events", "syncedAt", "fmt", "autoMsg")
 
-    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄). */
+    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
     private fun isSecret(section: String, key: String): Boolean =
-        (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal") && key == "urls")
+        (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal") && key == "urls") ||
+            (section == "user_prefs" && key == Telegram.KEY_TOKEN)
 
     // ─────────────────────────────── 백업 ───────────────────────────────
 

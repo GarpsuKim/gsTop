@@ -487,10 +487,9 @@ object ScheduleAlarm {
                 }
             }
         }
-        if (s.popup) {
-            ScheduleStore.prefs(context).edit().putString(POPUP_TEXT, item.text).apply()
-            ClockWaker.bring(context, AutoEvent.SCHEDULE)
-        }
+        // 알림이 울릴 때는 늘 메인 화면을 띄움 (약 미리 알림·출근·퇴근·수업·학원). 팝업창을 고르면 위쪽 안내도
+        if (s.popup) ScheduleStore.prefs(context).edit().putString(POPUP_TEXT, item.text).apply()
+        ClockWaker.bring(context, AutoEvent.SCHEDULE)
     }
 
     /** 팝업창으로 보여 줄 글자 (시계 화면이 꺼내 씀). */

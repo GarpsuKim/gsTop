@@ -83,6 +83,17 @@ object ChimeStore {
     }
 
     /** 저장하고 다음 정각 알람을 다시 맞춤 (끄면 알람 취소). */
+    /**
+     * 시보 설정이 한 번도 저장된 적 없으면 기본값을 저장 (시보 켜짐, 무음 모드에서 울리기 꺼짐, 매시 00분,
+     * 괘종시계, 끝까지, 1~5시 건너뜀). 이번에 저장했으면 true.
+     */
+    fun ensureDefaults(context: Context): Boolean {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.contains(KEY_ENABLED)) return false
+        save(context, ChimeSettings())
+        return true
+    }
+
     fun save(context: Context, s: ChimeSettings) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean(KEY_ENABLED, s.enabled)

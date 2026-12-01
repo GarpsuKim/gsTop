@@ -976,6 +976,7 @@ fun ClockScreen(
         if (MedicineUi.open && !inPip) MedicineDialog(onDismiss = { MedicineUi.open = false })
         // 약 먹을 시간 30분 지남 팝업: [확인] 을 눌러야만 닫힘 (축소 화면에서는 기다렸다가 돌아오면 띄움)
         if (!inPip) MedicineLatePopup()
+        if (!inPip) ChimeHourPopup()
         // 자동 기능 설정 창 ([시보·알람] → 자동 기능)
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
