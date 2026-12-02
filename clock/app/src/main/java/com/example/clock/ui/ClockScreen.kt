@@ -323,10 +323,12 @@ data class ClockSettings(
     val digitalNeon: Boolean = false,
     val digitalScroll: DigitalScroll = DigitalScroll.Off, // 켤 때는 경고 창에서 [스크롤] 을 눌러야 함
     /**
-     * 디지털 앞뒤로 눕히기 ([스크롤 ▾] 맨 아래 항목으로 켜고 끔). 스크롤 방향과 따로라 함께 켤 수 있음.
+     * 디지털 흔들기 ([스크롤 ▾] 맨 아래 항목으로 켜고 끔). 스크롤 방향과 따로라 함께 켤 수 있음.
      * 스크롤처럼 저장하지 않음 (앱을 열 때마다 꺼진 채로 시작).
      */
     val digitalTilt: Boolean = false,
+    /** 디지털·아날로그 흔들기(좌우) ([스크롤 ▾] 항목으로 켜고 끔). 흔들기(상하)·스크롤 방향과 함께 켤 수 있음. 저장하지 않음. */
+    val digitalTiltH: Boolean = false,
     /** [스크롤 ▾] → 3차원 높이 (눕힐 때 두께: 높음 / 중간 / 낮음). 저장됨. 기본 = 높음 (처음 만든 두께). */
     val tiltDepth: TiltDepth = TiltDepth.High,
     /** 0 = 검은 바탕, 그 외 = 배경 사진 있음 (바뀔 때마다 새 값 → 다시 불러옴). */
@@ -415,8 +417,36 @@ internal suspend fun awaitNextFrame(frameMs: Long) {
     if (frameMs <= 0L) withFrameNanos { } else delay(frameMs)
 }
 
+/**
+ * 앱을 설치하고 처음 실행했을 때 (시계 설정이 하나도 저장돼 있지 않을 때) 쓰는 설정.
+ * 하이브리드 · 초침 1초 · 무지개 · 떠오르는 방울 · 숫자 3·6·9·12 보통 글씨 · 테두리 중간 · 눈금 굵게(시간·분 모두) · 눈금 짧게
+ * · 스크롤 상하 핑퐁 + 흔들기 · 3차원 높이 중간.
+ * ([초기화] 는 이것이 아니라 ClockSettings() 기본값을 씀.)
+ */
+private val FIRST_RUN_SETTINGS = ClockSettings(
+    mode = DisplayMode.Hybrid,
+    showSeconds = true,
+    powerMode = PowerMode.Saving, // 초침 "1초 간격"
+    theme = DialTheme.Rainbow,
+    animation = DialAnimation.Bubbles,
+    dialNumbers = DialNumbers.Quarters,
+    dialNumberSize = DialNumberSize.Medium,
+    rimWidth = RimWidth.Medium,
+    tickStyle = TickStyle.Thick,
+    tickLength = TickLength.Short,
+    digitalScroll = DigitalScroll.VBoth,
+    digitalTilt = true,
+    tiltDepth = TiltDepth.Medium,
+)
+
 fun loadClockSettings(context: Context): ClockSettings {
     val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    // 처음 실행 (모드가 한 번도 저장된 적 없음): 처음 설정을 쓰고 바로 저장 (다음부터는 저장된 값).
+    // 스크롤·흔들기는 저장해도 다음 실행 때는 꺼진 채로 시작 (아래 digitalScroll 참고) → 처음 실행 때만 바로 움직임
+    if (!p.contains(KEY_DISPLAY_MODE) && !p.contains(KEY_SHOW_DIGITAL)) {
+        saveClockSettings(context, FIRST_RUN_SETTINGS)
+        return FIRST_RUN_SETTINGS
+    }
     // 저장된 값이 없는 항목은 ClockSettings 의 기본값 (기본값은 그곳 한 군데에서만 정함)
     val d = ClockSettings()
     // 예전 "디지털 체크박스" 값이 저장돼 있으면 그걸로 모드를 정함 (켜짐=하이브리드, 꺼짐=아날로그)
@@ -569,15 +599,16 @@ fun ClockScreen(
 
     // 스크롤: 켤 때(꺼짐 → 방향)는 경고 창에서 [스크롤] 을 눌러야만 시작. 켠 뒤 30분이 지나면 저절로 끔.
     // (전체 화면을 계속 다시 그리므로 오래 켜 두면 폰이 뜨거워짐) 이미 스크롤 중에 방향만 바꾸면 창 없이, 30분은 이어서 셈.
-    // 앞뒤로 눕히기는 스크롤 방향과 따로 켜고 끔 (함께 쓸 수 있음). 경고 창·30분 자동 끔은 둘을 하나로 봄.
+    // 흔들기는 스크롤 방향과 따로 켜고 끔 (함께 쓸 수 있음). 경고 창·30분 자동 끔은 둘을 하나로 봄.
     var scrollAsk by remember { mutableStateOf<DigitalScroll?>(null) }
     val scrollSettings by rememberUpdatedState(settings)
     val scrollOnChange by rememberUpdatedState(onSettingsChange)
-    fun ClockSettings.moving() = digitalScroll != DigitalScroll.Off || digitalTilt
-    // 메뉴·끌기에서 고른 항목을 설정에 반영: OFF = 둘 다 끔, 앞뒤로 눕히기 = 켜기/끄기, 방향 = 방향만 바꿈 (눕히기는 그대로)
+    fun ClockSettings.moving() = digitalScroll != DigitalScroll.Off || digitalTilt || digitalTiltH
+    // 메뉴·끌기에서 고른 항목을 설정에 반영: OFF = 둘 다 끔, 흔들기 = 켜기/끄기, 방향 = 방향만 바꿈 (눕히기는 그대로)
     fun withScroll(s: ClockSettings, dir: DigitalScroll) = when (dir) {
-        DigitalScroll.Off -> s.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false)
+        DigitalScroll.Off -> s.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false, digitalTiltH = false)
         DigitalScroll.Tilt -> s.copy(digitalTilt = !s.digitalTilt)
+        DigitalScroll.TiltH -> s.copy(digitalTiltH = !s.digitalTiltH)
         else -> s.copy(digitalScroll = dir)
     }
     fun requestScroll(dir: DigitalScroll) {
@@ -594,7 +625,7 @@ fun ClockScreen(
     LaunchedEffect(scrolling) {
         if (!scrolling) return@LaunchedEffect
         delay(SCROLL_MAX_MS)
-        scrollOnChange(scrollSettings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false))
+        scrollOnChange(scrollSettings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false, digitalTiltH = false))
         Toast.makeText(scrollContext, "스크롤을 30분 동안 해서 껐습니다 (폰 온도 보호)", Toast.LENGTH_LONG).show()
     }
     scrollAsk?.let { dir ->
@@ -811,11 +842,11 @@ fun ClockScreen(
             .combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null, // 누를 때 물결 효과 없이
-            // 화면을 꾹 누르고 있으면 스크롤·앞뒤로 눕히기 종료 (모든 모드)
+            // 화면을 꾹 누르고 있으면 스크롤·흔들기 종료 (모든 모드)
             onLongClick = if (settings.moving()) {
                 {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSettingsChange(settings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false))
+                    onSettingsChange(settings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false, digitalTiltH = false))
                 }
             } else {
                 null
@@ -837,6 +868,7 @@ fun ClockScreen(
                 neon = settings.digitalNeon,
                 scroll = settings.digitalScroll,
                 tilt = settings.digitalTilt,
+                tiltH = settings.digitalTiltH,
                 tiltDepth = settings.tiltDepth,
                 powerMode = settings.powerMode,
                 date = today,
@@ -847,7 +879,7 @@ fun ClockScreen(
                     .padding(DialPadding),
             )
         } else {
-            // 아날로그·하이브리드도 스크롤·앞뒤로 눕히기 (시계판을 끌면 그 방향으로 스크롤)
+            // 아날로그·하이브리드도 스크롤·흔들기 (시계판을 끌면 그 방향으로 스크롤)
             AnalogClockArea(settings, style, now, today, onScrollChange = { requestScroll(it) })
         }
 
@@ -892,13 +924,17 @@ fun ClockScreen(
                 // [스크롤 ▾] (모든 모드): 디지털은 글자, 아날로그·하이브리드는 시계판이 움직임.
                 // 맨 아래 "3차원 높이 ›" → 높음 / 중간 / 낮음
                 run {
-                    // 앞뒤로 눕히기는 방향과 따로 체크 (함께 켜면 둘 다 체크, 버튼에는 "스크롤 ← + 눕히기")
+                    // 흔들기(상하)·(좌우)는 방향과 따로 체크 (함께 켜면 모두 체크, 버튼에는 "스크롤 ← + 흔들기")
                     val tiltOn = settings.digitalTilt
+                    val tiltHOn = settings.digitalTiltH
+                    val swing = tiltOn || tiltHOn
                     val scrollDir = settings.digitalScroll
                     val buttonText = when {
-                        tiltOn && scrollDir != DigitalScroll.Off ->
+                        swing && scrollDir != DigitalScroll.Off ->
                             stringResource(R.string.scroll_with_tilt, stringResource(scrollDir.label))
+                        tiltOn && tiltHOn -> stringResource(R.string.scroll_tilt_both)
                         tiltOn -> stringResource(R.string.scroll_tilt)
+                        tiltHOn -> stringResource(R.string.scroll_tilt_h)
                         else -> stringResource(scrollDir.label)
                     }
                     ScrollMenu(
@@ -906,7 +942,8 @@ fun ClockScreen(
                         checked = {
                             when (it) {
                                 DigitalScroll.Tilt -> tiltOn
-                                DigitalScroll.Off -> scrollDir == DigitalScroll.Off && !tiltOn
+                                DigitalScroll.TiltH -> tiltHOn
+                                DigitalScroll.Off -> scrollDir == DigitalScroll.Off && !swing
                                 else -> it == scrollDir
                             }
                         },
@@ -1909,13 +1946,15 @@ private fun AnalogClockArea(
             val outsideNumbers = settings.dialNumbers == DialNumbers.All
             val numberScale = settings.dialNumberSize.scale
             val dialSize = if (outsideNumbers) fullSize / outsideNumbersScale(numberScale) else fullSize
-            // 스크롤·앞뒤로 눕히기: 디지털 글자와 같은 방식 (시계판 상자의 그리는 자리만 옮기고 기울임)
+            // 스크롤·흔들기: 디지털 글자와 같은 방식 (시계판 상자의 그리는 자리만 옮기고 기울임)
             ScrollingContent(
                 scroll = settings.digitalScroll,
                 tilt = settings.digitalTilt,
+                tiltH = settings.digitalTiltH,
                 powerMode = settings.powerMode,
                 onScrollChange = onScrollChange,
                 tiltDepth = settings.tiltDepth,
+                wallBounce = true, // 시계판: 가로 화면 좌우·세로 화면 상하는 벽에 닿는 순간 핑퐁
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.size(fullSize), contentAlignment = Alignment.Center) {
@@ -2088,7 +2127,7 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
  * [스크롤 ▾] 버튼:
  *  스크롤 OFF / ← / → / ↔ / ↑ / ↓ / ↕     ← 고르면 닫힘
  *  ── 구분선 ──
- *  앞뒤로 눕히기                          ← 켜기·끄기 (방향과 함께 쓸 수 있음), 고르면 닫힘
+ *  흔들기(상하) / 흔들기(좌우)          ← 각각 켜기·끄기 (방향·서로 함께 쓸 수 있음), 고르면 닫힘
  *  ── 구분선 ──
  *  3차원 높이 ›  (지금 값)                 ← 한 단계 아래: 높음 / 중간 / 낮음 (골라도 열려 있음)
  */

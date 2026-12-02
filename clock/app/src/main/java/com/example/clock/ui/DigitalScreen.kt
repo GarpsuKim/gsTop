@@ -98,16 +98,17 @@ enum class DigitalColor(@StringRes val label: Int, val brush: Brush) {
 /** 디지털 글자 스크롤 방향. 순서 = 저장값(ordinal). */
 enum class DigitalScroll(@StringRes val label: Int) {
     Off(R.string.scroll_off),
-    Left(R.string.scroll_left),   // ← 오른쪽 밖에서 들어와 왼쪽 밖으로, 반복
-    Right(R.string.scroll_right), // → 왼쪽 밖에서 들어와 오른쪽 밖으로, 반복
+    // 모든 방향이 핑퐁 (디지털: 화면 밖으로 사라졌다가 / 시계판: 가로 화면 좌우·세로 화면 상하는 벽에 닿는 순간). ← → ↑ ↓ 는 그 방향으로 먼저 출발
+    Left(R.string.scroll_left),   // ← 왼쪽으로 출발, 왼쪽 밖까지 가면 되돌아 오른쪽 밖까지, 반복
+    Right(R.string.scroll_right), // → 오른쪽으로 출발, 핑퐁
     Both(R.string.scroll_both),   // ↔ 왼쪽으로 빠져나갔다가 같은 길로 되돌아옴, 반복
-    Up(R.string.scroll_up),       // ↑ 아래 밖에서 들어와 위 밖으로, 반복
-    Down(R.string.scroll_down),   // ↓ 위 밖에서 들어와 아래 밖으로, 반복
-    VBoth(R.string.scroll_vboth), // ↕ 위로 빠져나갔다가 같은 길로 되돌아옴, 반복 (↔ 의 상하판 핑퐁)
-    // 앞뒤로 눕히기: 앞으로 인사했다가 뒤로 눕기를 되풀이 (메뉴에서는 구분선 아래 마지막).
-    // 메뉴 항목으로만 씀 → 누르면 ClockSettings.digitalTilt 를 켜고 끔 (스크롤 방향과 함께 쓸 수 있음).
+    Up(R.string.scroll_up),       // ↑ 위로 출발, 핑퐁
+    Down(R.string.scroll_down),   // ↓ 아래로 출발, 핑퐁
+    VBoth(R.string.scroll_vboth), // ↕ 상하 핑퐁, 가던 방향 그대로 (↔ 의 상하판)
+    // 흔들기 (메뉴에서는 구분선 아래). 메뉴 항목으로만 씀 → 누르면 켜고 끔 (스크롤 방향·서로 함께 쓸 수 있음).
     // digitalScroll 값으로는 저장하지 않음.
-    Tilt(R.string.scroll_tilt),
+    Tilt(R.string.scroll_tilt),     // 흔들기(상하): 가로 중간선을 축으로 앞뒤로 흔듦 (위·아래가 서로 반대로) → ClockSettings.digitalTilt
+    TiltH(R.string.scroll_tilt_h),  // 흔들기(좌우): 세로 중간선을 축으로 흔듦 (왼쪽·오른쪽이 서로 반대로) → ClockSettings.digitalTiltH
 }
 
 /** 디지털 날짜·요일 줄 위치. 순서 = 저장값(ordinal). */
@@ -137,10 +138,10 @@ private const val DATE_PROBE = "12월 30일 수요일"
 /** 화면을 한 번 가로지르는 데 걸리는 시간 (밀리초). 작을수록 빠름. */
 private const val SCROLL_PASS_MS = 12_000
 
-/** 앞뒤로 눕히기: 한 번 (앞으로 인사 → 바로 섬 → 뒤로 눕기 → 바로 섬) 에 걸리는 시간. */
+/** 흔들기: 한 번 (앞으로 인사 → 바로 섬 → 뒤로 눕기 → 바로 섬) 에 걸리는 시간. */
 private const val TILT_CYCLE_MS = 6_000L
 
-/** 앞뒤로 눕히기: 가장 많이 기울어지는 각도 (도). 90 이면 완전히 누움. */
+/** 흔들기: 가장 많이 기울어지는 각도 (도). 90 이면 완전히 누움. */
 private const val TILT_MAX_DEG = 65f
 
 /**
@@ -177,8 +178,10 @@ fun BigDigitalClock(
     bold: Boolean,
     neon: Boolean,
     scroll: DigitalScroll,
-    /** 앞뒤로 눕히기 (스크롤 방향과 함께 쓸 수 있음: 움직이면서 인사). */
+    /** 흔들기(상하) (스크롤 방향과 함께 쓸 수 있음: 움직이면서 인사). */
     tilt: Boolean = false,
+    /** 흔들기(좌우). */
+    tiltH: Boolean = false,
     /** 3차원 높이 (눕힐 때 글자 두께). */
     tiltDepth: TiltDepth = TiltDepth.High,
     powerMode: PowerMode = PowerMode.Advanced,
@@ -266,6 +269,7 @@ fun BigDigitalClock(
         ScrollingContent(
             scroll = scroll,
             tilt = tilt,
+            tiltH = tiltH,
             powerMode = powerMode,
             onScrollChange = onScrollChange,
             tiltDepth = tiltDepth,
@@ -342,7 +346,7 @@ fun ColorSwatch(color: DigitalColor, modifier: Modifier = Modifier) {
 }
 
 /**
- * 스크롤 (상하좌우 이동) + 앞뒤로 눕히기를 [content] 에 입힘. 디지털 글자와 아날로그·하이브리드 시계판이 함께 씀.
+ * 스크롤 (상하좌우 이동) + 흔들기를 [content] 에 입힘. 디지털 글자와 아날로그·하이브리드 시계판이 함께 씀.
  * - [content] 는 자기 크기대로 그려지고 (가운데가 기본 자리), 그리는 자리만 옮김 (접근성 정보 재계산 없음).
  * - [content] 위에서 시작한 끌기: 손가락을 따라 움직이고, 놓으면 끈 방향을 [onScrollChange] 로 알림.
  * - [description] 이 있으면 화면 전체에 그 글만 접근성 설명으로 붙임 (움직이는 내용은 접근성 트리에서 뺌).
@@ -352,11 +356,16 @@ internal fun ScrollingContent(
     scroll: DigitalScroll,
     tilt: Boolean,
     powerMode: PowerMode,
+    /** 흔들기(좌우): 세로 중간선을 축으로. [tilt] (상하) 와 함께 켤 수 있음. */
+    tiltH: Boolean = false,
     onScrollChange: (DigitalScroll) -> Unit,
     modifier: Modifier = Modifier,
     /** 3차원 높이 (눕힐 때 두께). */
     tiltDepth: TiltDepth = TiltDepth.High,
     description: String? = null,
+    /** true (아날로그·하이브리드 시계판): 가로 화면 좌우·세로 화면 상하는 벽에 닿는 순간 핑퐁.
+     *  false (디지털 글자): 늘 화면 밖으로 완전히 사라졌다가 핑퐁. */
+    wallBounce: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -378,12 +387,14 @@ internal fun ScrollingContent(
         var dragging by remember { mutableStateOf(false) }
         var bounceDir by remember { mutableFloatStateOf(-1f) } // ↔ 에서 지금 가는 방향 (-1 = 왼쪽)
         var vBounceDir by remember { mutableFloatStateOf(-1f) } // ↕ 에서 지금 가는 방향 (-1 = 위)
-        // 앞뒤로 눕히기: 지금 기울어진 각도 (+ 앞으로 인사, - 뒤로 눕기). 그리기 단계에서만 읽음
+        // 흔들기: 지금 기울어진 각도 (+ 앞으로 인사, - 뒤로 눕기). 그리기 단계에서만 읽음
         var tiltDeg by remember { mutableFloatStateOf(0f) }
+        // 흔들기(좌우): 지금 기울어진 각도 (세로 중간선 축). 그리기 단계에서만 읽음
+        var tiltHDeg by remember { mutableFloatStateOf(0f) }
         val latestOnScrollChange by rememberUpdatedState(onScrollChange)
         val latestScroll by rememberUpdatedState(scroll)
         val swipeMinPx = with(density) { 48.dp.toPx() }
-        // 앞뒤로 눕히기 계산용 (매 장면 새로 만들지 않게)
+        // 흔들기 계산용 (매 장면 새로 만들지 않게)
         val tiltCamera = remember { android.graphics.Camera() }
         val tiltMatrix = remember { android.graphics.Matrix() }
         // 3차원 글자: 앞면(원래 글자)과 옆면(어둡게) 기록용
@@ -398,7 +409,7 @@ internal fun ScrollingContent(
             }
         }
 
-        // 앞뒤로 눕히기: 스크롤(이동)과 따로 돌아가므로 함께 켜면 움직이면서 인사함.
+        // 흔들기: 스크롤(이동)과 따로 돌아가므로 함께 켜면 움직이면서 인사함.
         // 가로 중간선을 축으로 기울어짐 (윗부분과 아랫부분이 서로 반대로 움직임).
         // 사인 곡선: 0 → 앞으로 최대 → 0 → 뒤로 최대 → 0 (끝에서 천천히, 가운데서 빠르게). 끄면 바로 세움.
         LaunchedEffect(tilt, powerMode.frameMs) {
@@ -414,11 +425,34 @@ internal fun ScrollingContent(
             }
         }
 
+        // 흔들기(좌우): 상하와 같은 요령, 세로 중간선을 축으로 (왼쪽이 앞으로 오면 오른쪽은 뒤로). 끄면 바로 세움.
+        LaunchedEffect(tiltH, powerMode.frameMs) {
+            if (!tiltH) {
+                tiltHDeg = 0f
+                return@LaunchedEffect
+            }
+            val start = SystemClock.elapsedRealtime()
+            while (true) {
+                awaitNextFrame(powerMode.frameMs)
+                val phase = ((SystemClock.elapsedRealtime() - start) % TILT_CYCLE_MS) / TILT_CYCLE_MS.toFloat()
+                tiltHDeg = TILT_MAX_DEG * sin(2.0 * PI * phase).toFloat()
+            }
+        }
+
         // 일정한 속도로 이동 (고급 모드는 매 프레임, 전원 절약 모드는 frameMs 간격). 드래그 중에는 멈춤.
-        // (Tilt 는 메뉴 항목일 뿐 이동 방향이 아님 → 이동 없음)
+        // (Tilt·TiltH 는 메뉴 항목일 뿐 이동 방향이 아님 → 이동 없음)
         LaunchedEffect(scroll, powerMode.frameMs) {
-            if (scroll == DigitalScroll.Off || scroll == DigitalScroll.Tilt) return@LaunchedEffect
+            if (scroll == DigitalScroll.Off || scroll == DigitalScroll.Tilt || scroll == DigitalScroll.TiltH) return@LaunchedEffect
             val vertical = scroll == DigitalScroll.Up || scroll == DigitalScroll.Down || scroll == DigitalScroll.VBoth
+            // 모든 방향이 핑퐁 (되돌아오는 자리는 아래 설명: 디지털은 화면 밖, 시계판은 가로 화면 좌우·세로 화면 상하가 벽).
+            // ← → ↑ ↓ (메뉴에서 고르거나 글자를 끌어 놓은 방향) 은 그 방향으로 먼저 출발, ↔ ↕ 는 지금 가던 방향 그대로
+            when (scroll) {
+                DigitalScroll.Left -> bounceDir = -1f
+                DigitalScroll.Right -> bounceDir = 1f
+                DigitalScroll.Up -> vBounceDir = -1f
+                DigitalScroll.Down -> vBounceDir = 1f
+                else -> {}
+            }
             var last = SystemClock.elapsedRealtime()
             while (true) {
                 awaitNextFrame(powerMode.frameMs)
@@ -436,49 +470,51 @@ internal fun ScrollingContent(
                 fun toward(cur: Float, center: Float) =
                     if (cur.isNaN()) center else cur + (center - cur) * ease
 
+                // 핑퐁 되돌아오는 자리
+                //  · 디지털 글자 (wallBounce = false): 늘 화면 밖으로 완전히 사라졌다가 되돌아옴
+                //  · 아날로그·하이브리드 시계판 (wallBounce = true):
+                //  · 가로 화면의 좌우 스크롤 / 세로 화면의 상하 스크롤: 벽(화면 가장자리)에 닿는 순간 되돌아옴
+                //    (글자가 화면보다 크면 반대로 양쪽 끝이 화면 가장자리에 닿을 때까지 움직임)
+                //  · 그 밖 (세로 화면의 좌우, 가로 화면의 상하): 화면 밖까지 갔다가 되돌아옴
+                //  · 벽 사이 여유가 거의 없으면 (글자가 화면에 꽉 참) 화면 밖까지 감
+                // 속도는 어느 쪽이든 같음 (화면 밖까지 한 번 가로지르는 시간 SCROLL_PASS_MS 기준)
+                fun bounce(cur0: Float, dir: Float, lo: Float, hi: Float, speed: Float): Pair<Float, Float> {
+                    var cur = cur0 + dir * speed * dt
+                    var d = dir
+                    // 드래그로 범위 밖에 놓였으면 순간 이동하지 않고 안쪽으로 미끄러져 들어옴
+                    if (cur < lo && d < 0f) { if (cur0 >= lo) cur = lo; d = 1f }
+                    if (cur > hi && d > 0f) { if (cur0 <= hi) cur = hi; d = -1f }
+                    return cur to d
+                }
+                val landscape = w > h
+                val minRoom = margin // 벽 핑퐁에 필요한 최소 여유
                 if (vertical) {
                     val offTop = -contentHeight - margin
                     val offBottom = h + margin
                     val speed = (offBottom - offTop) / SCROLL_PASS_MS
-                    var cur = if (y.isNaN()) cy else y
-                    when (scroll) {
-                        DigitalScroll.Up -> {
-                            cur -= speed * dt
-                            if (cur < offTop) cur = offBottom  // 위로 빠져나가면 아래에서 다시
-                        }
-                        DigitalScroll.Down -> {
-                            cur += speed * dt
-                            if (cur > offBottom) cur = offTop  // 아래로 빠져나가면 위에서 다시
-                        }
-                        else -> { // VBoth: 위 밖까지 갔다가 되돌아 아래 밖까지, 반복 (↔ 와 같은 요령)
-                            cur += vBounceDir * speed * dt
-                            if (cur < offTop) { cur = offTop; vBounceDir = 1f }
-                            if (cur > offBottom) { cur = offBottom; vBounceDir = -1f }
-                        }
-                    }
+                    val wallA = 0f
+                    val wallB = h - contentHeight
+                    val wall = wallBounce && !landscape && kotlin.math.abs(wallB - wallA) >= minRoom
+                    val lo = if (wall) minOf(wallA, wallB) else offTop
+                    val hi = if (wall) maxOf(wallA, wallB) else offBottom
+                    // ↑ ↓ ↕ 모두 핑퐁
+                    val (cur, d) = bounce(if (y.isNaN()) cy else y, vBounceDir, lo, hi, speed)
                     y = cur
+                    vBounceDir = d
                     x = toward(x, cx)
                 } else {
                     val offLeft = -contentWidth - margin
                     val offRight = w + margin
-                    val speed = (offRight - offLeft) / SCROLL_PASS_MS // 화면을 한 번 가로지르는 시간은 그대로
-                    var cur = if (x.isNaN()) cx else x
-                    when (scroll) {
-                        DigitalScroll.Left -> {
-                            cur -= speed * dt
-                            if (cur < offLeft) cur = offRight  // 왼쪽으로 빠져나가면 오른쪽에서 다시
-                        }
-                        DigitalScroll.Right -> {
-                            cur += speed * dt
-                            if (cur > offRight) cur = offLeft  // 오른쪽으로 빠져나가면 왼쪽에서 다시
-                        }
-                        else -> { // Both
-                            cur += bounceDir * speed * dt
-                            if (cur < offLeft) { cur = offLeft; bounceDir = 1f }
-                            if (cur > offRight) { cur = offRight; bounceDir = -1f }
-                        }
-                    }
+                    val speed = (offRight - offLeft) / SCROLL_PASS_MS
+                    val wallA = 0f
+                    val wallB = w - contentWidth
+                    val wall = wallBounce && landscape && kotlin.math.abs(wallB - wallA) >= minRoom
+                    val lo = if (wall) minOf(wallA, wallB) else offLeft
+                    val hi = if (wall) maxOf(wallA, wallB) else offRight
+                    // ← → ↔ 모두 핑퐁
+                    val (cur, d) = bounce(if (x.isNaN()) cx else x, bounceDir, lo, hi, speed)
                     x = cur
+                    bounceDir = d
                     y = toward(y, cy)
                 }
             }
@@ -547,8 +583,15 @@ internal fun ScrollingContent(
                         // 조금만 끌었고 스크롤도 꺼져 있으면 가운데로 돌아감
                         if (dir == null) {
                             backToCenterIfOff()
-                        } else if (dir != latestScroll) {
-                            latestOnScrollChange(dir)
+                        } else {
+                            // 핑퐁 중이라도 끈 방향으로 바로 출발 (같은 방향을 다시 끌어도: 되돌아오던 중이면 방향을 바꿈)
+                            when (dir) {
+                                DigitalScroll.Left -> bounceDir = -1f
+                                DigitalScroll.Right -> bounceDir = 1f
+                                DigitalScroll.Up -> vBounceDir = -1f
+                                else -> vBounceDir = 1f
+                            }
+                            if (dir != latestScroll) latestOnScrollChange(dir)
                         }
                     }
                 },
@@ -568,10 +611,11 @@ internal fun ScrollingContent(
                     .drawWithContent {
                         translate(left = drawX(), top = drawY()) {
                             val deg = tiltDeg
-                            if (deg == 0f) {
+                            val degH = tiltHDeg
+                            if (deg == 0f && degH == 0f) {
                                 this@drawWithContent.drawContent()
                             } else {
-                                // 앞뒤로 눕히기: 가로 중간선(높이의 절반)을 축으로 X 축 회전 — 윗절반이 앞으로 오면 아랫절반은 뒤로 (원근 있게). 이것도 그리기 단계에서만
+                                // 흔들기: 가로 중간선(높이의 절반)을 축으로 X 축 회전 — 윗절반이 앞으로 오면 아랫절반은 뒤로 (원근 있게). 이것도 그리기 단계에서만
                                 // → 상자 위치·크기는 그대로라 접근성 정보를 다시 계산하지 않음 (Modifier.graphicsLayer 를 안 쓰는 이유)
                                 // 3차원 글자: 글자를 한 번 기록해 두고, 뒤쪽으로 조금씩 물린 어두운 복사본을 겹쳐 두께(옆면)를 만든 뒤
                                 // 맨 앞에 원래 글자. 기록한 것을 다시 쓰므로(GPU 재사용) 겹쳐 그려도 가벼움.
@@ -585,7 +629,8 @@ internal fun ScrollingContent(
                                     tiltCamera.save()
                                     // 카메라를 글자 폭의 약 3배 거리에 두어 원근이 지나치지 않게 (단위: 1인치 = 72px)
                                     tiltCamera.setLocation(0f, 0f, -(size.width * 3f) / 72f)
-                                    tiltCamera.rotateX(deg)
+                                    tiltCamera.rotateX(deg)   // 흔들기(상하): 가로 중간선 축
+                                    tiltCamera.rotateY(degH)  // 흔들기(좌우): 세로 중간선 축
                                     tiltCamera.translate(0f, 0f, dz) // 글자 면에서 뒤쪽(두께 방향)으로 물림, 함께 회전
                                     tiltCamera.getMatrix(tiltMatrix)
                                     tiltCamera.restore()

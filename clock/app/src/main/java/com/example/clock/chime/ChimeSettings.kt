@@ -90,7 +90,8 @@ object ChimeStore {
     fun ensureDefaults(context: Context): Boolean {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (p.contains(KEY_ENABLED)) return false
-        save(context, ChimeSettings())
+        // 처음 실행: 켜짐 · 매시 정각 · 괘종시계 · 끝까지 · 1~5시 건너뜀 + 진동·무음에서도 울림
+        save(context, ChimeSettings(ringWhenSilent = true))
         return true
     }
 
