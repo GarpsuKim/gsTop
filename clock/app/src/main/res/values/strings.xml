@@ -333,7 +333,13 @@
     <string name="scroll_both">스크롤 ↔</string>
     <string name="scroll_up">스크롤 ↑</string>
     <string name="scroll_down">스크롤 ↓</string>
+    <string name="scroll_vboth">스크롤 ↕</string>
     <string name="scroll_tilt">앞뒤로 눕히기</string>
+    <string name="scroll_with_tilt">%1$s + 눕히기</string>
+    <string name="tilt_depth_title">3차원 높이</string>
+    <string name="tilt_depth_high">높음</string>
+    <string name="tilt_depth_medium">중간</string>
+    <string name="tilt_depth_low">낮음</string>
     <string name="mode_analog">아날로그</string>
     <string name="mode_hybrid">하이브리드</string>
     <string name="mode_digital">디지털</string>

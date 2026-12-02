@@ -197,6 +197,7 @@ private const val KEY_RIM_WIDTH = "rim_width"
 private const val KEY_TICK_STYLE = "tick_style"
 private const val KEY_DIAL_NUMBER_SIZE = "dial_number_size"
 private const val KEY_DIGITAL_TEXT_SIZE = "digital_text_size"
+private const val KEY_TILT_DEPTH = "tilt_depth"
 private const val KEY_TICK_LENGTH = "tick_length"
 private const val KEY_BATTERY_DISPLAY = "battery_display"
 private const val KEY_BATTERY_FULL = "battery_full_alert"
@@ -321,6 +322,13 @@ data class ClockSettings(
     val digitalBold: Boolean = true,
     val digitalNeon: Boolean = false,
     val digitalScroll: DigitalScroll = DigitalScroll.Off, // 켤 때는 경고 창에서 [스크롤] 을 눌러야 함
+    /**
+     * 디지털 앞뒤로 눕히기 ([스크롤 ▾] 맨 아래 항목으로 켜고 끔). 스크롤 방향과 따로라 함께 켤 수 있음.
+     * 스크롤처럼 저장하지 않음 (앱을 열 때마다 꺼진 채로 시작).
+     */
+    val digitalTilt: Boolean = false,
+    /** [스크롤 ▾] → 3차원 높이 (눕힐 때 두께: 높음 / 중간 / 낮음). 저장됨. 기본 = 높음 (처음 만든 두께). */
+    val tiltDepth: TiltDepth = TiltDepth.High,
     /** 0 = 검은 바탕, 그 외 = 배경 사진 있음 (바뀔 때마다 새 값 → 다시 불러옴). */
     val backgroundVersion: Long = 0L,
     /** 카메라 배경 (꺼짐 / 후면 / 전면). 켜져 있으면 다른 배경보다 우선. */
@@ -447,6 +455,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         tickLength = TickLength.entries.getOrElse(p.getInt(KEY_TICK_LENGTH, d.tickLength.ordinal)) { d.tickLength },
         dialNumberSize = DialNumberSize.entries.getOrElse(p.getInt(KEY_DIAL_NUMBER_SIZE, d.dialNumberSize.ordinal)) { d.dialNumberSize },
         digitalTextSize = DigitalTextSize.entries.getOrElse(p.getInt(KEY_DIGITAL_TEXT_SIZE, d.digitalTextSize.ordinal)) { d.digitalTextSize },
+        tiltDepth = TiltDepth.entries.getOrElse(p.getInt(KEY_TILT_DEPTH, d.tiltDepth.ordinal)) { d.tiltDepth },
         batteryDisplay = BatteryDisplay.entries.getOrElse(p.getInt(KEY_BATTERY_DISPLAY, d.batteryDisplay.ordinal)) { d.batteryDisplay },
         batteryFullAlert = BatteryFullAlert.entries.getOrElse(p.getInt(KEY_BATTERY_FULL, d.batteryFullAlert.ordinal)) { d.batteryFullAlert },
         batteryUnplugAlert = p.getBoolean(KEY_BATTERY_UNPLUG, d.batteryUnplugAlert),
@@ -487,6 +496,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putInt(KEY_TICK_LENGTH, s.tickLength.ordinal)
         putInt(KEY_DIAL_NUMBER_SIZE, s.dialNumberSize.ordinal)
         putInt(KEY_DIGITAL_TEXT_SIZE, s.digitalTextSize.ordinal)
+        putInt(KEY_TILT_DEPTH, s.tiltDepth.ordinal)
         putInt(KEY_BATTERY_DISPLAY, s.batteryDisplay.ordinal)
         putInt(KEY_BATTERY_FULL, s.batteryFullAlert.ordinal)
         putBoolean(KEY_BATTERY_UNPLUG, s.batteryUnplugAlert)
@@ -559,30 +569,39 @@ fun ClockScreen(
 
     // 스크롤: 켤 때(꺼짐 → 방향)는 경고 창에서 [스크롤] 을 눌러야만 시작. 켠 뒤 30분이 지나면 저절로 끔.
     // (전체 화면을 계속 다시 그리므로 오래 켜 두면 폰이 뜨거워짐) 이미 스크롤 중에 방향만 바꾸면 창 없이, 30분은 이어서 셈.
+    // 앞뒤로 눕히기는 스크롤 방향과 따로 켜고 끔 (함께 쓸 수 있음). 경고 창·30분 자동 끔은 둘을 하나로 봄.
     var scrollAsk by remember { mutableStateOf<DigitalScroll?>(null) }
     val scrollSettings by rememberUpdatedState(settings)
     val scrollOnChange by rememberUpdatedState(onSettingsChange)
+    fun ClockSettings.moving() = digitalScroll != DigitalScroll.Off || digitalTilt
+    // 메뉴·끌기에서 고른 항목을 설정에 반영: OFF = 둘 다 끔, 앞뒤로 눕히기 = 켜기/끄기, 방향 = 방향만 바꿈 (눕히기는 그대로)
+    fun withScroll(s: ClockSettings, dir: DigitalScroll) = when (dir) {
+        DigitalScroll.Off -> s.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false)
+        DigitalScroll.Tilt -> s.copy(digitalTilt = !s.digitalTilt)
+        else -> s.copy(digitalScroll = dir)
+    }
     fun requestScroll(dir: DigitalScroll) {
         val s = scrollSettings
-        if (dir == DigitalScroll.Off || s.digitalScroll != DigitalScroll.Off) {
-            scrollOnChange(s.copy(digitalScroll = dir))
+        val next = withScroll(s, dir)
+        if (s.moving() || !next.moving()) {
+            scrollOnChange(next)
         } else {
             scrollAsk = dir
         }
     }
-    val scrolling = settings.digitalScroll != DigitalScroll.Off
+    val scrolling = settings.moving()
     val scrollContext = LocalContext.current
     LaunchedEffect(scrolling) {
         if (!scrolling) return@LaunchedEffect
         delay(SCROLL_MAX_MS)
-        scrollOnChange(scrollSettings.copy(digitalScroll = DigitalScroll.Off))
+        scrollOnChange(scrollSettings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false))
         Toast.makeText(scrollContext, "스크롤을 30분 동안 해서 껐습니다 (폰 온도 보호)", Toast.LENGTH_LONG).show()
     }
     scrollAsk?.let { dir ->
         ScrollWarningDialog(
             onScroll = {
                 scrollAsk = null
-                scrollOnChange(scrollSettings.copy(digitalScroll = dir))
+                scrollOnChange(withScroll(scrollSettings, dir))
             },
             onCancel = { scrollAsk = null },
         )
@@ -792,11 +811,11 @@ fun ClockScreen(
             .combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null, // 누를 때 물결 효과 없이
-            // 디지털: 화면을 꾹 누르고 있으면 스크롤 종료 (설정에 저장됨)
-            onLongClick = if (digitalOnly && settings.digitalScroll != DigitalScroll.Off) {
+            // 화면을 꾹 누르고 있으면 스크롤·앞뒤로 눕히기 종료 (모든 모드)
+            onLongClick = if (settings.moving()) {
                 {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSettingsChange(settings.copy(digitalScroll = DigitalScroll.Off))
+                    onSettingsChange(settings.copy(digitalScroll = DigitalScroll.Off, digitalTilt = false))
                 }
             } else {
                 null
@@ -817,6 +836,8 @@ fun ClockScreen(
                 bold = settings.digitalBold,
                 neon = settings.digitalNeon,
                 scroll = settings.digitalScroll,
+                tilt = settings.digitalTilt,
+                tiltDepth = settings.tiltDepth,
                 powerMode = settings.powerMode,
                 date = today,
                 datePosition = settings.digitalDate,
@@ -826,7 +847,8 @@ fun ClockScreen(
                     .padding(DialPadding),
             )
         } else {
-            AnalogClockArea(settings, style, now, today)
+            // 아날로그·하이브리드도 스크롤·앞뒤로 눕히기 (시계판을 끌면 그 방향으로 스크롤)
+            AnalogClockArea(settings, style, now, today, onScrollChange = { requestScroll(it) })
         }
 
         // 버튼 묶음 A (좌상단): [모드 ▾](표시 방식·초기화·사용자 등록)
@@ -860,20 +882,38 @@ fun ClockScreen(
             }
         }
 
-        // 버튼 묶음 B (우하단): 아날로그/하이브리드 → [🎨 디자인 ▾](테마·애니메이션·숫자),  디지털 → [스크롤 ▾]  + [🖼 배경 ▾](이미지·동영상·음악·유튜브) [📅 달력] [🔔 시보·알람 ▾](시보·알람·닫힘)
+        // 버튼 묶음 B (우하단): 아날로그/하이브리드 → [🎨 디자인 ▾](테마·애니메이션·숫자)  + [스크롤 ▾](모든 모드)  + [🖼 배경 ▾](이미지·동영상·음악·유튜브) [📅 달력] [🔔 시보·알람 ▾](시보·알람·닫힘)
         val styleControls: @Composable () -> Unit = {
             FlowRow(horizontalArrangement = Arrangement.End) { // 좁으면 다음 줄로
-                if (digitalOnly) {
-                    SmallMenu(
-                        selected = settings.digitalScroll,
-                        items = DigitalScroll.entries,
-                        label = { stringResource(it.label) },
-                        onSelect = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
-                        dividerBefore = { it == DigitalScroll.Tilt }, // 스크롤 방향들과 구분: 앞뒤로 눕히기는 구분선 아래 마지막
-                    )
-                } else {
+                if (!digitalOnly) {
                     // [🎨 디자인 ▾] → 테마 / 애니메이션 / 숫자 를 한 메뉴에서
                     DesignMenu(settings, onSettingsChange)
+                }
+                // [스크롤 ▾] (모든 모드): 디지털은 글자, 아날로그·하이브리드는 시계판이 움직임.
+                // 맨 아래 "3차원 높이 ›" → 높음 / 중간 / 낮음
+                run {
+                    // 앞뒤로 눕히기는 방향과 따로 체크 (함께 켜면 둘 다 체크, 버튼에는 "스크롤 ← + 눕히기")
+                    val tiltOn = settings.digitalTilt
+                    val scrollDir = settings.digitalScroll
+                    val buttonText = when {
+                        tiltOn && scrollDir != DigitalScroll.Off ->
+                            stringResource(R.string.scroll_with_tilt, stringResource(scrollDir.label))
+                        tiltOn -> stringResource(R.string.scroll_tilt)
+                        else -> stringResource(scrollDir.label)
+                    }
+                    ScrollMenu(
+                        buttonText = buttonText,
+                        checked = {
+                            when (it) {
+                                DigitalScroll.Tilt -> tiltOn
+                                DigitalScroll.Off -> scrollDir == DigitalScroll.Off && !tiltOn
+                                else -> it == scrollDir
+                            }
+                        },
+                        onScroll = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
+                        depth = settings.tiltDepth,
+                        onDepth = { onSettingsChange(settings.copy(tiltDepth = it)) },
+                    )
                 }
                 // [🖼 배경 ▾] → 이미지 / 동영상 / 음악 / 유튜브 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
@@ -1844,9 +1884,11 @@ private fun AnalogClockArea(
     style: DialStyle,
     now: LocalTime,
     today: LocalDate,
+    /** 시계판을 끌었다 놓았을 때 새 스크롤 방향. */
+    onScrollChange: (DigitalScroll) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
-        // 시계 뒤 검은 바탕에 깔리는 애니메이션 (테마 색 사용)
+        // 시계 뒤 검은 바탕에 깔리는 애니메이션 (테마 색 사용). 애니메이션은 제자리, 시계판만 스크롤·눕히기
         AnimationLayer(
             animation = settings.animation,
             palette = style.palette,
@@ -1867,33 +1909,45 @@ private fun AnalogClockArea(
             val outsideNumbers = settings.dialNumbers == DialNumbers.All
             val numberScale = settings.dialNumberSize.scale
             val dialSize = if (outsideNumbers) fullSize / outsideNumbersScale(numberScale) else fullSize
-            if (outsideNumbers) {
-                DialNumberLayer(style, settings.dialNumbers, outside = true, sizeScale = numberScale, modifier = Modifier.size(fullSize))
-            }
-            Box(modifier = Modifier.size(dialSize), contentAlignment = Alignment.Center) {
-                DialFace(style, settings.rimWidth, settings.tickStyle, settings.tickLength, Modifier.fillMaxSize())
-                if (!outsideNumbers) {
-                    DialNumberLayer(style, settings.dialNumbers, outside = false, sizeScale = numberScale, modifier = Modifier.fillMaxSize())
+            // 스크롤·앞뒤로 눕히기: 디지털 글자와 같은 방식 (시계판 상자의 그리는 자리만 옮기고 기울임)
+            ScrollingContent(
+                scroll = settings.digitalScroll,
+                tilt = settings.digitalTilt,
+                powerMode = settings.powerMode,
+                onScrollChange = onScrollChange,
+                tiltDepth = settings.tiltDepth,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.size(fullSize), contentAlignment = Alignment.Center) {
+                    if (outsideNumbers) {
+                        DialNumberLayer(style, settings.dialNumbers, outside = true, sizeScale = numberScale, modifier = Modifier.size(fullSize))
+                    }
+                    Box(modifier = Modifier.size(dialSize), contentAlignment = Alignment.Center) {
+                        DialFace(style, settings.rimWidth, settings.tickStyle, settings.tickLength, Modifier.fillMaxSize())
+                        if (!outsideNumbers) {
+                            DialNumberLayer(style, settings.dialNumbers, outside = false, sizeScale = numberScale, modifier = Modifier.fillMaxSize())
+                        }
+                        if (settings.mode == DisplayMode.Hybrid) {
+                            // 시계판 안쪽: 위에 요일(AM/PM), 아래에 년월일
+                            val amPm = if (now.hour < 12) "AM" else "PM"
+                            DialText(
+                                text = "${today.format(dayOfWeekFormatter)} ($amPm)",
+                                style = style,
+                                dialSize = dialSize,
+                                sizeRatio = 0.085f,
+                                modifier = Modifier.offset(y = -dialSize * 0.22f),
+                            )
+                            DialText(
+                                text = today.format(dateFormatter),
+                                style = style,
+                                dialSize = dialSize,
+                                sizeRatio = 0.055f,
+                                modifier = Modifier.offset(y = dialSize * 0.22f),
+                            )
+                        }
+                        ClockHands(now, style, settings.showSeconds, Modifier.fillMaxSize())
+                    }
                 }
-                if (settings.mode == DisplayMode.Hybrid) {
-                    // 시계판 안쪽: 위에 요일(AM/PM), 아래에 년월일
-                    val amPm = if (now.hour < 12) "AM" else "PM"
-                    DialText(
-                        text = "${today.format(dayOfWeekFormatter)} ($amPm)",
-                        style = style,
-                        dialSize = dialSize,
-                        sizeRatio = 0.085f,
-                        modifier = Modifier.offset(y = -dialSize * 0.22f),
-                    )
-                    DialText(
-                        text = today.format(dateFormatter),
-                        style = style,
-                        dialSize = dialSize,
-                        sizeRatio = 0.055f,
-                        modifier = Modifier.offset(y = dialSize * 0.22f),
-                    )
-                }
-                ClockHands(now, style, settings.showSeconds, Modifier.fillMaxSize())
             }
         }
     }
@@ -2030,6 +2084,73 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
     }
 }
 
+/**
+ * [스크롤 ▾] 버튼:
+ *  스크롤 OFF / ← / → / ↔ / ↑ / ↓ / ↕     ← 고르면 닫힘
+ *  ── 구분선 ──
+ *  앞뒤로 눕히기                          ← 켜기·끄기 (방향과 함께 쓸 수 있음), 고르면 닫힘
+ *  ── 구분선 ──
+ *  3차원 높이 ›  (지금 값)                 ← 한 단계 아래: 높음 / 중간 / 낮음 (골라도 열려 있음)
+ */
+@Composable
+private fun ScrollMenu(
+    buttonText: String,
+    checked: (DigitalScroll) -> Boolean,
+    onScroll: (DigitalScroll) -> Unit,
+    depth: TiltDepth,
+    onDepth: (TiltDepth) -> Unit,
+) {
+    val checkIcon: @Composable () -> Unit = {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+    FlatMenuButton(
+        button = { Text(buttonText, style = MaterialTheme.typography.labelMedium) },
+    ) { close ->
+        // false = 처음 목록, true = 3차원 높이 목록 (목록을 닫으면 처음으로)
+        var depthOpen by remember { mutableStateOf(false) }
+        if (!depthOpen) {
+            DigitalScroll.entries.forEach { d ->
+                if (d == DigitalScroll.Tilt) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                DropdownMenuItem(
+                    text = { Text(stringResource(d.label), style = MaterialTheme.typography.bodyMedium) },
+                    trailingIcon = if (checked(d)) checkIcon else null,
+                    onClick = {
+                        onScroll(d)
+                        close()
+                    },
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.tilt_depth_title), style = MaterialTheme.typography.bodyMedium) },
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(depth.label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                },
+                onClick = { depthOpen = true },
+            )
+        } else {
+            // 맨 위: [← 3차원 높이] → 처음 목록으로
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.tilt_depth_title), style = MaterialTheme.typography.titleSmall) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = { depthOpen = false },
+            )
+            HorizontalDivider(Modifier.padding(bottom = 4.dp))
+            TiltDepth.entries.forEach { t ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(t.label), style = MaterialTheme.typography.bodyMedium) },
+                    trailingIcon = if (t == depth) checkIcon else null,
+                    onClick = { onDepth(t) },
+                )
+            }
+        }
+    }
+}
+
 /** [글자 ▾] 의 한 단계 아래 목록: 시분초 색 / 날짜 위치 / 날짜 색. */
 private enum class TextSub(@StringRes val title: Int) {
     TimeColor(R.string.digital_text_color),
@@ -2116,50 +2237,6 @@ private fun DialText(
         maxLines = 1,
         modifier = modifier,
     )
-}
-
-/** 우상단의 작은 선택 드롭다운. */
-@Composable
-private fun <T> SmallMenu(
-    selected: T,
-    items: List<T>,
-    label: @Composable (T) -> String,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    icon: (@Composable (T) -> Unit)? = null,
-    /** 이 항목 앞에 구분선을 그을지. */
-    dividerBefore: (T) -> Boolean = { false },
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TextButton(
-            onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-        ) {
-            if (icon != null) {
-                icon(selected)
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(label(selected), style = MaterialTheme.typography.labelMedium)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-        }
-        InlineDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
-            items.forEach { t ->
-                if (dividerBefore(t)) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                DropdownMenuItem(
-                    text = { Text(label(t), style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = icon?.let { { it(t) } },
-                    onClick = {
-                        onSelect(t)
-                        expanded = false
-                    },
-                    trailingIcon = if (t == selected) {
-                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else null,
-                )
-            }
-        }
-    }
 }
 
 /** 닫히는 시간 ("무한", "30초", "5분" …). [시보·알람] 메뉴의 "닫힘" 구역 항목에 씀. */

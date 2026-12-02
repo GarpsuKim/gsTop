@@ -103,7 +103,11 @@ enum class DigitalScroll(@StringRes val label: Int) {
     Both(R.string.scroll_both),   // ↔ 왼쪽으로 빠져나갔다가 같은 길로 되돌아옴, 반복
     Up(R.string.scroll_up),       // ↑ 아래 밖에서 들어와 위 밖으로, 반복
     Down(R.string.scroll_down),   // ↓ 위 밖에서 들어와 아래 밖으로, 반복
-    Tilt(R.string.scroll_tilt),   // 앞뒤로 눕히기: 제자리에서 앞으로 인사했다가 뒤로 눕기를 되풀이 (메뉴에서는 구분선 아래 마지막)
+    VBoth(R.string.scroll_vboth), // ↕ 위로 빠져나갔다가 같은 길로 되돌아옴, 반복 (↔ 의 상하판 핑퐁)
+    // 앞뒤로 눕히기: 앞으로 인사했다가 뒤로 눕기를 되풀이 (메뉴에서는 구분선 아래 마지막).
+    // 메뉴 항목으로만 씀 → 누르면 ClockSettings.digitalTilt 를 켜고 끔 (스크롤 방향과 함께 쓸 수 있음).
+    // digitalScroll 값으로는 저장하지 않음.
+    Tilt(R.string.scroll_tilt),
 }
 
 /** 디지털 날짜·요일 줄 위치. 순서 = 저장값(ordinal). */
@@ -139,8 +143,15 @@ private const val TILT_CYCLE_MS = 6_000L
 /** 앞뒤로 눕히기: 가장 많이 기울어지는 각도 (도). 90 이면 완전히 누움. */
 private const val TILT_MAX_DEG = 65f
 
-/** 3차원 글자 두께 = 글자 높이의 이 비율. */
-private const val TILT_DEPTH = 0.18f
+/**
+ * [스크롤 ▾] → 3차원 높이: 앞뒤로 눕힐 때 3차원 글자(시계판) 두께. 순서 = 저장값(ordinal) → 새 항목은 끝에 추가할 것.
+ * [ratio]: 두께 = 글자(시계판) 높이의 이 비율. 높음 = 처음 만든 두께 그대로 (기본값).
+ */
+enum class TiltDepth(@StringRes val label: Int, val ratio: Float) {
+    High(R.string.tilt_depth_high, 0.18f),
+    Medium(R.string.tilt_depth_medium, 0.11f),
+    Low(R.string.tilt_depth_low, 0.05f),
+}
 
 /** 두께를 만드는 겹 수 (많을수록 옆면이 매끈, 대신 그리는 양이 늘어남). */
 private const val TILT_LAYERS = 12
@@ -166,6 +177,10 @@ fun BigDigitalClock(
     bold: Boolean,
     neon: Boolean,
     scroll: DigitalScroll,
+    /** 앞뒤로 눕히기 (스크롤 방향과 함께 쓸 수 있음: 움직이면서 인사). */
+    tilt: Boolean = false,
+    /** 3차원 높이 (눕힐 때 글자 두께). */
+    tiltDepth: TiltDepth = TiltDepth.High,
     powerMode: PowerMode = PowerMode.Advanced,
     modifier: Modifier = Modifier,
     /** 오늘 날짜 (날짜 줄에 표시). */
@@ -248,6 +263,106 @@ fun BigDigitalClock(
             }
         }
 
+        ScrollingContent(
+            scroll = scroll,
+            tilt = tilt,
+            powerMode = powerMode,
+            onScrollChange = onScrollChange,
+            tiltDepth = tiltDepth,
+            description = content.text + if (showDate) " " + dateLine.text else "",
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            clockText()
+        }
+    }
+}
+
+/**
+ * 네온사인: 글자를 유리관처럼 외곽선으로 그리고
+ * [넓은 빛 번짐] + [좁은 빛 번짐] + [색 유리관] + [관 가운데 흰 심지] 를 겹친다.
+ * (빛 번짐 blur 는 Android 12 이상에서 보임. 그 아래 버전은 번짐 없이 관만 보임)
+ */
+@Composable
+private fun NeonText(
+    content: AnnotatedString,
+    style: TextStyle,
+    brush: Brush,
+    bold: Boolean,
+    /** false = 전원 절약: 흐림(블러) 대신 옅은 굵은 테두리 1겹으로 빛 표현. */
+    glow: Boolean = true,
+) {
+    val density = LocalDensity.current
+    val sizePx = with(density) { style.fontSize.toPx() }
+    val tube = sizePx * if (bold) 0.055f else 0.035f // 관 굵기
+    val wideGlow = with(density) { (sizePx * 0.12f).toDp() }
+    val nearGlow = with(density) { (sizePx * 0.04f).toDp() }
+
+    @Composable
+    fun layer(width: Float, layerBrush: Brush, alpha: Float, blur: Dp?) {
+        Text(
+            text = content,
+            style = style.copy(
+                brush = layerBrush,
+                alpha = alpha,
+                drawStyle = Stroke(width = width, join = StrokeJoin.Round, cap = StrokeCap.Round),
+            ),
+            maxLines = 1,
+            softWrap = false,
+            modifier = if (blur != null) {
+                Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+            } else {
+                Modifier
+            },
+        )
+    }
+
+    Box(contentAlignment = Alignment.Center) {
+        if (glow) {
+            layer(tube * 3f, brush, 0.9f, wideGlow)                 // 넓은 빛 번짐
+            layer(tube * 1.8f, brush, 1f, nearGlow)                 // 관 주위 빛
+        } else {
+            layer(tube * 2.6f, brush, 0.35f, null)                  // 가벼운 빛 (흐림 없음)
+        }
+        layer(tube, brush, 1f, null)                                // 색 유리관
+        layer(tube * 0.35f, SolidColor(Color.White), 0.85f, null)  // 가운데 흰 심지
+    }
+}
+
+/** AM/PM 글자 크기 = 시분초 글자의 이 비율. */
+private const val AM_PM_RATIO = 0.4f
+
+/** 목록에서 색을 보여주는 작은 동그라미. */
+@Composable
+fun ColorSwatch(color: DigitalColor, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(14.dp)
+            .background(color.brush, CircleShape),
+    )
+}
+
+/**
+ * 스크롤 (상하좌우 이동) + 앞뒤로 눕히기를 [content] 에 입힘. 디지털 글자와 아날로그·하이브리드 시계판이 함께 씀.
+ * - [content] 는 자기 크기대로 그려지고 (가운데가 기본 자리), 그리는 자리만 옮김 (접근성 정보 재계산 없음).
+ * - [content] 위에서 시작한 끌기: 손가락을 따라 움직이고, 놓으면 끈 방향을 [onScrollChange] 로 알림.
+ * - [description] 이 있으면 화면 전체에 그 글만 접근성 설명으로 붙임 (움직이는 내용은 접근성 트리에서 뺌).
+ */
+@Composable
+internal fun ScrollingContent(
+    scroll: DigitalScroll,
+    tilt: Boolean,
+    powerMode: PowerMode,
+    onScrollChange: (DigitalScroll) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 3차원 높이 (눕힐 때 두께). */
+    tiltDepth: TiltDepth = TiltDepth.High,
+    description: String? = null,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        val maxW = constraints.maxWidth.toFloat()
+        val maxH = constraints.maxHeight.toFloat()
         val margin = with(density) { 32.dp.toPx() } // 화면 밖 여유 (네온 번짐까지 완전히 사라지게)
         var contentWidth by remember { mutableIntStateOf(0) }
         var contentHeight by remember { mutableIntStateOf(0) }
@@ -262,6 +377,7 @@ fun BigDigitalClock(
         var y by remember { mutableFloatStateOf(Float.NaN) }
         var dragging by remember { mutableStateOf(false) }
         var bounceDir by remember { mutableFloatStateOf(-1f) } // ↔ 에서 지금 가는 방향 (-1 = 왼쪽)
+        var vBounceDir by remember { mutableFloatStateOf(-1f) } // ↕ 에서 지금 가는 방향 (-1 = 위)
         // 앞뒤로 눕히기: 지금 기울어진 각도 (+ 앞으로 인사, - 뒤로 눕기). 그리기 단계에서만 읽음
         var tiltDeg by remember { mutableFloatStateOf(0f) }
         val latestOnScrollChange by rememberUpdatedState(onScrollChange)
@@ -274,39 +390,35 @@ fun BigDigitalClock(
         val frontLayer = rememberGraphicsLayer()
         val sideLayer = rememberGraphicsLayer()
 
-        // 스크롤을 끄면 가운데로. 앞뒤로 눕히기가 아니면 바로 세움
+        // 스크롤을 끄면 가운데로
         LaunchedEffect(scroll) {
             if (scroll == DigitalScroll.Off) {
                 x = Float.NaN
                 y = Float.NaN
             }
-            if (scroll != DigitalScroll.Tilt) tiltDeg = 0f
+        }
+
+        // 앞뒤로 눕히기: 스크롤(이동)과 따로 돌아가므로 함께 켜면 움직이면서 인사함.
+        // 가로 중간선을 축으로 기울어짐 (윗부분과 아랫부분이 서로 반대로 움직임).
+        // 사인 곡선: 0 → 앞으로 최대 → 0 → 뒤로 최대 → 0 (끝에서 천천히, 가운데서 빠르게). 끄면 바로 세움.
+        LaunchedEffect(tilt, powerMode.frameMs) {
+            if (!tilt) {
+                tiltDeg = 0f
+                return@LaunchedEffect
+            }
+            val start = SystemClock.elapsedRealtime()
+            while (true) {
+                awaitNextFrame(powerMode.frameMs)
+                val phase = ((SystemClock.elapsedRealtime() - start) % TILT_CYCLE_MS) / TILT_CYCLE_MS.toFloat()
+                tiltDeg = TILT_MAX_DEG * sin(2.0 * PI * phase).toFloat()
+            }
         }
 
         // 일정한 속도로 이동 (고급 모드는 매 프레임, 전원 절약 모드는 frameMs 간격). 드래그 중에는 멈춤.
+        // (Tilt 는 메뉴 항목일 뿐 이동 방향이 아님 → 이동 없음)
         LaunchedEffect(scroll, powerMode.frameMs) {
-            if (scroll == DigitalScroll.Off) return@LaunchedEffect
-            if (scroll == DigitalScroll.Tilt) {
-                // 앞뒤로 눕히기: 글자는 가운데 제자리에서 (끌어 놓았으면 가운데로 돌아옴) 가로 중간선을 축으로 기울어짐 (윗부분과 아랫부분이 서로 반대로 움직임).
-                // 사인 곡선: 0 → 앞으로 최대 → 0 → 뒤로 최대 → 0 (끝에서 천천히, 가운데서 빠르게)
-                val start = SystemClock.elapsedRealtime()
-                var lastT = start
-                while (true) {
-                    awaitNextFrame(powerMode.frameMs)
-                    val now = SystemClock.elapsedRealtime()
-                    val dt = (now - lastT).coerceAtMost(200L)
-                    lastT = now
-                    if (dragging || contentWidth == 0 || contentHeight == 0) continue
-                    val ease = (dt / 250f).coerceAtMost(1f)
-                    val cx = (latestMaxW - contentWidth) / 2f
-                    val cy = (latestMaxH - contentHeight) / 2f
-                    if (!x.isNaN()) x += (cx - x) * ease
-                    if (!y.isNaN()) y += (cy - y) * ease
-                    val phase = ((now - start) % TILT_CYCLE_MS) / TILT_CYCLE_MS.toFloat()
-                    tiltDeg = TILT_MAX_DEG * sin(2.0 * PI * phase).toFloat()
-                }
-            }
-            val vertical = scroll == DigitalScroll.Up || scroll == DigitalScroll.Down
+            if (scroll == DigitalScroll.Off || scroll == DigitalScroll.Tilt) return@LaunchedEffect
+            val vertical = scroll == DigitalScroll.Up || scroll == DigitalScroll.Down || scroll == DigitalScroll.VBoth
             var last = SystemClock.elapsedRealtime()
             while (true) {
                 awaitNextFrame(powerMode.frameMs)
@@ -329,12 +441,20 @@ fun BigDigitalClock(
                     val offBottom = h + margin
                     val speed = (offBottom - offTop) / SCROLL_PASS_MS
                     var cur = if (y.isNaN()) cy else y
-                    if (scroll == DigitalScroll.Up) {
-                        cur -= speed * dt
-                        if (cur < offTop) cur = offBottom      // 위로 빠져나가면 아래에서 다시
-                    } else {
-                        cur += speed * dt
-                        if (cur > offBottom) cur = offTop      // 아래로 빠져나가면 위에서 다시
+                    when (scroll) {
+                        DigitalScroll.Up -> {
+                            cur -= speed * dt
+                            if (cur < offTop) cur = offBottom  // 위로 빠져나가면 아래에서 다시
+                        }
+                        DigitalScroll.Down -> {
+                            cur += speed * dt
+                            if (cur > offBottom) cur = offTop  // 아래로 빠져나가면 위에서 다시
+                        }
+                        else -> { // VBoth: 위 밖까지 갔다가 되돌아 아래 밖까지, 반복 (↔ 와 같은 요령)
+                            cur += vBounceDir * speed * dt
+                            if (cur < offTop) { cur = offTop; vBounceDir = 1f }
+                            if (cur > offBottom) { cur = offBottom; vBounceDir = -1f }
+                        }
                     }
                     y = cur
                     x = toward(x, cx)
@@ -372,7 +492,7 @@ fun BigDigitalClock(
             Modifier
                 .fillMaxSize()
                 // 접근성: 움직이는 글자는 접근성 트리에서 빼고, 움직이지 않는 이 화면 전체에 시각 글자만 붙임.
-                .clearAndSetSemantics { contentDescription = content.text + if (showDate) " " + dateLine.text else "" }
+                .then(if (description != null) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier)
                 // 글자(시각·날짜) 위에서 시작한 끌기만: 손가락을 따라 이동, 손을 떼면 끈 방향
                 // (상하좌우 중 많이 움직인 쪽)으로 스크롤 (설정에 저장).
                 // 글자는 그리는 자리만 옮기므로(아래) 누른 곳이 지금 글자 위인지 직접 확인.
@@ -460,7 +580,7 @@ fun BigDigitalClock(
                                 frontLayer.record { this@drawWithContent.drawContent() }
                                 sideLayer.record { drawLayer(frontLayer) }
                                 sideLayer.colorFilter = TILT_SIDE_TINT
-                                val depth = size.height * TILT_DEPTH
+                                val depth = size.height * tiltDepth.ratio
                                 fun drawAt(layer: GraphicsLayer, dz: Float) {
                                     tiltCamera.save()
                                     // 카메라를 글자 폭의 약 3배 거리에 두어 원근이 지나치지 않게 (단위: 1인치 = 72px)
@@ -485,72 +605,8 @@ fun BigDigitalClock(
                         }
                     },
             ) {
-                clockText()
+                content()
             }
         }
     }
-}
-
-/**
- * 네온사인: 글자를 유리관처럼 외곽선으로 그리고
- * [넓은 빛 번짐] + [좁은 빛 번짐] + [색 유리관] + [관 가운데 흰 심지] 를 겹친다.
- * (빛 번짐 blur 는 Android 12 이상에서 보임. 그 아래 버전은 번짐 없이 관만 보임)
- */
-@Composable
-private fun NeonText(
-    content: AnnotatedString,
-    style: TextStyle,
-    brush: Brush,
-    bold: Boolean,
-    /** false = 전원 절약: 흐림(블러) 대신 옅은 굵은 테두리 1겹으로 빛 표현. */
-    glow: Boolean = true,
-) {
-    val density = LocalDensity.current
-    val sizePx = with(density) { style.fontSize.toPx() }
-    val tube = sizePx * if (bold) 0.055f else 0.035f // 관 굵기
-    val wideGlow = with(density) { (sizePx * 0.12f).toDp() }
-    val nearGlow = with(density) { (sizePx * 0.04f).toDp() }
-
-    @Composable
-    fun layer(width: Float, layerBrush: Brush, alpha: Float, blur: Dp?) {
-        Text(
-            text = content,
-            style = style.copy(
-                brush = layerBrush,
-                alpha = alpha,
-                drawStyle = Stroke(width = width, join = StrokeJoin.Round, cap = StrokeCap.Round),
-            ),
-            maxLines = 1,
-            softWrap = false,
-            modifier = if (blur != null) {
-                Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
-            } else {
-                Modifier
-            },
-        )
-    }
-
-    Box(contentAlignment = Alignment.Center) {
-        if (glow) {
-            layer(tube * 3f, brush, 0.9f, wideGlow)                 // 넓은 빛 번짐
-            layer(tube * 1.8f, brush, 1f, nearGlow)                 // 관 주위 빛
-        } else {
-            layer(tube * 2.6f, brush, 0.35f, null)                  // 가벼운 빛 (흐림 없음)
-        }
-        layer(tube, brush, 1f, null)                                // 색 유리관
-        layer(tube * 0.35f, SolidColor(Color.White), 0.85f, null)  // 가운데 흰 심지
-    }
-}
-
-/** AM/PM 글자 크기 = 시분초 글자의 이 비율. */
-private const val AM_PM_RATIO = 0.4f
-
-/** 목록에서 색을 보여주는 작은 동그라미. */
-@Composable
-fun ColorSwatch(color: DigitalColor, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(14.dp)
-            .background(color.brush, CircleShape),
-    )
 }
