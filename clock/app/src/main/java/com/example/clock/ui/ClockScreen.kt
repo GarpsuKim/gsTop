@@ -869,6 +869,7 @@ fun ClockScreen(
                         items = DigitalScroll.entries,
                         label = { stringResource(it.label) },
                         onSelect = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
+                        dividerBefore = { it == DigitalScroll.Tilt }, // 스크롤 방향들과 구분: 앞뒤로 눕히기는 구분선 아래 마지막
                     )
                 } else {
                     // [🎨 디자인 ▾] → 테마 / 애니메이션 / 숫자 를 한 메뉴에서
@@ -2126,6 +2127,8 @@ private fun <T> SmallMenu(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     icon: (@Composable (T) -> Unit)? = null,
+    /** 이 항목 앞에 구분선을 그을지. */
+    dividerBefore: (T) -> Boolean = { false },
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -2142,6 +2145,7 @@ private fun <T> SmallMenu(
         }
         InlineDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEach { t ->
+                if (dividerBefore(t)) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(
                     text = { Text(label(t), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = icon?.let { { it(t) } },

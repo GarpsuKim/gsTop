@@ -333,6 +333,7 @@
     <string name="scroll_both">스크롤 ↔</string>
     <string name="scroll_up">스크롤 ↑</string>
     <string name="scroll_down">스크롤 ↓</string>
+    <string name="scroll_tilt">앞뒤로 눕히기</string>
     <string name="mode_analog">아날로그</string>
     <string name="mode_hybrid">하이브리드</string>
     <string name="mode_digital">디지털</string>

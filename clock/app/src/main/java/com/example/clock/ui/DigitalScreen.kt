@@ -23,6 +23,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.sin
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -96,6 +103,7 @@ enum class DigitalScroll(@StringRes val label: Int) {
     Both(R.string.scroll_both),   // ↔ 왼쪽으로 빠져나갔다가 같은 길로 되돌아옴, 반복
     Up(R.string.scroll_up),       // ↑ 아래 밖에서 들어와 위 밖으로, 반복
     Down(R.string.scroll_down),   // ↓ 위 밖에서 들어와 아래 밖으로, 반복
+    Tilt(R.string.scroll_tilt),   // 앞뒤로 눕히기: 제자리에서 앞으로 인사했다가 뒤로 눕기를 되풀이 (메뉴에서는 구분선 아래 마지막)
 }
 
 /** 디지털 날짜·요일 줄 위치. 순서 = 저장값(ordinal). */
@@ -124,6 +132,23 @@ private const val DATE_PROBE = "12월 30일 수요일"
 
 /** 화면을 한 번 가로지르는 데 걸리는 시간 (밀리초). 작을수록 빠름. */
 private const val SCROLL_PASS_MS = 12_000
+
+/** 앞뒤로 눕히기: 한 번 (앞으로 인사 → 바로 섬 → 뒤로 눕기 → 바로 섬) 에 걸리는 시간. */
+private const val TILT_CYCLE_MS = 6_000L
+
+/** 앞뒤로 눕히기: 가장 많이 기울어지는 각도 (도). 90 이면 완전히 누움. */
+private const val TILT_MAX_DEG = 65f
+
+/** 3차원 글자 두께 = 글자 높이의 이 비율. */
+private const val TILT_DEPTH = 0.18f
+
+/** 두께를 만드는 겹 수 (많을수록 옆면이 매끈, 대신 그리는 양이 늘어남). */
+private const val TILT_LAYERS = 12
+
+/** 옆면(두께) 색: 글자색을 검정 쪽으로 60% 어둡게 (투명한 곳은 그대로). */
+private val TILT_SIDE_TINT = androidx.compose.ui.graphics.ColorFilter.tint(
+    Color.Black.copy(alpha = 0.6f), androidx.compose.ui.graphics.BlendMode.SrcAtop,
+)
 
 private val hmsFormatter = DateTimeFormatter.ofPattern("HH:mm:ss") // 24시간제
 
@@ -237,21 +262,50 @@ fun BigDigitalClock(
         var y by remember { mutableFloatStateOf(Float.NaN) }
         var dragging by remember { mutableStateOf(false) }
         var bounceDir by remember { mutableFloatStateOf(-1f) } // ↔ 에서 지금 가는 방향 (-1 = 왼쪽)
+        // 앞뒤로 눕히기: 지금 기울어진 각도 (+ 앞으로 인사, - 뒤로 눕기). 그리기 단계에서만 읽음
+        var tiltDeg by remember { mutableFloatStateOf(0f) }
         val latestOnScrollChange by rememberUpdatedState(onScrollChange)
         val latestScroll by rememberUpdatedState(scroll)
         val swipeMinPx = with(density) { 48.dp.toPx() }
+        // 앞뒤로 눕히기 계산용 (매 장면 새로 만들지 않게)
+        val tiltCamera = remember { android.graphics.Camera() }
+        val tiltMatrix = remember { android.graphics.Matrix() }
+        // 3차원 글자: 앞면(원래 글자)과 옆면(어둡게) 기록용
+        val frontLayer = rememberGraphicsLayer()
+        val sideLayer = rememberGraphicsLayer()
 
-        // 스크롤을 끄면 가운데로
+        // 스크롤을 끄면 가운데로. 앞뒤로 눕히기가 아니면 바로 세움
         LaunchedEffect(scroll) {
             if (scroll == DigitalScroll.Off) {
                 x = Float.NaN
                 y = Float.NaN
             }
+            if (scroll != DigitalScroll.Tilt) tiltDeg = 0f
         }
 
         // 일정한 속도로 이동 (고급 모드는 매 프레임, 전원 절약 모드는 frameMs 간격). 드래그 중에는 멈춤.
         LaunchedEffect(scroll, powerMode.frameMs) {
             if (scroll == DigitalScroll.Off) return@LaunchedEffect
+            if (scroll == DigitalScroll.Tilt) {
+                // 앞뒤로 눕히기: 글자는 가운데 제자리에서 (끌어 놓았으면 가운데로 돌아옴) 가로 중간선을 축으로 기울어짐 (윗부분과 아랫부분이 서로 반대로 움직임).
+                // 사인 곡선: 0 → 앞으로 최대 → 0 → 뒤로 최대 → 0 (끝에서 천천히, 가운데서 빠르게)
+                val start = SystemClock.elapsedRealtime()
+                var lastT = start
+                while (true) {
+                    awaitNextFrame(powerMode.frameMs)
+                    val now = SystemClock.elapsedRealtime()
+                    val dt = (now - lastT).coerceAtMost(200L)
+                    lastT = now
+                    if (dragging || contentWidth == 0 || contentHeight == 0) continue
+                    val ease = (dt / 250f).coerceAtMost(1f)
+                    val cx = (latestMaxW - contentWidth) / 2f
+                    val cy = (latestMaxH - contentHeight) / 2f
+                    if (!x.isNaN()) x += (cx - x) * ease
+                    if (!y.isNaN()) y += (cy - y) * ease
+                    val phase = ((now - start) % TILT_CYCLE_MS) / TILT_CYCLE_MS.toFloat()
+                    tiltDeg = TILT_MAX_DEG * sin(2.0 * PI * phase).toFloat()
+                }
+            }
             val vertical = scroll == DigitalScroll.Up || scroll == DigitalScroll.Down
             var last = SystemClock.elapsedRealtime()
             while (true) {
@@ -392,7 +446,43 @@ fun BigDigitalClock(
                     // (삼성 보조 메뉴 등)가 켜져 있을 때 매 장면 화면 전체의 접근성 정보를 다시 계산함
                     // → 초당 15장만 움직여도 CPU 를 크게 써서 폰이 뜨거워졌음.
                     .drawWithContent {
-                        translate(left = drawX(), top = drawY()) { this@drawWithContent.drawContent() }
+                        translate(left = drawX(), top = drawY()) {
+                            val deg = tiltDeg
+                            if (deg == 0f) {
+                                this@drawWithContent.drawContent()
+                            } else {
+                                // 앞뒤로 눕히기: 가로 중간선(높이의 절반)을 축으로 X 축 회전 — 윗절반이 앞으로 오면 아랫절반은 뒤로 (원근 있게). 이것도 그리기 단계에서만
+                                // → 상자 위치·크기는 그대로라 접근성 정보를 다시 계산하지 않음 (Modifier.graphicsLayer 를 안 쓰는 이유)
+                                // 3차원 글자: 글자를 한 번 기록해 두고, 뒤쪽으로 조금씩 물린 어두운 복사본을 겹쳐 두께(옆면)를 만든 뒤
+                                // 맨 앞에 원래 글자. 기록한 것을 다시 쓰므로(GPU 재사용) 겹쳐 그려도 가벼움.
+                                val pivotX = size.width / 2f
+                                val pivotY = size.height / 2f
+                                frontLayer.record { this@drawWithContent.drawContent() }
+                                sideLayer.record { drawLayer(frontLayer) }
+                                sideLayer.colorFilter = TILT_SIDE_TINT
+                                val depth = size.height * TILT_DEPTH
+                                fun drawAt(layer: GraphicsLayer, dz: Float) {
+                                    tiltCamera.save()
+                                    // 카메라를 글자 폭의 약 3배 거리에 두어 원근이 지나치지 않게 (단위: 1인치 = 72px)
+                                    tiltCamera.setLocation(0f, 0f, -(size.width * 3f) / 72f)
+                                    tiltCamera.rotateX(deg)
+                                    tiltCamera.translate(0f, 0f, dz) // 글자 면에서 뒤쪽(두께 방향)으로 물림, 함께 회전
+                                    tiltCamera.getMatrix(tiltMatrix)
+                                    tiltCamera.restore()
+                                    tiltMatrix.preTranslate(-pivotX, -pivotY)
+                                    tiltMatrix.postTranslate(pivotX, pivotY)
+                                    drawIntoCanvas { canvas ->
+                                        canvas.nativeCanvas.save()
+                                        canvas.nativeCanvas.concat(tiltMatrix)
+                                        this@drawWithContent.drawLayer(layer)
+                                        canvas.nativeCanvas.restore()
+                                    }
+                                }
+                                // 뒤에서부터 앞으로: 두께 → 앞면
+                                for (i in TILT_LAYERS downTo 1) drawAt(sideLayer, depth * i / TILT_LAYERS)
+                                drawAt(frontLayer, 0f)
+                            }
+                        }
                     },
             ) {
                 clockText()
