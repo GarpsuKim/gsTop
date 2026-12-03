@@ -274,12 +274,12 @@ class MainActivity : ComponentActivity() {
                                 VideoBackground(
                                     videoBackground, settings.videoUris, settings.videoSound, settings.videoRepeat,
                                     Modifier.fillMaxSize(),
-                                    fit = settings.videoFit,
                                 )
                             else ->
                                 // 배경 사진: 1장이면 고정, 여러 장이면 슬라이드쇼
                                 BackgroundSlideshow(
-                                    settings.backgroundVersion, settings.imageRepeat, Modifier.fillMaxSize(),
+                                    settings.backgroundVersion, settings.imageRepeat, settings.slideEffect,
+                                    Modifier.fillMaxSize(),
                                 )
                         }
                         // 시계·글자가 잘 보이도록 살짝 어둡게
@@ -561,8 +561,7 @@ class MainActivity : ComponentActivity() {
         SleepTimer.releaseSoundOff()
         return com.example.clock.ui.exclusiveBackground(
             s,
-            // 받은 동영상은 위아래·좌우가 잘리지 않게 전체를 보여줌
-            s.copy(videoUris = uris, videoSound = true, videoFit = true),
+            s.copy(videoUris = uris, videoSound = true),
             this,
         )
     }

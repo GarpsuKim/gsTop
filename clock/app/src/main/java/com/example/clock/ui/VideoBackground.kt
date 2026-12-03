@@ -62,7 +62,14 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 재생기 (처음 쓸 때 만든다). */
     val player: ExoPlayer
-        get() = exo ?: ExoPlayer.Builder(getApplication()).build().also { p ->
+        get() = exo ?: ExoPlayer.Builder(getApplication())
+            // 색인 없는 조각 MP4 도 위치 이동·길이 표시가 되게 (FragmentIndex.kt)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    getApplication<Application>(), SeekableFragmentsExtractorsFactory(getApplication<Application>()),
+                ),
+            )
+            .build().also { p ->
             exo = p
             p.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -172,7 +179,6 @@ fun VideoBackground(
     sound: Boolean,
     repeat: Boolean,
     modifier: Modifier = Modifier,
-    fit: Boolean = false,
 ) {
     LaunchedEffect(uris, sound, repeat) { vm.setPlaylist(uris, sound, repeat) }
     AndroidView(
@@ -182,13 +188,8 @@ fun VideoBackground(
                 player = vm.player
             }
         },
-        update = {
-            it.resizeMode = if (fit) {
-                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-            } else {
-                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            }
-        },
+        // 화면 밖으로 잘리지 않게 동영상 전체를 보여줌 (비율 유지, 남는 위아래·좌우는 검은 띠)
+        update = { it.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT },
         onRelease = { it.player = null },
     )
 }
@@ -218,7 +219,7 @@ fun rememberVideoPicker(settings: ClockSettings, onSettingsChange: (ClockSetting
             Toast.makeText(context, R.string.video_failed, Toast.LENGTH_SHORT).show()
         } else {
             // 동영상을 고르면 그보다 위에 있는 인터넷 배경은 끔 (고른 동영상이 바로 보이게)
-            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), webUrl = "", videoFit = false))
+            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), webUrl = ""))
         }
     }
     return remember(picker) { { picker.launch(arrayOf("video/*")) } }

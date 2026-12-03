@@ -8,8 +8,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.animation.Crossfade
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,8 +23,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -28,14 +40,35 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.example.clock.R
 import java.io.File
 import kotlin.math.max
 
 /** 슬라이드쇼: 사진 한 장이 보이는 간격 (밀리초). */
 private const val SLIDE_INTERVAL_MS = 3_000L
 
-/** 슬라이드쇼: 사진이 바뀔 때 겹쳐지며 전환되는 시간 (밀리초). */
-private const val SLIDE_FADE_MS = 1_000
+/** 슬라이드쇼: 사진이 바뀔 때 전환 효과가 이어지는 시간 (밀리초). */
+private const val SLIDE_TRANSITION_MS = 1_000
+
+/** 블라인드 효과의 띠 개수, 모자이크 효과의 가로·세로 칸 수. */
+private const val BLIND_STRIPS = 10
+private const val MOSAIC_GRID = 10
+
+/** 슬라이드쇼 화면 전환 효과 ([배경 ▾] → 이미지 → 전환 효과). */
+enum class SlideEffect(@StringRes val label: Int) {
+    SlideH(R.string.effect_slide_h),     // 좌우 스크롤: 지금 사진이 왼쪽으로 밀려나고 새 사진이 오른쪽에서
+    SlideV(R.string.effect_slide_v),     // 상하 스크롤: 위로 밀려나고 아래에서
+    Fade(R.string.effect_fade),          // 페이드: 새 사진이 서서히 나타남
+    Wipe(R.string.effect_wipe),          // 와이프: 왼쪽부터 새 사진으로 닦아 냄
+    Cover(R.string.effect_cover),        // 덮기: 지금 사진은 그대로, 새 사진이 오른쪽에서 미끄러져 덮음
+    Split(R.string.effect_split),        // 가운데서 열기: 가운데 세로줄부터 좌우로 열림
+    Box(R.string.effect_box),            // 박스: 가운데 작은 상자가 화면 전체로 커짐
+    Zoom(R.string.effect_zoom),          // 확대: 새 사진이 작게 나타나 커지며 선명해짐
+    BlindsH(R.string.effect_blinds_h),   // 가로 블라인드: 가로 띠들이 위에서 아래로 동시에 열림
+    BlindsV(R.string.effect_blinds_v),   // 세로 블라인드: 세로 띠들이 왼쪽에서 오른쪽으로 동시에 열림
+    Mosaic(R.string.effect_mosaic),      // 모자이크: 작은 칸들이 무작위 순서로 바뀜
+    Random(R.string.effect_random),      // 무작위: 바뀔 때마다 위 효과 중 하나
+}
 
 /**
  * 배경 사진 저장소.
@@ -132,12 +165,18 @@ object BackgroundStore {
 }
 
 /**
- * 배경: 사진 1장이면 고정, 여러 장이면 3초 간격 슬라이드쇼 (1초 동안 겹치며 전환).
+ * 배경: 사진 1장이면 고정, 여러 장이면 3초 간격 슬라이드쇼 (1초 동안 [effect] 로 전환).
+ * 사진은 화면 밖으로 잘리지 않게 전체를 보여줌 (비율 유지, 남는 위아래·좌우는 검은색).
  * 메모리를 아끼려고 지금 사진과 다음 사진만 불러 둔다.
  * [version] 이 바뀌면 (새 사진을 고르면) 처음부터 다시 불러온다.
  */
 @Composable
-fun BackgroundSlideshow(version: Long, repeat: Boolean, modifier: Modifier = Modifier) {
+fun BackgroundSlideshow(
+    version: Long,
+    repeat: Boolean,
+    effect: SlideEffect = SlideEffect.Fade,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val files by produceState(emptyList<File>(), version) {
         value = if (version == 0L) emptyList() else BackgroundStore.files(context)
@@ -164,20 +203,131 @@ fun BackgroundSlideshow(version: Long, repeat: Boolean, modifier: Modifier = Mod
         }
     }
 
-    Crossfade(
-        targetState = current,
-        animationSpec = tween(SLIDE_FADE_MS),
-        modifier = modifier,
-        label = "slideshow",
-    ) { image ->
-        if (image != null) {
-            // 화면 전체(상태바 뒤까지)를 비율 유지하며 꽉 채움
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+    SlideTransition(current, effect, modifier)
+}
+
+/**
+ * [image] 가 바뀌면 이전 사진에서 새 사진으로 [effect] 효과로 넘어간다.
+ * 두 사진 모두 검은 바탕 위에 비율 유지로 전체를 그림 (새 사진의 빈 곳으로 이전 사진이 비치지 않게).
+ */
+@Composable
+private fun SlideTransition(image: ImageBitmap?, effect: SlideEffect, modifier: Modifier) {
+    val latestEffect by rememberUpdatedState(effect)
+    var shown by remember { mutableStateOf<ImageBitmap?>(null) }
+    var previous by remember { mutableStateOf<ImageBitmap?>(null) }
+    var active by remember { mutableStateOf(SlideEffect.Fade) }
+    var mosaicOrder by remember { mutableStateOf(IntArray(0)) } // 칸 번호 → 바뀌는 순서
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(image) {
+        if (image === shown) return@LaunchedEffect
+        val old = shown
+        shown = image
+        if (old == null || image == null) { // 처음 사진 (또는 사진 없음): 효과 없이
+            previous = null
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        active = latestEffect.let { e ->
+            if (e == SlideEffect.Random) SlideEffect.entries.filter { it != SlideEffect.Random }.random() else e
+        }
+        if (active == SlideEffect.Mosaic) {
+            val ranks = (0 until MOSAIC_GRID * MOSAIC_GRID).shuffled()
+            mosaicOrder = IntArray(ranks.size).also { arr -> ranks.forEachIndexed { rank, cell -> arr[cell] = rank } }
+        }
+        previous = old
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(SLIDE_TRANSITION_MS, easing = FastOutSlowInEasing))
+        previous = null
+    }
+
+    Box(modifier.clipToBounds()) {
+        val prev = previous
+        val transitioning = prev != null
+        val e = active
+        if (prev != null) {
+            SlideImage(
+                prev,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = progress.value
+                    when (e) {
+                        SlideEffect.SlideH -> translationX = -size.width * p
+                        SlideEffect.SlideV -> translationY = -size.height * p
+                        else -> Unit // 나머지는 이전 사진은 그대로 두고 새 사진이 덮음
+                    }
+                },
             )
         }
+        shown?.let { img ->
+            SlideImage(
+                img,
+                if (!transitioning) Modifier.fillMaxSize() else Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = progress.value
+                        when (e) {
+                            SlideEffect.SlideH, SlideEffect.Cover -> translationX = size.width * (1f - p)
+                            SlideEffect.SlideV -> translationY = size.height * (1f - p)
+                            SlideEffect.Fade -> alpha = p
+                            SlideEffect.Zoom -> {
+                                val sc = 0.3f + 0.7f * p
+                                scaleX = sc
+                                scaleY = sc
+                                alpha = p
+                            }
+                            else -> Unit
+                        }
+                    }
+                    .drawWithContent {
+                        val p = progress.value
+                        val w = size.width
+                        val h = size.height
+                        val path = Path()
+                        when (e) {
+                            SlideEffect.Wipe -> path.addRect(Rect(0f, 0f, w * p, h))
+                            SlideEffect.Split -> path.addRect(Rect(w / 2 * (1 - p), 0f, w / 2 * (1 + p), h))
+                            SlideEffect.Box -> path.addRect(Rect(w / 2 * (1 - p), h / 2 * (1 - p), w / 2 * (1 + p), h / 2 * (1 + p)))
+                            SlideEffect.BlindsH -> {
+                                val sh = h / BLIND_STRIPS
+                                for (i in 0 until BLIND_STRIPS) path.addRect(Rect(0f, i * sh, w, i * sh + sh * p))
+                            }
+                            SlideEffect.BlindsV -> {
+                                val sw = w / BLIND_STRIPS
+                                for (i in 0 until BLIND_STRIPS) path.addRect(Rect(i * sw, 0f, i * sw + sw * p, h))
+                            }
+                            SlideEffect.Mosaic -> {
+                                val cw = w / MOSAIC_GRID
+                                val ch = h / MOSAIC_GRID
+                                val shownCells = (p * MOSAIC_GRID * MOSAIC_GRID).toInt()
+                                for (cell in mosaicOrder.indices) {
+                                    if (mosaicOrder[cell] < shownCells) {
+                                        val cx = (cell % MOSAIC_GRID) * cw
+                                        val cy = (cell / MOSAIC_GRID) * ch
+                                        path.addRect(Rect(cx, cy, cx + cw + 0.5f, cy + ch + 0.5f))
+                                    }
+                                }
+                            }
+                            else -> { // 자르지 않는 효과 (이동·페이드·확대)
+                                drawContent()
+                                return@drawWithContent
+                            }
+                        }
+                        clipPath(path) { this@drawWithContent.drawContent() }
+                    },
+            )
+        }
+    }
+}
+
+/** 사진 한 장: 검은 바탕 위에 비율 유지로 전체가 보이게 (화면 밖으로 잘리지 않음). */
+@Composable
+private fun SlideImage(image: ImageBitmap, modifier: Modifier) {
+    Box(modifier.background(Color.Black)) {
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

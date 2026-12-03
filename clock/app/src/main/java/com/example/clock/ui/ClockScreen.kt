@@ -125,6 +125,10 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -196,7 +200,7 @@ private const val KEY_CAMERA_BG = "camera_bg"
 private const val KEY_VIDEO_URIS = "video_uris"
 private const val KEY_VIDEO_SOUND = "video_sound"
 private const val KEY_VIDEO_REPEAT = "video_repeat"
-private const val KEY_VIDEO_FIT = "video_fit"
+private const val KEY_SLIDE_EFFECT = "slide_effect"
 private const val KEY_IMAGE_REPEAT = "image_repeat"
 private const val KEY_POWER_MODE = "power_mode"
 private const val KEY_BLACK_TRANSPARENCY = "black_transparency"
@@ -357,11 +361,8 @@ data class ClockSettings(
     val videoSound: Boolean = true,
     /** true = 목록 전체 무한 반복, false = 한 번씩만 재생하고 마지막 화면에서 멈춤. */
     val videoRepeat: Boolean = true,
-    /**
-     * true = 동영상 전체가 보이게 (비율 유지, 남는 위아래·좌우는 검은 띠): 다른 앱에서 곧바로 받은 동영상.
-     * false = 화면을 꽉 채움 (넘치는 부분은 잘림): [배경] 메뉴에서 고른 동영상.
-     */
-    val videoFit: Boolean = false,
+    /** 이미지 슬라이드쇼: 사진이 바뀔 때의 화면 전환 효과. */
+    val slideEffect: SlideEffect = SlideEffect.Fade,
     /** 이미지 슬라이드쇼: true = 무한 반복, false = 한 번씩만 보여주고 마지막 사진에서 멈춤. */
     val imageRepeat: Boolean = true,
     /** 고급 모드(기본) / 전원 절약 모드. */
@@ -498,7 +499,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         videoUris = p.getString(KEY_VIDEO_URIS, "").orEmpty().lines().filter { it.isNotBlank() },
         videoSound = p.getBoolean(KEY_VIDEO_SOUND, d.videoSound),
         videoRepeat = p.getBoolean(KEY_VIDEO_REPEAT, d.videoRepeat),
-        videoFit = p.getBoolean(KEY_VIDEO_FIT, d.videoFit),
+        slideEffect = SlideEffect.entries.firstOrNull { it.name == p.getString(KEY_SLIDE_EFFECT, null) } ?: d.slideEffect,
         imageRepeat = p.getBoolean(KEY_IMAGE_REPEAT, d.imageRepeat),
         powerMode = PowerMode.entries.getOrElse(p.getInt(KEY_POWER_MODE, d.powerMode.ordinal)) { d.powerMode },
         blackTransparency = p.getFloat(KEY_BLACK_TRANSPARENCY, d.blackTransparency).coerceIn(0f, 1f),
@@ -542,7 +543,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putString(KEY_VIDEO_URIS, s.videoUris.joinToString("\n"))
         putBoolean(KEY_VIDEO_SOUND, s.videoSound)
         putBoolean(KEY_VIDEO_REPEAT, s.videoRepeat)
-        putBoolean(KEY_VIDEO_FIT, s.videoFit)
+        putString(KEY_SLIDE_EFFECT, s.slideEffect.name)
         putBoolean(KEY_IMAGE_REPEAT, s.imageRepeat)
         putInt(KEY_POWER_MODE, s.powerMode.ordinal)
         putFloat(KEY_BLACK_TRANSPARENCY, s.blackTransparency)
@@ -1851,6 +1852,8 @@ private fun BackgroundButton(
                     },
                     onClick = { onSettingsChange(settings.copy(imageRepeat = !settings.imageRepeat)) },
                 )
+                // 슬라이드쇼 화면 전환 효과 (누르면 효과 버튼들이 펼쳐짐, 고르면 다음 사진부터 적용)
+                SlideEffectItems(settings.slideEffect) { onSettingsChange(settings.copy(slideEffect = it)) }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.background_black), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { ColorDot(Color.Black) },
@@ -2905,5 +2908,50 @@ internal fun exclusiveBackground(old: ClockSettings, new: ClockSettings, context
 private fun clearDroppedSharedVideo(old: ClockSettings, new: ClockSettings, context: android.content.Context) {
     if (old.videoUris.any(SharedVideoStore::isShared) && new.videoUris.none(SharedVideoStore::isShared)) {
         SharedVideoStore.clear(context)
+    }
+}
+
+/** [배경 ▾] → 이미지: "전환 효과: 페이드 ▾" 를 누르면 효과 버튼 12개 (2줄씩, 지금 효과는 색칠). */
+@Composable
+private fun SlideEffectItems(current: SlideEffect, onChange: (SlideEffect) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    DropdownMenuItem(
+        text = {
+            Text(
+                stringResource(R.string.slide_effect, stringResource(current.label)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        leadingIcon = { Icon(Icons.Filled.Animation, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        trailingIcon = {
+            Icon(if (open) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown, contentDescription = null)
+        },
+        onClick = { open = !open },
+    )
+    if (!open) return
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 2.dp).width(240.dp)) {
+        SlideEffect.entries.chunked(2).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                row.forEach { e ->
+                    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                    val label: @Composable () -> Unit = {
+                        Text(
+                            stringResource(e.label), fontSize = 13.sp, lineHeight = 15.sp, maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    if (e == current) {
+                        Button(onClick = { onChange(e) }, contentPadding = pad, modifier = Modifier.weight(1f).fillMaxHeight()) { label() }
+                    } else {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { onChange(e) }, contentPadding = pad, modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) { label() }
+                    }
+                }
+            }
+        }
     }
 }

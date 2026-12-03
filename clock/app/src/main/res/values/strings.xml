@@ -81,6 +81,19 @@
     <string name="background_pick">사진 선택 (여러 장 = 슬라이드쇼)</string>
     <string name="background_slideshow">사진 %1$d장 슬라이드쇼</string>
     <string name="image_repeat">무한 반복</string>
+    <string name="slide_effect">전환 효과: %1$s</string>
+    <string name="effect_slide_h">좌우 스크롤</string>
+    <string name="effect_slide_v">상하 스크롤</string>
+    <string name="effect_fade">페이드</string>
+    <string name="effect_wipe">와이프</string>
+    <string name="effect_cover">덮기</string>
+    <string name="effect_split">가운데서 열기</string>
+    <string name="effect_box">박스</string>
+    <string name="effect_zoom">확대</string>
+    <string name="effect_blinds_h">가로 블라인드</string>
+    <string name="effect_blinds_v">세로 블라인드</string>
+    <string name="effect_mosaic">모자이크</string>
+    <string name="effect_random">무작위</string>
     <string name="background_black">검은색</string>
     <string name="image_off">끄기</string>
     <string name="background_failed">사진을 불러오지 못했습니다</string>
