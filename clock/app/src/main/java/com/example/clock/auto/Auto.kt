@@ -220,6 +220,8 @@ object AutoEvent {
     const val BOOT = "boot"
     /** 내 차(블루투스)에 연결됨 ([CarLink]). */
     const val CAR_ON = "car_on"
+    /** 내 차 연결이 끊김 → 주차 모드 (주차 위치를 구하기 시작할 때, [CarLink]). */
+    const val CAR_OFF = "car_off"
 }
 
 /** 화면에 보여 줄 것 (MainActivity·시계 화면이 읽음). */
@@ -341,6 +343,7 @@ object ClockWaker {
             AutoEvent.CHARGE -> R.string.auto_charge_hello
             AutoEvent.BOOT -> R.string.auto_boot_hello
             AutoEvent.CAR_ON -> R.string.car_connected
+            AutoEvent.CAR_OFF -> R.string.car_parking_mode
             else -> R.string.app_name
         },
     )
@@ -494,6 +497,7 @@ class BtReceiver : BroadcastReceiver() {
             val now = System.currentTimeMillis()
             if (now - p.getLong(key, 0L) < 15_000L) return
             p.edit().putLong(key, now).apply()
+            CarStore.setConnected(context, connected) // 속도 표시 자동 켜기·끄기
             if (connected) CarLink.onConnected(context) else carDisconnected(context)
             return
         }
@@ -537,8 +541,11 @@ object WifiMonitor {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
         val pi = pendingIntent(context)
         runCatching { cm.unregisterNetworkCallback(pi) }
+        // Wi-Fi 기록: 앱이 살아 있는 동안은 끊김도 바로, 그리고 지금 상태로 기록을 맞춤 (앱 열기·지킴이 때)
+        WifiLog.watchLive(context)
+        runCatching { WifiLog.check(context, exact = false) }
         val s = AutoStore.load(context)
-        if (!s.work.registered && !s.home.registered && !s.wakeOnWifi) return
+        if (!s.work.registered && !s.home.registered && !s.wakeOnWifi && !WifiLog.enabled(context)) return
         val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
         runCatching { cm.registerNetworkCallback(request, pi) }
             .onFailure { Log.w("WifiMonitor", "등록 실패", it) }
@@ -574,6 +581,9 @@ object WifiMonitor {
  */
 class WifiReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Wi-Fi 기록: 접속 시작 (바로 그 순간). 앱이 꺼져 있었으면 끊김 감시도 다시 켬
+        runCatching { WifiLog.check(context, exact = true) }
+        WifiLog.watchLive(context)
         val s = AutoStore.load(context)
         val p = AutoStore.prefs(context)
         // 같은 연결로 여러 번 오는 알림은 한 번만 (연결이 끊겼다 다시 붙으면 새 연결 → 다시)

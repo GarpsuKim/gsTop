@@ -579,6 +579,7 @@ class MainActivity : ComponentActivity() {
         // 분실 폰 찾기 알람, "시계 켜기" (충전·Wi-Fi·부팅) 는 큰 화면 그대로
         if (event != null) return event !in setOf(
             AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
+            AutoEvent.CAR_OFF,
         )
         return intent.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) ||
             intent.getBooleanExtra(EXTRA_FROM_ALERT, false)
@@ -786,6 +787,12 @@ class MainActivity : ComponentActivity() {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
                 if (car.playMusic && car.music.isNotEmpty()) music.play(car.music.map { Uri.parse(it) })
                 ComponentName.unflattenFromString(car.app)?.let { launchInFront(it) }
+            }
+            // 내 차 끊김: 주차 위치를 구하는 동안 "주차 모드 입니다" 안내.
+            // 음악은 일시정지 (차 스피커로 듣던 음악이 폰 스피커로 이어 나오지 않게, [재생] 으로 이어 듣기)
+            AutoEvent.CAR_OFF -> {
+                AutoUi.banner = ClockWaker.eventTitle(this, event)
+                music.pauseIfPlaying()
             }
             AutoEvent.RELAX -> {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)

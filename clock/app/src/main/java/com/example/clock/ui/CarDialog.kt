@@ -180,6 +180,10 @@ fun CarDialog(onDismiss: () -> Unit) {
                             icon = rememberAutoAppIcon(s.app),
                         )
                         AutoHint(R.string.car_open_app_desc)
+                        AutoSwitchRow(R.string.car_speed, R.string.car_speed_desc, s.speedInCar) {
+                            update(s.copy(speedInCar = it))
+                            if (it && !hasFineLocation()) locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                        }
                     }
 
                     // ── 끊기면 (주차) ──
@@ -195,10 +199,42 @@ fun CarDialog(onDismiss: () -> Unit) {
                                 if (r == null) stringResource(R.string.car_parking_none)
                                 else stringResource(
                                     if (r.hasLocation) R.string.car_parking_last else R.string.car_parking_last_no_location,
-                                    CarLink.timeText(r.time),
+                                    CarLink.recordText(r),
                                 ),
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold,
                             )
+                            if (r != null) {
+                                // 주차할 때 주변 Wi-Fi (신호 센 순)
+                                Text(
+                                    if (r.wifi.isEmpty()) stringResource(R.string.car_parking_wifi_none)
+                                    else stringResource(R.string.car_parking_wifi_title, r.wifi.size),
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                )
+                                r.wifi.forEach { w ->
+                                    Text(
+                                        "· ${w.ssid.ifBlank { stringResource(R.string.car_parking_wifi_hidden) }}  ${w.level}dBm  ${w.bssid}",
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                                // 주차할 때 주변 기지국 (연결된 것 먼저)
+                                Text(
+                                    if (r.cells.isEmpty()) stringResource(R.string.car_parking_cells_none)
+                                    else stringResource(R.string.car_parking_cells_title, r.cells.size),
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                )
+                                r.cells.forEach { c ->
+                                    Text(
+                                        "· ${c.describe()}  ${c.dbm}dBm" + if (c.serving) "  " + stringResource(R.string.car_cell_serving) else "",
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                                if (r.wifi.isNotEmpty() || r.cells.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { com.example.clock.auto.CarUi.find = true },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text(stringResource(R.string.car_find_menu)) }
+                                }
+                            }
                             if (r != null && r.hasLocation) {
                                 OutlinedButton(
                                     onClick = {

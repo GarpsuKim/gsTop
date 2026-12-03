@@ -50,6 +50,7 @@ object SettingsBackup {
         "anniversary" to "기념일",
         "auto" to "자동 기능",
         "car" to "차량 연결 (내 차·연결되면·주차)",
+        "wifi_log" to "Wi-Fi 기록 (켜기·공유기 소재지 이름)",
         "naver_cal" to "네이버 일정표 (알림 방식·자동 동기화 …)",
         "google_cal" to "구글 일정표",
         "kakao_cal" to "카카오 일정표",
@@ -59,7 +60,8 @@ object SettingsBackup {
     /** 백업하지 않는 값: 다시 받으면 되는 것·기록. 복원할 때도 지금 값을 그대로 둠. */
     private fun isCache(section: String, key: String): Boolean =
         (section.endsWith("_cal") && key in setOf("events", "syncedAt", "fmt", "autoMsg")) ||
-            (section == "car" && key.startsWith("park_")) // 마지막 주차 기록
+            (section == "car" && (key.startsWith("park_") || key.startsWith("state_"))) || // 마지막 주차 기록, 연결 상태
+            (section == "wifi_log" && (key == "log" || key.startsWith("state_"))) // Wi-Fi 접속 기록
 
     /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
     private fun isSecret(section: String, key: String): Boolean =

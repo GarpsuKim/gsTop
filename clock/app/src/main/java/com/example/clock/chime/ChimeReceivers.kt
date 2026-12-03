@@ -54,6 +54,10 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
             -> {
                 // 시보·약·시간표 알람, 자동 실행, Wi-Fi·충전 감시, 위젯을 모두 다시 맞춤 (지킴이와 같은 목록)
                 Periodic.refreshAll(context)
+                // 폰이 새로 켜졌으면 "내 차에 연결됨" 기록은 지움 (차에 다시 붙으면 연결 방송이 옴)
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED && isRealBoot(context)) {
+                    com.example.clock.auto.CarStore.setConnected(context, false)
+                }
                 // 부팅 때 시계 켜기 (자동 기능 스위치, 기본 꺼짐): 폰을 켜고 잠금을 푼 뒤 시계 화면
                 if (intent.action == Intent.ACTION_BOOT_COMPLETED && AutoStore.load(context).wakeOnBoot && isRealBoot(context)) {
                     ClockWaker.bring(context, AutoEvent.BOOT)

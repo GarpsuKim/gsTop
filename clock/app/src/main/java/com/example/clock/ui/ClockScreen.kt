@@ -25,6 +25,11 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Wifi
+import androidx.core.content.ContextCompat
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.HorizontalSplit
 import androidx.compose.material.icons.filled.VerticalSplit
@@ -951,6 +956,7 @@ fun ClockScreen(
                 )
                 // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
                 if (!inPip) CarMenu()
+                if (!inPip) WifiMenu()
             }
         }
 
@@ -1049,6 +1055,14 @@ fun ClockScreen(
         if (showBattery && batteryNow != null) {
             BatteryIndicator(batteryNow, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp))
         }
+        // 위쪽 가운데: 휴대폰 이동 속도 "42 km/h" ([🚗 차량 ▾] → ☑ 속도 표시, 버튼을 숨긴 시계 화면에서)
+        val speedCtx = LocalContext.current
+        val showSpeed = remember(com.example.clock.auto.CarStore.version) {
+            com.example.clock.auto.CarStore.speedVisible(speedCtx)
+        }
+        if (showSpeed && !showControls && !inPip) {
+            SpeedIndicator(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+        }
         // 왼쪽 위 '업무중' / 'Home': 등록한 직장·집 Wi-Fi 에 연결돼 있는 동안 (버튼을 숨긴 시계 화면에서)
         val place = rememberCurrentPlace()
         // 그 밑에 시간표 상황: "근무 중 · 본사 (~18:00)" / "다음: 3교시 영어 11:00 (25분 후)"
@@ -1108,6 +1122,12 @@ fun ClockScreen(
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 차량 연결 설정 창 ([🚗 차량 ▾] → 내 차 설정)
         if (com.example.clock.auto.CarUi.open && !inPip) CarDialog(onDismiss = { com.example.clock.auto.CarUi.open = false })
+        if (com.example.clock.auto.CarUi.find && !inPip) ParkingFindDialog(onDismiss = { com.example.clock.auto.CarUi.find = false })
+        if (com.example.clock.auto.WifiLogUi.open && !inPip) WifiLogDialog(onDismiss = { com.example.clock.auto.WifiLogUi.open = false })
+        if (com.example.clock.auto.WifiLogUi.nearby && !inPip) NearbyDialog(onDismiss = { com.example.clock.auto.WifiLogUi.nearby = false })
+        com.example.clock.auto.WifiLogUi.nameFor?.let { (bssid, ssid) ->
+            if (!inPip) WifiNameDialog(bssid, ssid, onDismiss = { com.example.clock.auto.WifiLogUi.nameFor = null })
+        }
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
         if (TimetableUi.open && !inPip) TimetableDialog(onDismiss = { TimetableUi.open = false })
         // 네이버 · 구글 · 카카오 일정표 창 ([시보·알람] → 각 일정표)
@@ -1345,6 +1365,10 @@ private fun CarMenu() {
     val context = LocalContext.current
     val car = remember(com.example.clock.auto.CarStore.version) { com.example.clock.auto.CarStore.load(context) }
     val parking = remember(com.example.clock.auto.CarStore.version) { com.example.clock.auto.CarStore.parking(context) }
+    // 속도 표시를 켤 때 위치 권한 (허용하면 속도 표시가 다시 그려지며 GPS 시작)
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        com.example.clock.auto.CarStore.save(context, com.example.clock.auto.CarStore.load(context))
+    }
     FlatMenuButton(
         button = {
             Icon(Icons.Filled.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1370,7 +1394,7 @@ private fun CarMenu() {
             text = {
                 Text(
                     if (parking == null) stringResource(R.string.car_parking_none)
-                    else stringResource(R.string.car_menu_parking, com.example.clock.auto.CarLink.timeText(parking.time)),
+                    else stringResource(R.string.car_menu_parking, com.example.clock.auto.CarLink.recordText(parking)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -1382,6 +1406,121 @@ private fun CarMenu() {
                     runCatching { context.startActivity(i) }
                         .onFailure { Toast.makeText(context, R.string.app_open_failed, Toast.LENGTH_SHORT).show() }
                 }
+            },
+        )
+        // 주차 위치 찾기: 지금 주변 Wi-Fi 와 주차 때 저장한 공유기 비교 (저장한 공유기가 있을 때만)
+        val savedWifi = parking?.wifi?.size ?: 0
+        val savedCells = parking?.cells?.size ?: 0
+        DropdownMenuItem(
+            text = {
+                Text(
+                    when {
+                        savedWifi > 0 && savedCells > 0 -> stringResource(R.string.car_find_menu_both, savedWifi, savedCells)
+                        savedWifi > 0 -> stringResource(R.string.car_find_menu_count, savedWifi)
+                        savedCells > 0 -> stringResource(R.string.car_find_menu_cells, savedCells)
+                        else -> stringResource(R.string.car_find_menu)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = savedWifi > 0 || savedCells > 0,
+            onClick = {
+                close()
+                com.example.clock.auto.CarUi.find = true
+            },
+        )
+        HorizontalDivider()
+        fun askLocationIfNeeded() {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
+        // ☑ 속도 표시 (수동): 지금 보이는지에 ✓. 누르면 끄기 / 켜기 (차 연결로 켜진 것을 끄면 이번 운행 동안만 꺼짐)
+        val speedOn = remember(com.example.clock.auto.CarStore.version) { com.example.clock.auto.CarStore.speedVisible(context, car) }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.speed_menu), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = { if (speedOn) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                close()
+                if (com.example.clock.auto.CarStore.toggleSpeed(context)) askLocationIfNeeded()
+            },
+        )
+        // ☑ 차에 연결되면 자동 표시 (기본 켜짐): 연결되면 켜지고 끊기면 꺼짐
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.speed_menu_auto), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = { if (car.speedInCar) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                close()
+                val on = !car.speedInCar
+                com.example.clock.auto.CarStore.save(context, car.copy(speedInCar = on))
+                if (on) askLocationIfNeeded()
+            },
+        )
+    }
+}
+
+/**
+ * [📶 Wi-Fi ▾] 버튼: 지금 연결된 공유기 (소재지 이름·연결 시각, 누르면 이름 넣기) / Wi-Fi 기록 보기 / ☑ 기록 켜기.
+ */
+@Composable
+private fun WifiMenu() {
+    val context = LocalContext.current
+    val v = com.example.clock.auto.WifiLog.version
+    FlatMenuButton(
+        button = {
+            Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.wifi_menu), style = MaterialTheme.typography.labelMedium)
+        },
+    ) { close ->
+        // 메뉴를 열 때 지금 상태로 기록을 맞춤 (앱이 꺼져 있던 사이의 변화)
+        LaunchedEffect(Unit) { com.example.clock.auto.WifiLog.check(context, exact = false) }
+        val current = remember(v) { com.example.clock.auto.WifiLog.sessions(context).lastOrNull { it.ongoing } }
+        val enabled = remember(v) { com.example.clock.auto.WifiLog.enabled(context) }
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (current == null) stringResource(R.string.wifi_menu_none)
+                    else stringResource(
+                        R.string.wifi_menu_current,
+                        com.example.clock.auto.WifiLog.nameOf(context, current.bssid).ifBlank { current.ssid.ifBlank { current.bssid } },
+                        java.time.format.DateTimeFormatter.ofPattern("a h:mm", java.util.Locale.KOREAN)
+                            .format(java.time.Instant.ofEpochMilli(current.start).atZone(java.time.ZoneId.systemDefault())),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = current != null,
+            onClick = {
+                close()
+                current?.let { com.example.clock.auto.WifiLogUi.nameFor = it.bssid to it.ssid }
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.wifi_menu_nearby), style = MaterialTheme.typography.bodyMedium) },
+            onClick = {
+                close()
+                com.example.clock.auto.WifiLogUi.nearby = true
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.wifi_menu_log), style = MaterialTheme.typography.bodyMedium) },
+            onClick = {
+                close()
+                com.example.clock.auto.WifiLogUi.open = true
+            },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.wifi_menu_enabled), style = MaterialTheme.typography.bodyMedium) },
+            trailingIcon = { if (enabled) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                close()
+                com.example.clock.auto.WifiLog.setEnabled(context, !enabled)
             },
         )
     }

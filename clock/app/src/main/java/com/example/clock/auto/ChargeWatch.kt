@@ -44,17 +44,25 @@ object ChargeWatch {
 
     private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
 
-    /** 설정대로 대기 서비스를 띄우거나 끔 (앱 시작·설정 저장·재부팅·지킴이 때). 서비스를 못 띄우면 예약 작업. */
+    /**
+     * 설정대로 대기 서비스를 띄우거나 끔 (앱 시작·설정 저장·재부팅·지킴이 때).
+     * 대기 서비스는 [충전 시작 때 시계 켜기] 또는 [Wi-Fi 기록] 이 켜져 있으면 돔 (Wi-Fi 기록: 앱이 살아 있어야 끊긴 순간을 앎).
+     * 충전 감지는 서비스를 못 띄우면 예약 작업으로.
+     */
     fun update(context: Context) {
         val js = scheduler(context) ?: return
-        if (!AutoStore.load(context).wakeOnCharge) {
+        val charge = AutoStore.load(context).wakeOnCharge
+        val wifi = WifiLog.enabled(context)
+        if (!charge && !wifi) {
             js.cancel(JOB_CHARGE)
             js.cancel(JOB_UNPLUG)
             ChargeWatchService.stop(context)
             return
         }
-        // 서비스가 돌고 있거나 새로 띄웠으면 예약 작업은 필요 없음 (둘 다 있으면 시계가 두 번 켜질 수 있음)
-        if (ChargeWatchService.running || ChargeWatchService.start(context)) {
+        // 이미 돌고 있으면 설정만 다시 읽게 (알림 문구·충전 감지 켜고 끄기), 아니면 새로 띄움
+        val ok = if (ChargeWatchService.running) ChargeWatchService.refresh(context) else ChargeWatchService.start(context)
+        // 서비스가 충전을 맡으면 예약 작업은 필요 없음 (둘 다 있으면 시계가 두 번 켜질 수 있음)
+        if (!charge || ok) {
             js.cancel(JOB_CHARGE)
             js.cancel(JOB_UNPLUG)
             return
@@ -95,8 +103,8 @@ class ChargeJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val ctx = applicationContext
         if (!AutoStore.load(ctx).wakeOnCharge) return false
-        // 그사이 대기 서비스가 떠 있으면 그쪽이 맡음
-        if (ChargeWatchService.running) return false
+        // 그사이 대기 서비스가 충전 감지를 맡았으면 그쪽이
+        if (ChargeWatchService.chargeActive) return false
         val plugged = ChargeWatch.plugged(ctx)
         Log.i(ChargeWatch.TAG, "작업 ${params.jobId} 실행: 전원 연결=$plugged")
         if (plugged && params.jobId == ChargeWatch.JOB_CHARGE) {
@@ -112,9 +120,11 @@ class ChargeJobService : JobService() {
 }
 
 /**
- * [충전 시작 때 시계 켜기] 대기 서비스: 상시 알림을 달고 "충전기 꽂힘" 방송을 받아 곧바로 시계 화면.
- * 시계가 이미 화면에 보이면 아무것도 안 함 (그때는 시계 화면이 배터리 화면을 10초 보여 주고 돌아옴, [Battery]).
- * 시스템이 정리해도 다시 띄움 (START_STICKY).
+ * 대기 서비스 (상시 알림): 이 앱 프로세스를 살려 두고
+ *  - [충전 시작 때 시계 켜기]: "충전기 꽂힘" 방송을 받아 곧바로 시계 화면.
+ *    시계가 이미 화면에 보이면 아무것도 안 함 (그때는 시계 화면이 배터리 화면을 10초 보여 주고 돌아옴, [Battery]).
+ *  - [Wi-Fi 기록]: Wi-Fi 연결·끊김을 그 순간에 받아 접속 시작·종료 시각을 정확히 ([WifiLog.watchLive]).
+ * 둘 다 꺼지면 멈춤. 시스템이 정리해도 다시 띄움 (START_STICKY).
  */
 class ChargeWatchService : Service() {
     private val receiver = object : BroadcastReceiver() {
@@ -129,28 +139,36 @@ class ChargeWatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!AutoStore.load(this).wakeOnCharge) {
+        val charge = AutoStore.load(this).wakeOnCharge
+        val wifi = WifiLog.enabled(this)
+        if (!charge && !wifi) {
             stopSelf()
             return START_NOT_STICKY
         }
         val ok = runCatching {
             ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, notification(this),
+                this, NOTIFICATION_ID, notification(this, charge, wifi),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
             )
         }.onFailure { Log.w(ChargeWatch.TAG, "대기 서비스 시작 실패 → 예약 작업으로", it) }.isSuccess
         if (!ok) {
             stopSelf()
-            ChargeWatch.scheduleCharge(applicationContext)
+            if (charge) ChargeWatch.scheduleCharge(applicationContext)
             return START_NOT_STICKY
         }
-        if (!registered) {
+        if (charge && !registered) {
             // 시스템 방송 (다른 앱이 보낼 수 없음). 앱 안에서만 받음
             ContextCompat.registerReceiver(
                 this, receiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             registered = true
+        } else if (!charge && registered) {
+            runCatching { unregisterReceiver(receiver) }
+            registered = false
         }
+        chargeActive = charge
+        // Wi-Fi 기록: 프로세스가 살아 있으므로 끊김 콜백이 늘 받힘
+        if (wifi) WifiLog.watchLive(applicationContext)
         running = true
         return START_STICKY
     }
@@ -159,6 +177,7 @@ class ChargeWatchService : Service() {
         if (registered) runCatching { unregisterReceiver(receiver) }
         registered = false
         running = false
+        chargeActive = false
         super.onDestroy()
     }
 
@@ -171,19 +190,30 @@ class ChargeWatchService : Service() {
         var running = false
             private set
 
+        /** 서비스가 충전 감지를 맡고 있는지. */
+        @Volatile
+        var chargeActive = false
+            private set
+
         /** 대기 서비스 띄우기. 지금 띄울 수 없으면 (백그라운드 시작 제한 등) false. */
         fun start(context: Context): Boolean = runCatching {
             ContextCompat.startForegroundService(context, Intent(context, ChargeWatchService::class.java))
         }.onFailure { Log.w(ChargeWatch.TAG, "대기 서비스를 띄울 수 없음", it) }.isSuccess
 
+        /** 돌고 있는 서비스가 설정을 다시 읽게 (포그라운드 서비스가 있는 앱은 백그라운드에서도 시작 가능). */
+        fun refresh(context: Context): Boolean = runCatching {
+            context.startService(Intent(context, ChargeWatchService::class.java))
+        }.onFailure { Log.w(ChargeWatch.TAG, "대기 서비스 갱신 실패", it) }.isSuccess
+
         fun stop(context: Context) {
             if (running) context.stopService(Intent(context, ChargeWatchService::class.java))
         }
 
-        /** 상시 알림: 조용히 (소리·진동 없음, 상태 표시줄 아이콘만). 누르면 시계 화면. */
-        private fun notification(context: Context): android.app.Notification {
+        /** 상시 알림: 조용히 (소리·진동 없음, 상태 표시줄 아이콘만). 누르면 시계 화면. 문구는 켜진 기능대로. */
+        private fun notification(context: Context, charge: Boolean, wifi: Boolean): android.app.Notification {
             val nm = context.getSystemService(NotificationManager::class.java)
-            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+            if (nm != null) {
+                // 이미 있어도 다시 만들면 이름만 바뀜 (사용자가 바꾼 중요도 등은 그대로)
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, context.getString(R.string.charge_watch_channel), NotificationManager.IMPORTANCE_MIN)
                         .apply { setShowBadge(false) },
@@ -197,7 +227,13 @@ class ChargeWatchService : Service() {
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(context.getString(R.string.charge_watch_title))
-                .setContentText(context.getString(R.string.charge_watch_text))
+                .setContentText(
+                    when {
+                        charge && wifi -> context.getString(R.string.charge_watch_text_both)
+                        charge -> context.getString(R.string.charge_watch_text)
+                        else -> context.getString(R.string.charge_watch_text_wifi)
+                    },
+                )
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setOngoing(true)
                 .setSilent(true)

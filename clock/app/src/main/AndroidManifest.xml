@@ -35,6 +35,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- 차량 연결: 주차할 때 주변 Wi-Fi 공유기 검색 (일반 권한, 묻지 않음) -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 폰 캘린더: 폰에 있는 캘린더 일정을 읽기만 함 (고르면 그때 물음) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -178,7 +180,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Waits for the charger to be plugged in and immediately shows the clock screen (bedside/desk clock). User-enabled setting with an ongoing notification." />
+                android:value="Waits for the charger to be plugged in and immediately shows the clock screen (bedside/desk clock), and records the exact start/end time of Wi-Fi connections for the user's Wi-Fi visit log. User-enabled settings with an ongoing notification." />
         </service>
         <!-- 위 서비스를 띄울 수 없을 때의 예비: "충전 중일 때 실행" 예약 작업 -->
         <service
