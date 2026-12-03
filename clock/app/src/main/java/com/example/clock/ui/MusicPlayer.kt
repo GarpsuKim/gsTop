@@ -76,11 +76,30 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private val context: Context get() = getApplication()
 
+    /** 재생 속도 · 구간 반복. 속도는 다음 곡에도 그대로, 구간은 곡이 바뀌면 지움. */
+    val tuner = PlaybackTuner(
+        position = ::positionMs,
+        duration = ::durationMs,
+        seek = ::seekTo,
+        applySpeed = { player?.let { mp -> if (prepared) applySpeed(mp) } },
+    )
+
+    /**
+     * 재생기에 [PlaybackTuner.speed] 적용. MediaPlayer 는 속도를 바꾸면 일시정지 중이어도 재생을 시작하므로
+     * 멈춰 있던 경우엔 다시 멈춤. 높낮이(음정)는 그대로.
+     */
+    private fun applySpeed(mp: MediaPlayer) {
+        val wasPlaying = mp.isPlaying
+        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(tuner.speed).setPitch(1f) }
+        if (!wasPlaying && mp.isPlaying) mp.pause()
+    }
+
     /** 새 곡 목록으로 바꾸고 첫 곡부터 재생. */
     fun play(uris: List<Uri>) {
         if (uris.isEmpty()) return
         SleepTimer.releaseSoundOff()
         tracks = uris.map { Track(it, displayName(it)) }
+        tuner.clearLoop() // 새 곡 목록: 구간 반복 지움 (속도는 그대로)
         startAt(0, failures = 0)
     }
 
@@ -115,6 +134,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 재생을 멈추고 곡 목록을 비운다. */
     fun stop() {
+        tuner.clearLoop()
         release()
         tracks = emptyList()
         isPlaying = false
@@ -147,6 +167,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             Toast.makeText(context, R.string.music_failed, Toast.LENGTH_SHORT).show()
             return
         }
+        if (i != index || failures > 0) tuner.clearLoop()
         index = i
         val mp = MediaPlayer()
         player = mp
@@ -163,6 +184,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 prepared = true
                 it.setVolume(volumeFactor, volumeFactor)
                 it.start()
+                if (tuner.speed != 1f) applySpeed(it)
                 isPlaying = true
             }
             mp.setOnCompletionListener { startAt((index + 1) % tracks.size, failures = 0) }
@@ -185,6 +207,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     private fun displayName(uri: Uri): String = queryDisplayName(context, uri)
 
     override fun onCleared() {
+        tuner.release()
         release()
         isPlaying = false
     }
@@ -231,6 +254,7 @@ fun MusicItems(music: MusicViewModel, onPick: () -> Unit, close: () -> Unit) {
                         onSeek = music::seekTo,
                     )
                 }
+                PlaybackTuningItems(music.tuner)
             }
             DropdownMenuItem(
                 text = { Text(stringResource(if (music.isPlaying) R.string.music_pause else R.string.music_play)) },

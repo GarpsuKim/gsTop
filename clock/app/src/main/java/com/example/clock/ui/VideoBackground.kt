@@ -66,6 +66,8 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
             exo = p
             p.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    // 다른 동영상으로 넘어가면 구간 반복은 지움 (같은 동영상 반복은 그대로)
+                    if (p.currentMediaItemIndex != currentIndex) tuner.clearLoop()
                     currentIndex = p.currentMediaItemIndex
                 }
             })
@@ -81,6 +83,7 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
         if (uris != current) {
             current = uris
             currentIndex = 0
+            tuner.clearLoop()
             p.setMediaItems(uris.map { MediaItem.fromUri(it) })
             p.prepare()
             p.playWhenReady = true
@@ -122,10 +125,21 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
         p.play()
     }
 
+    /** 재생 속도 · 구간 반복. 속도는 다음 동영상에도 그대로 (재생기가 기억). */
+    val tuner = PlaybackTuner(
+        position = ::positionMs,
+        duration = ::durationMs,
+        seek = { ms -> exo?.seekTo(ms) },
+        applySpeed = { s -> player.setPlaybackSpeed(s) },
+        // 길이 정보가 없는 파일 등은 위치 이동이 안 됨 (이동하면 처음으로 감) → 구간 반복 끔
+        canSeek = { exo?.isCurrentMediaItemSeekable == true },
+    )
+
     /** 배경(동영상)이 화면에 없을 때: 멈추고 목록 비우기. */
     fun clear() {
         if (current.isEmpty()) return
         current = emptyList()
+        tuner.clearLoop()
         exo?.run {
             stop()
             clearMediaItems()
@@ -141,6 +155,7 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        tuner.release()
         exo?.release()
         exo = null
     }
@@ -241,6 +256,7 @@ fun VideoBackgroundItems(
                     durationMs = vm::durationMs,
                     onSeek = vm::seekTo,
                 )
+                PlaybackTuningItems(vm.tuner)
             }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.video_pick), style = MaterialTheme.typography.bodyMedium) },
