@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 카메라 배경 ([배경 ▾] → 카메라): 카메라 영상을 화면에만 보여 줌 (저장·전송 안 함) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 다른 앱에서 공유받은 동영상 배경: 복사하지 않고 원본(갤러리의 동영상)을 앱을 다시 켜도 읽기 위해.
+         동영상을 처음 공유받을 때 물음 (거부하면 앱 안에 복사해서 재생) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- 위젯 두 번 누르기 → 긴급 연락처로 바로 전화 (거부하면 전화 앱에 번호만 띄움) -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- 시보: 매시 정각에 정확히 깨어나기 (시계 앱이라 USE_EXACT_ALARM, Android 12 이하는 SCHEDULE_EXACT_ALARM) -->
@@ -17,6 +21,8 @@
     <!-- 시보: 앱이 꺼져 있어도 연주 (미디어 재생 포그라운드 서비스 + 연주 중 CPU 유지) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 자동 기능 [충전 시작 때 시계 켜기]: 충전기를 꽂는 즉시 알기 위한 대기 서비스 (상시 알림) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 시보: 연주 중 알림 ([정지] 버튼). 거부해도 시보는 울림 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -100,6 +106,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- 갤러리 등에서 사진·동영상을 "공유 → 시계" 로 보내면 곧바로 배경
+                 (사진 1장 = 배경 사진, 여러 장 = 슬라이드쇼, 동영상 = 소리 켜고 재생) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- 파일 앱 등에서 "다음으로 열기 → 시계": 사진·동영상 = 곧바로 배경, 음악 = 바로 재생 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
         </activity>
 
         <!-- 시보: 정각 알람 수신 (우리 앱만 보냄) -->
@@ -148,7 +171,16 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- 자동 기능 [충전 시작 때 시계 켜기]: "충전 중일 때 실행" 예약 작업 (상시 감시 없음) -->
+        <!-- 자동 기능 [충전 시작 때 시계 켜기]: 대기 서비스 (상시 알림, "충전기 꽂힘" 방송을 받아 곧바로 시계 화면) -->
+        <service
+            android:name=".auto.ChargeWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for the charger to be plugged in and immediately shows the clock screen (bedside/desk clock). User-enabled setting with an ongoing notification." />
+        </service>
+        <!-- 위 서비스를 띄울 수 없을 때의 예비: "충전 중일 때 실행" 예약 작업 -->
         <service
             android:name=".auto.ChargeJobService"
             android:exported="false"

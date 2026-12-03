@@ -9,11 +9,15 @@ import com.example.clock.R
  * 가로 화면 = 左/右, 세로 화면 = 上/下.
  */
 // 순서 = 설정 저장값(ordinal). 새 항목은 끝에 추가할 것.
-enum class SplitSide(@StringRes val label: Int) {
-    Left(R.string.split_left),
-    Right(R.string.split_right),
-    Top(R.string.split_top),
-    Bottom(R.string.split_bottom);
+enum class SplitSide(
+    @StringRes val label: Int,
+    /** [화면] → [상하 분할 ›] 세부 목록의 "앱 목록 (시계 위)" 등. */
+    @StringRes val appListLabel: Int,
+) {
+    Left(R.string.split_left, R.string.split_applist_left),
+    Right(R.string.split_right, R.string.split_applist_right),
+    Top(R.string.split_top, R.string.split_applist_top),
+    Bottom(R.string.split_bottom, R.string.split_applist_bottom);
 
     /** 화면을 돌렸을 때 맞는 자리로: 가로 ↔ 세로 (左 ↔ 上, 右 ↔ 下). */
     fun forOrientation(landscape: Boolean): SplitSide = when {

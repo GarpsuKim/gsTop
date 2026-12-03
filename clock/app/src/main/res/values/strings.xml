@@ -127,6 +127,23 @@
     <string name="split_right">右 분할</string>
     <string name="split_top">上 분할</string>
     <string name="split_bottom">下 분할</string>
+    <!-- [화면] → 분할 → 세부 메뉴 (옆 절반에 띄울 앱) -->
+    <string name="split_app_calculator">계산기</string>
+    <string name="split_app_memo">메모장</string>
+    <string name="split_app_recorder">녹음기</string>
+    <string name="split_app_gallery">갤러리</string>
+    <string name="split_axis_tb">상하 분할</string>
+    <string name="split_axis_lr">좌우 분할</string>
+    <string name="split_applist_top">앱 목록 (시계 위)</string>
+    <string name="split_applist_bottom">앱 목록 (시계 아래)</string>
+    <string name="split_applist_left">앱 목록 (시계 왼쪽)</string>
+    <string name="split_applist_right">앱 목록 (시계 오른쪽)</string>
+    <string name="split_app_not_found">%1$s 앱을 찾을 수 없습니다</string>
+    <!-- [모드] → Hide (시계 반투명) -->
+    <string name="hide_clock">Hide</string>
+    <!-- 다른 앱에서 곧바로 받은 사진·동영상 -->
+    <string name="share_video_preparing">동영상을 배경으로 준비하는 중…</string>
+    <string name="share_unsupported">사진·동영상·음악 파일만 받을 수 있습니다</string>
     <string name="split_exit">분할 해제</string>
     <string name="app_open_failed">앱을 열 수 없습니다</string>
     <string name="app_search_hint">앱 검색 (초성도 됨)</string>
@@ -404,7 +421,42 @@
     <string name="auto_wake_wifi">Wi-Fi 연결 때 시계 켜기</string>
     <string name="auto_wake_wifi_desc">아무 Wi-Fi 에나 연결되면 앱이 꺼져 있어도 시계 화면을 켬 (시계가 이미 보이면 그대로)</string>
     <string name="auto_wake_charge">충전 시작 때 시계 켜기</string>
-    <string name="auto_wake_charge_desc">충전기를 꽂으면 시계 화면을 켬 (시스템 예약 작업이라 보통 수 초 ~ 1~2분 뒤, 같은 충전 중에는 한 번만)</string>
+    <string name="auto_wake_charge_desc">충전기를 꽂으면 곧바로 시계 화면을 켬 (켜 두는 동안 알림창에 "시계 대기 중" 알림이 늘 있음)</string>
+    <!-- 차량 연결 ([🚗 차량 ▾]) -->
+    <string name="car_menu">차량</string>
+    <string name="car_menu_register">내 차 등록…</string>
+    <string name="car_menu_settings_named">내 차: %1$s</string>
+    <string name="car_menu_parking">주차 위치 보기 (%1$s)</string>
+    <string name="car_title">차량 연결</string>
+    <string name="car_connected">🚗 내 차에 연결됨</string>
+    <string name="car_my_car">내 차</string>
+    <string name="car_my_car_desc">차량 오디오(블루투스)를 고르세요. 먼저 폰 설정에서 차와 페어링해 두어야 목록에 나옵니다. 앱이 꺼져 있어도 연결·끊김을 알아챕니다.</string>
+    <string name="car_bt_device">차량 오디오 (블루투스)</string>
+    <string name="car_on_connect">연결되면</string>
+    <string name="car_show_clock">시계 화면 켜기</string>
+    <string name="car_show_clock_desc">차에 연결되면 시계 화면 + "내 차에 연결됨" 안내</string>
+    <string name="car_play_music">음악 재생</string>
+    <string name="car_play_music_desc">고른 곡을 재생 (여러 곡이면 차례로, 차 스피커로 나옴)</string>
+    <string name="car_open_app">열 앱</string>
+    <string name="car_open_app_desc">차에 연결되면 이 앱을 엶 (내비·음악 앱 등)</string>
+    <string name="car_on_disconnect">끊기면 (주차)</string>
+    <string name="car_parking">주차 위치 기억</string>
+    <string name="car_parking_desc">차에서 내려 연결이 끊기면 시각·위치를 기억하고 알림 (누르면 지도)</string>
+    <string name="car_parking_none">주차 기록 없음</string>
+    <string name="car_parking_last">마지막 주차: %1$s</string>
+    <string name="car_parking_last_no_location">마지막 주차: %1$s (위치 모름)</string>
+    <string name="car_parking_show">지도에서 주차 위치 보기</string>
+    <string name="car_parking_channel">주차 위치</string>
+    <string name="car_parking_title">🅿️ 주차 %1$s</string>
+    <string name="car_parking_text">눌러서 지도에서 주차 위치 보기</string>
+    <string name="car_parking_no_location">위치를 얻지 못했어요 (위치 권한 "항상 허용"·위치 켜기 확인)</string>
+    <string name="car_perm_bluetooth">블루투스 (내 차)</string>
+    <string name="car_perm_overlay">다른 앱 위에 표시 (시계 화면 열기)</string>
+    <string name="car_perm_location">위치 "항상 허용" (주차 위치)</string>
+    <string name="car_perm_hint">블루투스 = 내 차 목록·연결 알기, 다른 앱 위에 표시 = 앱이 꺼져 있을 때 시계 화면 열기, 위치 = 주차 위치</string>
+    <string name="charge_watch_channel">충전 대기 (충전 시작 때 시계 켜기)</string>
+    <string name="charge_watch_title">시계 대기 중</string>
+    <string name="charge_watch_text">충전기를 꽂으면 시계가 바로 켜집니다</string>
     <string name="auto_wake_boot">부팅 때 시계 켜기</string>
     <string name="auto_wake_boot_desc">폰을 켜고 잠금을 풀면 시계 화면을 켬 (알람·감시는 이 스위치와 상관없이 늘 다시 맞춤)</string>
     <string name="auto_boot_hello">🔄 폰이 켜졌습니다</string>

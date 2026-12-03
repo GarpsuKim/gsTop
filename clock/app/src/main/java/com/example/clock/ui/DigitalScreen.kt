@@ -401,9 +401,9 @@ internal fun ScrollingContent(
         val frontLayer = rememberGraphicsLayer()
         val sideLayer = rememberGraphicsLayer()
 
-        // 스크롤을 끄면 가운데로
-        LaunchedEffect(scroll) {
-            if (scroll == DigitalScroll.Off) {
+        // 스크롤을 끄면 가운데로. 스크롤이 꺼진 채로 끌었다 놓았을 때도 (경고 창에서 [취소] 등) 가운데로 돌아옴
+        LaunchedEffect(scroll, dragging) {
+            if (scroll == DigitalScroll.Off && !dragging) {
                 x = Float.NaN
                 y = Float.NaN
             }

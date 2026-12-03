@@ -22,9 +22,15 @@ import androidx.compose.material.icons.filled.NoPhotography
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.HorizontalSplit
 import androidx.compose.material.icons.filled.VerticalSplit
 import com.example.clock.split.SplitSide
+import com.example.clock.split.SplitApp
+import com.example.clock.split.launchSplitApp
 import kotlin.math.abs
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -184,6 +190,7 @@ private const val KEY_CAMERA_BG = "camera_bg"
 private const val KEY_VIDEO_URIS = "video_uris"
 private const val KEY_VIDEO_SOUND = "video_sound"
 private const val KEY_VIDEO_REPEAT = "video_repeat"
+private const val KEY_VIDEO_FIT = "video_fit"
 private const val KEY_IMAGE_REPEAT = "image_repeat"
 private const val KEY_POWER_MODE = "power_mode"
 private const val KEY_BLACK_TRANSPARENCY = "black_transparency"
@@ -198,6 +205,8 @@ private const val KEY_TICK_STYLE = "tick_style"
 private const val KEY_DIAL_NUMBER_SIZE = "dial_number_size"
 private const val KEY_DIGITAL_TEXT_SIZE = "digital_text_size"
 private const val KEY_TILT_DEPTH = "tilt_depth"
+private const val KEY_HIDE_CLOCK = "hide_clock"
+private const val KEY_HIDE_TRANSPARENCY = "hide_transparency"
 private const val KEY_TICK_LENGTH = "tick_length"
 private const val KEY_BATTERY_DISPLAY = "battery_display"
 private const val KEY_BATTERY_FULL = "battery_full_alert"
@@ -342,6 +351,11 @@ data class ClockSettings(
     val videoSound: Boolean = true,
     /** true = 목록 전체 무한 반복, false = 한 번씩만 재생하고 마지막 화면에서 멈춤. */
     val videoRepeat: Boolean = true,
+    /**
+     * true = 동영상 전체가 보이게 (비율 유지, 남는 위아래·좌우는 검은 띠): 다른 앱에서 곧바로 받은 동영상.
+     * false = 화면을 꽉 채움 (넘치는 부분은 잘림): [배경] 메뉴에서 고른 동영상.
+     */
+    val videoFit: Boolean = false,
     /** 이미지 슬라이드쇼: true = 무한 반복, false = 한 번씩만 보여주고 마지막 사진에서 멈춤. */
     val imageRepeat: Boolean = true,
     /** 고급 모드(기본) / 전원 절약 모드. */
@@ -385,6 +399,13 @@ data class ClockSettings(
     val nightColor: NightColor = NightColor.Pink,
     val nightBrightness: NightBrightness = NightBrightness.Normal,
     val nightOffTimer: NightOffTimer = NightOffTimer.Never,
+    /**
+     * Hide ([모드] → 4번째 항목, 켜기·끄기): 시계를 반투명으로 ([hideTransparency]).
+     * 디지털 = 날짜·시분초 글자, 아날로그·하이브리드 = 시계 본체(시계판·숫자·바늘). 배경·애니메이션은 그대로.
+     */
+    val hideClock: Boolean = false,
+    /** Hide 켰을 때 시계의 투명도 0 ~ 0.5 (0 = 그대로, 0.5 = 반투명). [모드] → Hide 아래 슬라이더. */
+    val hideTransparency: Float = HIDE_MAX_TRANSPARENCY,
 ) {
     /** 이미지·동영상·인터넷 배경이 모두 꺼진 검은 배경인지. */
     val isBlackBackground: Boolean
@@ -471,6 +492,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         videoUris = p.getString(KEY_VIDEO_URIS, "").orEmpty().lines().filter { it.isNotBlank() },
         videoSound = p.getBoolean(KEY_VIDEO_SOUND, d.videoSound),
         videoRepeat = p.getBoolean(KEY_VIDEO_REPEAT, d.videoRepeat),
+        videoFit = p.getBoolean(KEY_VIDEO_FIT, d.videoFit),
         imageRepeat = p.getBoolean(KEY_IMAGE_REPEAT, d.imageRepeat),
         powerMode = PowerMode.entries.getOrElse(p.getInt(KEY_POWER_MODE, d.powerMode.ordinal)) { d.powerMode },
         blackTransparency = p.getFloat(KEY_BLACK_TRANSPARENCY, d.blackTransparency).coerceIn(0f, 1f),
@@ -486,6 +508,8 @@ fun loadClockSettings(context: Context): ClockSettings {
         dialNumberSize = DialNumberSize.entries.getOrElse(p.getInt(KEY_DIAL_NUMBER_SIZE, d.dialNumberSize.ordinal)) { d.dialNumberSize },
         digitalTextSize = DigitalTextSize.entries.getOrElse(p.getInt(KEY_DIGITAL_TEXT_SIZE, d.digitalTextSize.ordinal)) { d.digitalTextSize },
         tiltDepth = TiltDepth.entries.getOrElse(p.getInt(KEY_TILT_DEPTH, d.tiltDepth.ordinal)) { d.tiltDepth },
+        hideClock = p.getBoolean(KEY_HIDE_CLOCK, d.hideClock),
+        hideTransparency = p.getFloat(KEY_HIDE_TRANSPARENCY, d.hideTransparency).coerceIn(0f, HIDE_MAX_TRANSPARENCY),
         batteryDisplay = BatteryDisplay.entries.getOrElse(p.getInt(KEY_BATTERY_DISPLAY, d.batteryDisplay.ordinal)) { d.batteryDisplay },
         batteryFullAlert = BatteryFullAlert.entries.getOrElse(p.getInt(KEY_BATTERY_FULL, d.batteryFullAlert.ordinal)) { d.batteryFullAlert },
         batteryUnplugAlert = p.getBoolean(KEY_BATTERY_UNPLUG, d.batteryUnplugAlert),
@@ -512,6 +536,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putString(KEY_VIDEO_URIS, s.videoUris.joinToString("\n"))
         putBoolean(KEY_VIDEO_SOUND, s.videoSound)
         putBoolean(KEY_VIDEO_REPEAT, s.videoRepeat)
+        putBoolean(KEY_VIDEO_FIT, s.videoFit)
         putBoolean(KEY_IMAGE_REPEAT, s.imageRepeat)
         putInt(KEY_POWER_MODE, s.powerMode.ordinal)
         putFloat(KEY_BLACK_TRANSPARENCY, s.blackTransparency)
@@ -527,6 +552,8 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putInt(KEY_DIAL_NUMBER_SIZE, s.dialNumberSize.ordinal)
         putInt(KEY_DIGITAL_TEXT_SIZE, s.digitalTextSize.ordinal)
         putInt(KEY_TILT_DEPTH, s.tiltDepth.ordinal)
+        putBoolean(KEY_HIDE_CLOCK, s.hideClock)
+        putFloat(KEY_HIDE_TRANSPARENCY, s.hideTransparency)
         putInt(KEY_BATTERY_DISPLAY, s.batteryDisplay.ordinal)
         putInt(KEY_BATTERY_FULL, s.batteryFullAlert.ordinal)
         putBoolean(KEY_BATTERY_UNPLUG, s.batteryUnplugAlert)
@@ -564,6 +591,8 @@ fun ClockScreen(
     onSplitChange: ((SplitSide?) -> Unit)? = null,
     /** 시스템 화면 분할로 다른 앱과 나란히 떠 있는지 ([화면분할] 메뉴에 [분할 해제] 만). */
     inSystemSplit: Boolean = false,
+    /** 시스템 화면 분할 중 시계 창이 놓인 자리 (스와이프 방향 판단용, 모르면 null). */
+    systemSplitSide: () -> SplitSide? = { null },
 ) {
     val theme = settings.theme
     var now by remember { mutableStateOf(LocalTime.now()) }
@@ -755,6 +784,7 @@ fun ClockScreen(
     val latestLandscape by rememberUpdatedState(screenLandscape)
     val latestSplit by rememberUpdatedState(split)
     val latestSystemSplit by rememberUpdatedState(inSystemSplit)
+    val latestSystemSide by rememberUpdatedState(systemSplitSide)
 
     // OLED 번인 방지: 3분마다 시계 화면 전체를 4dp 씩 옮김 (가운데 → 8방향, 27분에 한 바퀴. 눈에 거의 안 띔)
     var burnInStep by remember { mutableIntStateOf(0) }
@@ -821,7 +851,9 @@ fun ClockScreen(
                             abs(dy) > abs(dx) && dy >= minPx -> SwipeDir.Down
                             else -> null
                         } ?: continue
-                        when (val action = swipeAction(dir, latestSplit, latestSystemSplit, latestLandscape)) {
+                        // 시스템 분할 중에는 시계 창이 놓인 자리를 자체 분할 자리처럼 봄 (시계 쪽 = 앱 종료, 상대 앱 쪽 = 분할 해제)
+                        val splitNow = latestSplit ?: if (latestSystemSplit) latestSystemSide() else null
+                        when (val action = swipeAction(dir, splitNow, latestSystemSplit, latestLandscape)) {
                             SwipeAction.None -> {}
                             SwipeAction.Exit -> {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -876,6 +908,8 @@ fun ClockScreen(
                 dateColor = settings.digitalDateColor,
                 modifier = Modifier
                     .fillMaxSize()
+                    // Hide: 날짜·시분초 글자를 반투명으로
+                    .then(if (settings.hideClock) Modifier.graphicsLayer { alpha = 1f - settings.hideTransparency } else Modifier)
                     .padding(DialPadding),
             )
         } else {
@@ -891,6 +925,10 @@ fun ClockScreen(
                 ModeMenu(
                     mode = settings.mode,
                     onModeChange = { onSettingsChange(settings.copy(mode = it)) },
+                    hide = settings.hideClock,
+                    onHideChange = { onSettingsChange(settings.copy(hideClock = it)) },
+                    hideTransparency = settings.hideTransparency,
+                    onHideTransparencyChange = { onSettingsChange(settings.copy(hideTransparency = it)) },
                     onReset = { onSettingsChange(ClockSettings()) },
                     onUserRegister = { userDialog = true },
                     onBackup = { backupOpen = true },
@@ -911,6 +949,8 @@ fun ClockScreen(
                     systemSplit = inSystemSplit,
                     onSplitChange = if (inPip) null else onSplitChange,
                 )
+                // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
+                if (!inPip) CarMenu()
             }
         }
 
@@ -1066,6 +1106,8 @@ fun ClockScreen(
         if (!inPip) ChimeHourPopup()
         // 자동 기능 설정 창 ([시보·알람] → 자동 기능)
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
+        // 차량 연결 설정 창 ([🚗 차량 ▾] → 내 차 설정)
+        if (com.example.clock.auto.CarUi.open && !inPip) CarDialog(onDismiss = { com.example.clock.auto.CarUi.open = false })
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
         if (TimetableUi.open && !inPip) TimetableDialog(onDismiss = { TimetableUi.open = false })
         // 네이버 · 구글 · 카카오 일정표 창 ([시보·알람] → 각 일정표)
@@ -1092,6 +1134,9 @@ fun ClockScreen(
     }
 }
 
+/** Hide 투명도 슬라이더의 최대값 (50%). 기본값도 이것. */
+internal const val HIDE_MAX_TRANSPARENCY = 0.5f
+
 /** 한 손가락 스와이프로 볼 최소 이동 거리 (이보다 짧으면 아무 일 없음). */
 private val SwipeMin = 100.dp
 
@@ -1116,7 +1161,8 @@ private sealed interface SwipeAction {
  *  - 上 시계: ↑ 앱 종료, ↓ 분할 해제      - 下 시계: ↓ 앱 종료, ↑ 분할 해제
  *  - 분할 방향과 직각인 스와이프 (예: 左 시계에서 ↑): 아무 일 없음
  *
- * 시스템 분할 중 (다른 앱과 나란히, 앱이 직접 나누거나 풀 수 없음): 분할 안 됨 때의 "앱 종료" 방향만 동작.
+ * 시스템 분할 중 (다른 앱과 나란히): 시계 창이 놓인 자리를 [split] 으로 받아 자체 분할과 같은 규칙
+ *  (시계 쪽 = 앱 종료, 상대 앱 쪽 = 분할 해제 → 시계만 전체 화면). 자리를 모르면 "앱 종료" 방향만 동작.
  */
 private fun swipeAction(dir: SwipeDir, split: SplitSide?, systemSplit: Boolean, landscape: Boolean): SwipeAction {
     if (split != null) {
@@ -1172,6 +1218,37 @@ private fun ScreenMenu(
             Text(stringResource(R.string.screen_menu), style = MaterialTheme.typography.labelMedium)
         },
     ) { close ->
+        // false = 처음 목록, true = [상하 분할 ›] (가로: [좌우 분할 ›]) 의 세부 목록. 목록을 닫으면 처음으로
+        var picking by remember { mutableStateOf(false) }
+        if (picking && onSplitChange != null) {
+            val axisLabel = if (landscape) R.string.split_axis_lr else R.string.split_axis_tb
+            // 맨 위: [← 상하 분할] → 처음 목록으로
+            DropdownMenuItem(
+                text = { Text(stringResource(axisLabel), style = MaterialTheme.typography.titleSmall) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = { picking = false },
+            )
+            HorizontalDivider(Modifier.padding(bottom = 4.dp))
+            // 계산기·메모장·녹음기·갤러리: 폰이 새로 연 앱을 늘 아래(가로: 오른쪽)에 놓으므로 시계 자리는 고를 수 없음
+            // → 시계를 위(왼쪽)로 자체 분할한 뒤 그 앱을 시스템 화면 분할로 시계 옆에 엶 (앱 목록에서 앱을 고를 때와 같음)
+            val clockFirst = SplitSide.sides(landscape).first()
+            SplitApp.entries.forEach { app ->
+                MenuItem(app.label) {
+                    close()
+                    onSplitChange(clockFirst)
+                    launchSplitApp(context, app, clockFirst)
+                }
+            }
+            // 앱 목록: 우리 앱이 직접 나누므로 시계 자리를 고를 수 있음 (위/아래, 가로: 왼쪽/오른쪽)
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            SplitSide.sides(landscape).forEach { side ->
+                MenuItem(side.appListLabel) {
+                    close()
+                    onSplitChange(side)
+                }
+            }
+            return@FlatMenuButton
+        }
         if (onEnterPip != null) {
             MenuItem(R.string.pip, Icons.Filled.PictureInPictureAlt) {
                 close()
@@ -1183,19 +1260,22 @@ private fun ScreenMenu(
                 // 이미 분할됨 → [분할 해제] 만
                 MenuItem(R.string.split_exit, splitIcon) {
                     close()
+                    // 자체 분할·시스템 분할 모두: 분할을 풀고 시계만 전체 화면으로 (시스템 분할은 MainActivity 가 처리)
                     onSplitChange(null)
-                    // 시스템 분할은 앱이 직접 풀 수 없음 → 방법 안내
-                    if (systemSplit) {
-                        Toast.makeText(context, R.string.split_system_exit_hint, Toast.LENGTH_LONG).show()
-                    }
                 }
             } else {
-                SplitSide.sides(landscape).forEach { side ->
-                    MenuItem(side.label, splitIcon) {
-                        close()
-                        onSplitChange(side)
-                    }
-                }
+                // [상하 분할 ›] (가로: [좌우 분할 ›]) → 세부 목록: 계산기 · 메모장 · 녹음기 · 갤러리 · 앱 목록 (시계 위/아래)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(if (landscape) R.string.split_axis_lr else R.string.split_axis_tb),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    leadingIcon = { Icon(splitIcon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = { picking = true },
+                )
             }
         }
         // ── 수면등 / 손전등 ──
@@ -1257,8 +1337,60 @@ private fun MenuItem(
 }
 
 /**
+ * [🚗 차량 ▾] 버튼: 내 차 (이름, 누르면 설정 창) / 주차 위치 보기 (마지막 주차 시각, 위치가 있을 때).
+ * 내 차를 등록하지 않았으면 버튼 이름 옆에 아무것도 없고, 등록하면 차 이름.
+ */
+@Composable
+private fun CarMenu() {
+    val context = LocalContext.current
+    val car = remember(com.example.clock.auto.CarStore.version) { com.example.clock.auto.CarStore.load(context) }
+    val parking = remember(com.example.clock.auto.CarStore.version) { com.example.clock.auto.CarStore.parking(context) }
+    FlatMenuButton(
+        button = {
+            Icon(Icons.Filled.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.car_menu), style = MaterialTheme.typography.labelMedium)
+        },
+    ) { close ->
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (car.registered) stringResource(R.string.car_menu_settings_named, car.btName)
+                    else stringResource(R.string.car_menu_register),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            leadingIcon = { Icon(Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                close()
+                com.example.clock.auto.CarUi.open = true
+            },
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (parking == null) stringResource(R.string.car_parking_none)
+                    else stringResource(R.string.car_menu_parking, com.example.clock.auto.CarLink.timeText(parking.time)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            leadingIcon = { Icon(Icons.Filled.LocalParking, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = parking?.hasLocation == true,
+            onClick = {
+                close()
+                parking?.let { com.example.clock.auto.CarLink.mapIntent(it) }?.let { i ->
+                    runCatching { context.startActivity(i) }
+                        .onFailure { Toast.makeText(context, R.string.app_open_failed, Toast.LENGTH_SHORT).show() }
+                }
+            },
+        )
+    }
+}
+
+/**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  아날로그 / 하이브리드 / 디지털 (지금 값에 ✓)
+ *  Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 투명도 50%로. 이것만 눌러도 목록이 닫히지 않음
  *  ── 구분선 ──
  *  초기화 → 확인 창 → [초기화] 를 누르면 모든 설정(표시 방식, 테마, 애니메이션, 초침, 글자색,
  *    굵게, 네온사인, 스크롤, 배경 사진 …)을 처음 상태로. 배경 사진 파일도 지운다.
@@ -1272,6 +1404,10 @@ private fun MenuItem(
 private fun ModeMenu(
     mode: DisplayMode,
     onModeChange: (DisplayMode) -> Unit,
+    hide: Boolean,
+    onHideChange: (Boolean) -> Unit,
+    hideTransparency: Float,
+    onHideTransparencyChange: (Float) -> Unit,
     onReset: () -> Unit,
     onUserRegister: () -> Unit,
     onBackup: () -> Unit,
@@ -1292,6 +1428,30 @@ private fun ModeMenu(
             MenuItem(m.label, checked = m == mode) {
                 close()
                 onModeChange(m)
+            }
+        }
+        // 4번째: Hide 켜기·끄기 (시계를 반투명으로). 켜면 ✓, 누른 뒤에도 목록은 열린 채로
+        MenuItem(R.string.hide_clock, Icons.Filled.VisibilityOff, checked = hide) {
+            onHideChange(!hide)
+        }
+        // Hide 켜져 있으면 바로 아래에 투명도 슬라이더 0 ~ 50% (끄는 동안 시계에 바로 반영, 목록은 열린 채로)
+        if (hide) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.material3.Slider(
+                    value = hideTransparency,
+                    onValueChange = { onHideTransparencyChange(it.coerceIn(0f, HIDE_MAX_TRANSPARENCY)) },
+                    valueRange = 0f..HIDE_MAX_TRANSPARENCY,
+                    modifier = Modifier.width(160.dp),
+                )
+                Text(
+                    "${(hideTransparency * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -1957,7 +2117,13 @@ private fun AnalogClockArea(
                 wallBounce = true, // 시계판: 가로 화면 좌우·세로 화면 상하는 벽에 닿는 순간 핑퐁
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Box(Modifier.size(fullSize), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(fullSize)
+                        // Hide: 시계 본체(시계판·숫자·바늘·글자)를 반투명으로. 뒤의 애니메이션은 그대로
+                        .then(if (settings.hideClock) Modifier.graphicsLayer { alpha = 1f - settings.hideTransparency } else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
                     if (outsideNumbers) {
                         DialNumberLayer(style, settings.dialNumbers, outside = true, sizeScale = numberScale, modifier = Modifier.size(fullSize))
                     }
@@ -2559,8 +2725,16 @@ internal fun exclusiveBackground(old: ClockSettings, new: ClockSettings, context
         videoOn -> new.copy(cameraBg = CameraBg.Off, backgroundVersion = 0L, webUrl = "")
         imageOn -> new.copy(cameraBg = CameraBg.Off, videoUris = emptyList(), webUrl = "")
         webOn -> new.copy(cameraBg = CameraBg.Off, videoUris = emptyList(), backgroundVersion = 0L)
-        else -> return new
+        else -> return new.also { clearDroppedSharedVideo(old, it, context) }
     }
     if (old.backgroundVersion != 0L && r.backgroundVersion == 0L) BackgroundStore.clear(context)
+    clearDroppedSharedVideo(old, r, context)
     return r
+}
+
+/** 다른 앱에서 받아 복사해 둔 동영상을 더는 쓰지 않으면 (끄기·다른 배경·다른 동영상) 복사본을 지움. */
+private fun clearDroppedSharedVideo(old: ClockSettings, new: ClockSettings, context: android.content.Context) {
+    if (old.videoUris.any(SharedVideoStore::isShared) && new.videoUris.none(SharedVideoStore::isShared)) {
+        SharedVideoStore.clear(context)
+    }
 }

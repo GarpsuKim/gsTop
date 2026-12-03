@@ -146,7 +146,10 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** 화면 전체를 꽉 채우는 동영상 배경 (컨트롤 없음). */
+/**
+ * 동영상 배경 (컨트롤 없음). [fit] = true 면 동영상 전체가 보이게 (위아래·좌우가 잘리지 않음, 남는 곳은 검은 띠),
+ * false 면 비율 유지하며 화면을 꽉 채움 (넘치는 부분은 잘림).
+ */
 @Composable
 fun VideoBackground(
     vm: VideoBackgroundViewModel,
@@ -154,6 +157,7 @@ fun VideoBackground(
     sound: Boolean,
     repeat: Boolean,
     modifier: Modifier = Modifier,
+    fit: Boolean = false,
 ) {
     LaunchedEffect(uris, sound, repeat) { vm.setPlaylist(uris, sound, repeat) }
     AndroidView(
@@ -161,6 +165,13 @@ fun VideoBackground(
         factory = { ctx ->
             (LayoutInflater.from(ctx).inflate(R.layout.background_player_view, null) as PlayerView).apply {
                 player = vm.player
+            }
+        },
+        update = {
+            it.resizeMode = if (fit) {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            } else {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
         },
         onRelease = { it.player = null },
@@ -192,7 +203,7 @@ fun rememberVideoPicker(settings: ClockSettings, onSettingsChange: (ClockSetting
             Toast.makeText(context, R.string.video_failed, Toast.LENGTH_SHORT).show()
         } else {
             // 동영상을 고르면 그보다 위에 있는 인터넷 배경은 끔 (고른 동영상이 바로 보이게)
-            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), webUrl = ""))
+            latestOnChange(latestSettings.copy(videoUris = kept.map(Uri::toString), webUrl = "", videoFit = false))
         }
     }
     return remember(picker) { { picker.launch(arrayOf("video/*")) } }
@@ -295,4 +306,53 @@ fun VideoBackgroundItems(
                 },
             )
     }
+}
+
+/**
+ * 다른 앱에서 곧바로 받은 동영상의 복사본 (앱 안 저장소 files/shared_videos/번호/원래이름).
+ * "사진 및 동영상" 권한이 없거나 갤러리 밖(다른 앱 전용) 주소일 때만 씀: 공유받은 주소의 임시 권한은
+ * 앱을 다시 켜면 사라져서 복사해 둠. 새로 받으면 이전 복사본은 지움.
+ * 동영상 배경을 끄거나 다른 동영상·배경으로 바꾸면 [exclusiveBackground] 가 지움.
+ */
+object SharedVideoStore {
+    private const val DIR = "shared_videos"
+
+    private fun dir(context: android.content.Context) = java.io.File(context.filesDir, DIR)
+
+    /** 이 동영상 주소가 복사본인지. */
+    fun isShared(uri: String): Boolean = uri.startsWith("file:") && uri.contains("/$DIR/")
+
+    fun clear(context: android.content.Context) {
+        runCatching { dir(context).deleteRecursively() }
+    }
+
+    /** [uris] 를 복사하고 복사본 파일 목록을 돌려줌 (하나도 못 하면 빈 목록, 이전 복사본은 그대로). */
+    suspend fun copy(context: android.content.Context, uris: List<Uri>): List<java.io.File> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val tmp = java.io.File(context.filesDir, DIR + "_new").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            val resolver = context.contentResolver
+            val names = mutableListOf<String>() // "번호/이름.확장자"
+            uris.forEachIndexed { i, uri ->
+                runCatching {
+                    val ext = android.webkit.MimeTypeMap.getSingleton()
+                        .getExtensionFromMimeType(resolver.getType(uri)) ?: "mp4"
+                    val base = queryDisplayName(context, uri).ifBlank { "video" }
+                        .replace(Regex("[\\/:*?\"<>|\n]"), "_")
+                    val rel = "$i/$base.$ext"
+                    val f = java.io.File(tmp, rel).apply { parentFile?.mkdirs() }
+                    resolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
+                    names += rel
+                }.onFailure { java.io.File(tmp, i.toString()).deleteRecursively() }
+            }
+            if (names.isEmpty()) {
+                tmp.deleteRecursively()
+                return@withContext emptyList()
+            }
+            clear(context)
+            tmp.renameTo(dir(context))
+            names.map { java.io.File(dir(context), it) }
+        }
 }

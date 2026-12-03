@@ -790,3 +790,33 @@ private fun rememberAppIcon(component: String): ImageBitmap? {
     }
     return icon
 }
+
+// ── 차량 연결 창 ([CarDialog]) 에서도 같은 모양으로 쓰는 조각들 ──
+@Composable
+internal fun AutoSection(icon: ImageVector, @StringRes title: Int, content: @Composable ColumnScope.() -> Unit) = Section(icon, title, content)
+
+@Composable
+internal fun AutoHint(@StringRes text: Int) = Hint(text)
+
+@Composable
+internal fun AutoPermRow(@StringRes label: Int, granted: Boolean, onFix: () -> Unit) = PermRow(label, granted, onFix)
+
+@Composable
+internal fun AutoSwitchRow(@StringRes label: Int, @StringRes desc: Int, checked: Boolean, onChange: (Boolean) -> Unit) =
+    SwitchRow(label, desc, checked, onChange)
+
+@Composable
+internal fun AutoValueRow(@StringRes label: Int, value: String, onPick: () -> Unit, onClear: (() -> Unit)?, icon: ImageBitmap? = null) =
+    ValueRow(label, value, onPick, onClear, icon)
+
+@Composable
+internal fun AutoMusicTestButton(uri: String) = MusicTestButton(uri)
+
+@Composable
+internal fun AutoBluetoothPicker(onPick: (address: String, name: String) -> Unit, onDismiss: () -> Unit) = BluetoothPicker(onPick, onDismiss)
+
+@Composable
+internal fun AutoAppPicker(onPick: (component: String, label: String) -> Unit, onDismiss: () -> Unit) = AppPicker(onPick, onDismiss)
+
+@Composable
+internal fun rememberAutoAppIcon(component: String): ImageBitmap? = rememberAppIcon(component)

@@ -1,6 +1,5 @@
 package com.example.clock.ui
 
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -241,7 +240,11 @@ private val FolderMiniIconSize = 17.dp
  * 지원하지 않는 기기에서는 그냥 그 앱이 열림.
  */
 @Composable
-fun AppListPanel(modifier: Modifier = Modifier) {
+fun AppListPanel(
+    modifier: Modifier = Modifier,
+    /** 시계가 있는 자리 (앱을 열 때 시계가 이 자리에 남도록, [launchBeside]). */
+    clockSide: com.example.clock.split.SplitSide? = null,
+) {
     val context = LocalContext.current
     val iconPx = with(LocalDensity.current) { AppIconSize.roundToPx() }
     // 분할할 때마다 새로 읽음 (그 사이 설치·삭제한 앱, 홈 화면 폴더 변경 반영).
@@ -373,7 +376,7 @@ fun AppListPanel(modifier: Modifier = Modifier) {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             items(openFolder.apps, key = { "in-folder:" + it.key }) { app ->
-                                AppCell(app, isPinned = app.key in pinned, onClick = { launchApp(context, app.component) }, onLongClick = { togglePin(app) })
+                                AppCell(app, isPinned = app.key in pinned, onClick = { launchApp(context, app.component, clockSide) }, onLongClick = { togglePin(app) })
                             }
                         }
                     }
@@ -389,7 +392,7 @@ fun AppListPanel(modifier: Modifier = Modifier) {
                 if (pinnedList.isNotEmpty()) {
                     sectionHeader(R.string.app_section_pinned)
                     items(pinnedList, key = { "pin:" + it.key }) { app ->
-                        AppCell(app, isPinned = true, onClick = { launchApp(context, app.component) }, onLongClick = { togglePin(app) })
+                        AppCell(app, isPinned = true, onClick = { launchApp(context, app.component, clockSide) }, onLongClick = { togglePin(app) })
                     }
                 } else if (pinned.isEmpty() && query.isBlank()) {
                     // 아직 고정한 앱이 없으면 방법 안내
@@ -419,14 +422,14 @@ fun AppListPanel(modifier: Modifier = Modifier) {
                     }
                     if (showAllApps) {
                         items(restList, key = { it.key }) { app ->
-                            AppCell(app, isPinned = false, onClick = { launchApp(context, app.component) }, onLongClick = { togglePin(app) })
+                            AppCell(app, isPinned = false, onClick = { launchApp(context, app.component, clockSide) }, onLongClick = { togglePin(app) })
                         }
                     }
                 } else {
                     // 검색 중: 맞는 앱은 접지 않고 바로 보임 (고정한 앱이 함께 나오면 구역 제목으로 구분)
                     if (restList.isNotEmpty() && pinnedList.isNotEmpty()) sectionHeader(R.string.app_section_all)
                     items(restList, key = { it.key }) { app ->
-                        AppCell(app, isPinned = false, onClick = { launchApp(context, app.component) }, onLongClick = { togglePin(app) })
+                        AppCell(app, isPinned = false, onClick = { launchApp(context, app.component, clockSide) }, onLongClick = { togglePin(app) })
                     }
                 }
             }
@@ -486,20 +489,10 @@ private fun loadLauncherApps(context: Context, iconPx: Int): List<LauncherApp> {
         .sortedBy { it.label.lowercase() }
 }
 
-private fun launchApp(context: Context, component: ComponentName) {
+private fun launchApp(context: Context, component: ComponentName, clockSide: com.example.clock.split.SplitSide?) {
     val intent = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)
         .setComponent(component)
-        .addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-                // 기기가 지원하면 시스템 화면 분할로 시계 옆에 열림
-                Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT,
-        )
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.app_open_failed, Toast.LENGTH_SHORT).show()
-    } catch (_: SecurityException) {
-        Toast.makeText(context, R.string.app_open_failed, Toast.LENGTH_SHORT).show()
-    }
+    // 기기가 지원하면 시스템 화면 분할로 시계 옆에 열림 (시계는 고른 자리 上/下/左/右 그대로)
+    com.example.clock.split.launchBeside(context, intent, clockSide)
 }

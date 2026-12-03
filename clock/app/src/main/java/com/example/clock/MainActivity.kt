@@ -109,6 +109,9 @@ class MainActivity : ComponentActivity() {
         ChimeScheduler.update(this)
         if (chimeFirst) com.example.clock.chime.ChimeService.preview(this)
         if (savedInstanceState == null) {
+            // 앱이 꺼져 있을 때 시보·각종 알림으로 열림 → 메인 화면을 축소 화면(작은 창)으로 띄움
+            // (이벤트 extra 를 receiveEvent 가 지우기 전에 판단)
+            pipOnStart = startedByAlert(intent)
             updateHomeShortcut()
             receiveShared(intent) // 앱이 꺼져 있을 때 "공유 → 시계" 로 시작된 경우
             receiveWidget(intent) // 앱이 꺼져 있을 때 위젯을 눌러 시작된 경우
@@ -131,6 +134,27 @@ class MainActivity : ComponentActivity() {
 
             val context = this
 
+            // 다른 앱에서 바로 받은 사진·동영상 → 곧바로 배경으로 (사진 여러 장 = 슬라이드쇼, 동영상 = 소리 켜고 재생)
+            LaunchedEffect(sharedMedia) {
+                val m = sharedMedia ?: return@LaunchedEffect
+                sharedMedia = null
+                applySharedMedia(settings, m)?.let {
+                    settings = it
+                    saveClockSettings(context, it)
+                }
+            }
+            // 다른 앱에서 받은 인터넷 주소 → 주소 창 없이 곧바로 인터넷 배경 (소리 나옴)
+            LaunchedEffect(sharedWeb) {
+                val url = sharedWeb ?: return@LaunchedEffect
+                sharedWeb = null
+                val next = com.example.clock.ui.exclusiveBackground(
+                    settings, settings.copy(webUrl = normalizeWebUrl(url) ?: url), context,
+                )
+                settings = next
+                saveClockSettings(context, next)
+                SleepTimer.releaseSoundOff() // 잠들기 타이머로 꺼 둔 동영상·인터넷 소리도 다시
+            }
+
             // 투명도: 모든 배경(검정·카메라·이미지·동영상·인터넷)에 적용. 투명할수록 폰 배경화면이 비쳐 보임
             // (축소 화면일 때는 작은 창에 배경화면이 비치면 어색하므로 늘 불투명)
             val transparency = if (!inPip) settings.blackTransparency else 0f
@@ -144,6 +168,17 @@ class MainActivity : ComponentActivity() {
 
             val showWallpaper = transparency > 0f || activeSplit != null
             LaunchedEffect(showWallpaper) { setWallpaperVisible(showWallpaper) }
+
+            // 시스템 분할이 끝나면 (폰의 가운데 구분선을 끝까지 끌기 등) 시계만 남김: 저장된 자체 분할(앱 목록)도 해제
+            // (앱 목록·분할 세부 메뉴에서 연 앱이 닫혔을 때 앱 목록이 다시 나오지 않게)
+            var wasMultiWindow by remember { mutableStateOf(inMultiWindow) }
+            LaunchedEffect(inMultiWindow) {
+                if (wasMultiWindow && !inMultiWindow && settings.splitSide != null) {
+                    settings = settings.copy(splitSide = null)
+                    saveClockSettings(context, settings)
+                }
+                wasMultiWindow = inMultiWindow
+            }
 
             // 시계 / 앱 목록 비율: 구분선을 끄는 동안은 이 값만 바뀌고, 손을 떼면 설정에 저장
             var liveRatio by remember(settings.splitRatio) { mutableFloatStateOf(settings.splitRatio) }
@@ -197,7 +232,10 @@ class MainActivity : ComponentActivity() {
                 if (appListArea != null && activeSplit != null) {
                     // 앱 목록이 화면 가장자리에 닿은 쪽에만 여백 (구분선 쪽에 상태바·내비게이션바 여백이 생기지 않게).
                     // safeDrawing = 시스템 바 + 카메라 구멍 + 키보드 (목록이 아래쪽이면 검색 키보드 위로 줄어듦)
-                    AppListPanel(appListArea.windowInsetsPadding(WindowInsets.safeDrawing.only(screenEdgeSides(activeSplit.opposite()))))
+                    AppListPanel(
+                        appListArea.windowInsetsPadding(WindowInsets.safeDrawing.only(screenEdgeSides(activeSplit.opposite()))),
+                        clockSide = activeSplit,
+                    )
                 }
                 val clockArea = when (activeSplit) {
                     null -> Modifier.fillMaxSize()
@@ -236,6 +274,7 @@ class MainActivity : ComponentActivity() {
                                 VideoBackground(
                                     videoBackground, settings.videoUris, settings.videoSound, settings.videoRepeat,
                                     Modifier.fillMaxSize(),
+                                    fit = settings.videoFit,
                                 )
                             else ->
                                 // 배경 사진: 1장이면 고정, 여러 장이면 슬라이드쇼
@@ -280,8 +319,6 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding),
-                        incomingWeb = sharedWeb,
-                        onIncomingWebConsumed = { sharedWeb = null },
                         music = music,
                         video = videoBackground,
                         inPip = inPip,
@@ -291,8 +328,11 @@ class MainActivity : ComponentActivity() {
                         onSplitChange = {
                             settings = settings.copy(splitSide = it)
                             saveClockSettings(context, settings)
+                            // 시스템 분할 중 분할 해제 (스와이프·메뉴) → 시계만 전체 화면으로
+                            if (it == null && inMultiWindow) exitSystemSplit()
                         },
                         inSystemSplit = inMultiWindow,
+                        systemSplitSide = ::systemSplitSide,
                     )
                 }
                 }
@@ -346,10 +386,69 @@ class MainActivity : ComponentActivity() {
         com.example.clock.ui.PermissionGuide.tick++
         super.onResume()
         inMultiWindow = isInMultiWindowMode && !isInPictureInPictureMode
+        tryPipOnStart()
         // 출근·귀가를 감지했는데 시계가 바로 못 열렸던 경우("다른 앱 위에 표시" 권한 없음 등) → 지금 인사·앱 실행
         if (AutoUi.pending == null) {
             com.example.clock.auto.WifiReceiver.takePendingGreeting(this)?.let { AutoUi.pending = it }
         }
+    }
+
+    /**
+     * 시스템 화면 분할 중 시계 창이 놓인 자리 (화면 안에서 창의 위치로 판단). 분할 중이 아니면 null.
+     * 창 폭이 화면보다 좁으면 左/右, 아니면 上/下.
+     */
+    private fun systemSplitSide(): SplitSide? {
+        if (!inMultiWindow) return null
+        val v = window.decorView
+        if (v.width == 0 || v.height == 0) return null
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val (sw, sh) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        } else {
+            val m = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(m)
+            m.widthPixels to m.heightPixels
+        }
+        val cx = loc[0] + v.width / 2f
+        val cy = loc[1] + v.height / 2f
+        return if (v.width < sw * 0.9f) {
+            if (cx < sw / 2f) SplitSide.Left else SplitSide.Right
+        } else {
+            if (cy < sh / 2f) SplitSide.Top else SplitSide.Bottom
+        }
+    }
+
+    /**
+     * 시스템 화면 분할을 풀고 시계만 전체 화면으로. 앱이 분할을 직접 푸는 기능은 없으므로
+     * 홈 화면으로 나가 분할을 접은 뒤 (옆 앱은 뒤로 감) 곧바로 시계를 다시 앞으로 띄움.
+     */
+    private fun exitSystemSplit() {
+        val app = applicationContext
+        // 깜빡임 줄이기: 화면 전환 효과(밀려나기·커지기 등) 없이 바꾸고, 홈 화면이 보이는 시간을 짧게
+        val noAnim = android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                noAnim,
+            )
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+        android.os.Handler(mainLooper).postDelayed({
+            runCatching {
+                app.startActivity(
+                    Intent(app, MainActivity::class.java)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                        ),
+                    android.app.ActivityOptions.makeCustomAnimation(app, 0, 0).toBundle(),
+                )
+            }
+        }, EXIT_SPLIT_RELAUNCH_MS)
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
@@ -378,8 +477,145 @@ class MainActivity : ComponentActivity() {
         inPip = isInPictureInPictureMode
     }
 
-    /** 다른 앱에서 공유받은 인터넷 주소 → 인터넷 주소 창에 채워짐. */
+    /** 다른 앱에서 공유받은 인터넷 주소 → 곧바로 인터넷 배경. */
     private var sharedWeb by mutableStateOf<String?>(null)
+
+    /** 다른 앱에서 곧바로 받은 사진·동영상 (배경으로 처리할 것). */
+    private class SharedMedia(val images: List<Uri>, val videos: List<Uri>)
+
+    private var sharedMedia by mutableStateOf<SharedMedia?>(null)
+
+    /**
+     * "사진 및 동영상" 권한 (동영상 읽기): 있으면 공유받은 동영상(갤러리 등 폰 미디어 저장소의 것)을
+     * 복사하지 않고 원본 주소 그대로 배경에 저장 → 앱을 다시 켜도 그 주소로 재생됨.
+     * Android 13 이상 = READ_MEDIA_VIDEO, 12 이하 = READ_EXTERNAL_STORAGE.
+     */
+    private val videoReadPermission =
+        if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_VIDEO
+        else android.Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasVideoReadPermission() =
+        androidx.core.content.ContextCompat.checkSelfPermission(this, videoReadPermission) == PackageManager.PERMISSION_GRANTED
+
+    /** 권한을 묻는 동안 기다리는 공유받은 동영상. */
+    private var pendingVideos: List<Uri> = emptyList()
+
+    private val videoPermissionRequest =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+            // 허용하면 원본 주소 그대로, 거부하면 앱 안에 복사 ([applySharedMedia] 에서 판단)
+            val v = pendingVideos
+            pendingVideos = emptyList()
+            if (v.isNotEmpty()) sharedMedia = SharedMedia(images = emptyList(), videos = v)
+        }
+
+    /** 폰 미디어 저장소(갤러리 등)의 주소인지: 이것만 권한으로 나중에도 읽을 수 있음. */
+    private fun Uri.isMediaStore() = authority == android.provider.MediaStore.AUTHORITY
+
+    /** 공유받은 동영상: 권한이 없으면 먼저 "사진 및 동영상" 권한을 물음 (한 번 거부하면 시스템이 더 묻지 않을 수 있음). */
+    private fun receiveVideos(videos: List<Uri>) {
+        if (videos.all { it.isMediaStore() } && !hasVideoReadPermission()) {
+            pendingVideos = videos
+            runCatching { videoPermissionRequest.launch(videoReadPermission) }
+                .onFailure { sharedMedia = SharedMedia(images = emptyList(), videos = videos) }
+        } else {
+            sharedMedia = SharedMedia(images = emptyList(), videos = videos)
+        }
+    }
+
+    /**
+     * 받은 사진·동영상을 배경으로 바꾼 새 설정 (실패하면 안내하고 null).
+     * 사진은 앱 안에 복사 (배경 사진 고르기와 같음). 동영상은 "사진 및 동영상" 권한이 있으면 원본 주소 그대로,
+     * 없으면 앱 안에 복사 (공유받은 주소의 임시 권한은 앱을 다시 켜면 사라지므로). 다른 배경(카메라·인터넷 등)은 끔.
+     */
+    private suspend fun applySharedMedia(
+        s: com.example.clock.ui.ClockSettings,
+        m: SharedMedia,
+    ): com.example.clock.ui.ClockSettings? {
+        if (m.images.isNotEmpty()) {
+            val saved = com.example.clock.ui.BackgroundStore.saveAll(this, m.images)
+            if (saved == 0) {
+                Toast.makeText(this, R.string.background_failed, Toast.LENGTH_SHORT).show()
+                return null
+            }
+            if (saved > 1) Toast.makeText(this, getString(R.string.background_slideshow, saved), Toast.LENGTH_SHORT).show()
+            return com.example.clock.ui.exclusiveBackground(s, s.copy(backgroundVersion = System.currentTimeMillis()), this)
+        }
+        // "사진 및 동영상" 권한이 있고 모두 폰 미디어 저장소의 동영상이면 → 복사 없이 원본 주소 그대로.
+        // 아니면 (권한 거부, 다른 앱 전용 주소) → 앱 안에 복사 (다음에 앱을 켜도 재생되도록)
+        val keepOriginal = hasVideoReadPermission() && m.videos.all { it.isMediaStore() }
+        val uris: List<String> = if (keepOriginal) {
+            m.videos.map(Uri::toString)
+        } else {
+            Toast.makeText(this, R.string.share_video_preparing, Toast.LENGTH_SHORT).show()
+            val files = com.example.clock.ui.SharedVideoStore.copy(this, m.videos)
+            if (files.isEmpty()) {
+                Toast.makeText(this, R.string.video_failed, Toast.LENGTH_SHORT).show()
+                return null
+            }
+            files.map { Uri.fromFile(it).toString() }
+        }
+        // 전에 고른 동영상의 읽기 권한은 반납
+        s.videoUris.forEach {
+            runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(it), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        SleepTimer.releaseSoundOff()
+        return com.example.clock.ui.exclusiveBackground(
+            s,
+            // 받은 동영상은 위아래·좌우가 잘리지 않게 전체를 보여줌
+            s.copy(videoUris = uris, videoSound = true, videoFit = true),
+            this,
+        )
+    }
+
+    /**
+     * 앱이 꺼져 있을 때 시보·각종 알림으로 열렸으면 true → 화면이 뜨면 축소 화면(작은 창)으로.
+     * 화면을 만지면 취소 (큰 화면으로 쓰는 중). 분실 폰 찾기 알람은 알람음을 끄기 쉽도록 큰 화면 그대로.
+     */
+    private var pipOnStart = false
+
+    private fun startedByAlert(intent: Intent?): Boolean {
+        intent ?: return false
+        val event = intent.getStringExtra(AutoEvent.EXTRA)
+        // 분실 폰 찾기 알람, "시계 켜기" (충전·Wi-Fi·부팅) 는 큰 화면 그대로
+        if (event != null) return event !in setOf(
+            AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
+        )
+        return intent.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) ||
+            intent.getBooleanExtra(EXTRA_FROM_ALERT, false)
+    }
+
+    /** 잠금 화면이 풀리면 축소 화면으로 (잠금 화면 위에서는 작은 창이 뜰 수 없음). */
+    private var unlockReceiver: android.content.BroadcastReceiver? = null
+
+    private fun tryPipOnStart() {
+        if (!pipOnStart) return
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        if (km?.isKeyguardLocked == true) {
+            // 잠금이 풀리면 다시 시도 (그동안은 잠금 화면 위에 큰 화면으로)
+            if (unlockReceiver == null) {
+                val r = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context, i: Intent) {
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) tryPipOnStart()
+                    }
+                }
+                unlockReceiver = r
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this, r, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+            }
+            return
+        }
+        pipOnStart = false
+        unlockReceiver?.let { runCatching { unregisterReceiver(it) } }
+        unlockReceiver = null
+        // 화면이 다 뜬 뒤에 축소 (onResume 안에서 바로 하면 거절되는 기기가 있음)
+        android.os.Handler(mainLooper).postDelayed({
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && !isInPictureInPictureMode) {
+                enterPip(loadClockSettings(this).mode == com.example.clock.ui.DisplayMode.Digital)
+            }
+        }, 600L)
+    }
 
     /** 음악 재생기: 화면 회전으로 액티비티가 다시 만들어져도 유지. */
     private val music: MusicViewModel by viewModels()
@@ -405,6 +641,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unlockReceiver?.let { runCatching { unregisterReceiver(it) } }
+        unlockReceiver = null
         // 화면이 완전히 닫히면 (회전 제외) 음악 재생기도 사라지므로 연결을 끊음
         if (!isChangingConfigurations && com.example.clock.ui.BackgroundSound.music === music) {
             com.example.clock.ui.BackgroundSound.music = null
@@ -466,6 +704,7 @@ class MainActivity : ComponentActivity() {
     /** 이벤트로 열린 뒤 화면을 만지면: 알람음 끄기 + 다시 화면 켜짐 유지 (평소 시계처럼). */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            pipOnStart = false // 큰 화면을 만지며 쓰는 중 → 축소하지 않음
             AlarmTone.stop()
             if (eventMode) {
                 eventMode = false
@@ -541,6 +780,13 @@ class MainActivity : ComponentActivity() {
                 // 시간표 알림 팝업창: 위쪽 안내로 보여 줌
                 com.example.clock.schedule.ScheduleAlarm.takePopupText(this)?.let { AutoUi.banner = "⏰ $it" }
             }
+            // 내 차 연결: 위쪽 안내 + (켜 두면) 음악 + (골라 두면) 앱 (내비 등)
+            AutoEvent.CAR_ON -> {
+                val car = com.example.clock.auto.CarStore.load(this)
+                AutoUi.banner = ClockWaker.eventTitle(this, event)
+                if (car.playMusic && car.music.isNotEmpty()) music.play(car.music.map { Uri.parse(it) })
+                ComponentName.unflattenFromString(car.app)?.let { launchInFront(it) }
+            }
             AutoEvent.RELAX -> {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
                 when (auto.relaxKind) {
@@ -560,18 +806,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 다른 앱에서 곧바로 받은 것 ("공유 → 시계", "다음으로 열기 → 시계"):
+     *  - 음악 파일 (한 곡·여러 곡) → 바로 재생
+     *  - 사진 1장 → 곧바로 배경 사진, 여러 장 → 곧바로 배경 슬라이드쇼
+     *  - 동영상 → 곧바로 배경 동영상, 소리 켬 (여러 개면 이어서 재생)
+     *  - 인터넷 주소 → 곧바로 인터넷 배경 (주소 창 없이, 소리 나옴)
+     */
     private fun receiveShared(intent: Intent?) {
-        // 음악 파일 공유 → 바로 재생 (한 곡 SEND, 여러 곡 SEND_MULTIPLE)
-        if (intent?.type?.startsWith("audio/") == true) {
-            val uris = when (intent.action) {
-                Intent.ACTION_SEND -> listOfNotNull(intent.streamUri())
-                Intent.ACTION_SEND_MULTIPLE -> intent.streamUris()
-                else -> emptyList()
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE && action != Intent.ACTION_VIEW) return
+        val uris = when (action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.streamUri())
+            Intent.ACTION_SEND_MULTIPLE -> intent.streamUris()
+            else -> listOfNotNull(intent.data)
+        }
+        if (uris.isNotEmpty()) {
+            // 파일마다 종류를 봄 (여러 종류를 함께 보내면 형식이 "*/*" 로 옴)
+            val given = intent.type.orEmpty()
+            fun typeOf(u: Uri) = runCatching { contentResolver.getType(u) }.getOrNull() ?: given
+            val audio = uris.filter { typeOf(it).startsWith("audio/") }
+            val images = uris.filter { typeOf(it).startsWith("image/") }
+            val videos = uris.filter { typeOf(it).startsWith("video/") }
+            when {
+                audio.isNotEmpty() -> music.play(audio)
+                videos.isNotEmpty() -> receiveVideos(videos)
+                images.isNotEmpty() -> sharedMedia = SharedMedia(images = images, videos = emptyList())
+                else -> Toast.makeText(this, R.string.share_unsupported, Toast.LENGTH_SHORT).show()
             }
-            if (uris.isNotEmpty()) music.play(uris)
             return
         }
-        if (intent?.action != Intent.ACTION_SEND) return
+        if (action != Intent.ACTION_SEND) return
         // 인터넷 주소 공유 → 인터넷 배경 주소 창
         val url = extractWebUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
         if (url != null) {
@@ -623,7 +888,13 @@ class MainActivity : ComponentActivity() {
         /** 위젯에서 시작했다는 표시 (true 면 전체화면으로 시작). */
         const val EXTRA_FROM_WIDGET = "com.example.clock.FROM_WIDGET"
 
+        /** 알림(시보·시간표·안내 등)을 눌러 시작했다는 표시 (앱이 꺼져 있었으면 축소 화면으로 시작). */
+        const val EXTRA_FROM_ALERT = "com.example.clock.FROM_ALERT"
+
         const val KEY_SHORTCUT_REQUESTED = "home_shortcut_requested"
+
+        /** 시스템 분할 해제: 홈으로 나간 뒤 시계를 다시 띄우기까지 기다리는 시간. */
+        const val EXIT_SPLIT_RELAUNCH_MS = 150L
 
         /** 배경 사진 위에 덮는 검은색 투명도 (0 = 사진 그대로, 1 = 완전 검정). */
         const val BACKGROUND_DIM = 0.3f

@@ -218,6 +218,8 @@ object AutoEvent {
     const val CHARGE = "charge"
     /** 폰이 켜짐 (부팅 끝). */
     const val BOOT = "boot"
+    /** 내 차(블루투스)에 연결됨 ([CarLink]). */
+    const val CAR_ON = "car_on"
 }
 
 /** 화면에 보여 줄 것 (MainActivity·시계 화면이 읽음). */
@@ -338,6 +340,7 @@ object ClockWaker {
             AutoEvent.WIFI -> R.string.auto_wifi_hello
             AutoEvent.CHARGE -> R.string.auto_charge_hello
             AutoEvent.BOOT -> R.string.auto_boot_hello
+            AutoEvent.CAR_ON -> R.string.car_connected
             else -> R.string.app_name
         },
     )
@@ -483,6 +486,16 @@ class BtReceiver : BroadcastReceiver() {
             @Suppress("DEPRECATION")
             val device: BluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
             device.address ?: return
+        }
+        // 내 차 ([🚗 차량 ▾]): 연결 → 시계 화면·음악·앱, 끊김 → 주차 기록. 잠깐 끊겼다 붙는 것은 15초 안에 한 번만
+        if (CarLink.isCar(context, address)) {
+            val p = AutoStore.prefs(context)
+            val key = "bt_last_car_$connected"
+            val now = System.currentTimeMillis()
+            if (now - p.getLong(key, 0L) < 15_000L) return
+            p.edit().putLong(key, now).apply()
+            if (connected) CarLink.onConnected(context) else carDisconnected(context)
+            return
         }
         val s = AutoStore.load(context)
         val event = when {
