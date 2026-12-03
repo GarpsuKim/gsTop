@@ -43,8 +43,21 @@ data class WifiSession(
     val ongoing get() = end == 0L
 }
 
-/** 공유기 소재지의 GPS 좌표 ([📶 Wi-Fi ▾] 이름 넣기 창의 [GPS 좌표]). [accuracy] = 오차 반경 m, [time] = 잰 시각. */
-data class WifiPlace(val lat: Double, val lon: Double, val accuracy: Int?, val time: Long)
+/**
+ * 공유기 소재지의 GPS 좌표 ([📶 Wi-Fi ▾] 이름 넣기 창의 [현재 위치]). [accuracy] = 오차 반경 m, [time] = 잰 시각,
+ * [address] = 좌표로 찾은 주소 ("경기도 고양시 …", 못 찾으면 null).
+ */
+data class WifiPlace(val lat: Double, val lon: Double, val accuracy: Int?, val time: Long, val address: String? = null)
+
+/** 소재지 유형 (이름 넣기 창에서 고름). 목록에서는 이름 앞에 [emoji]. */
+enum class PlaceType(@androidx.annotation.StringRes val label: Int, val emoji: String) {
+    Home(com.example.clock.R.string.place_home, "🏠"),
+    Work(com.example.clock.R.string.place_work, "💼"),
+    School(com.example.clock.R.string.place_school, "🏫"),
+    Restaurant(com.example.clock.R.string.place_restaurant, "🍴"),
+    Hospital(com.example.clock.R.string.place_hospital, "🏥"),
+    Other(com.example.clock.R.string.place_other, "📌"),
+}
 
 object WifiLog {
     private const val TAG = "WifiLog"
@@ -53,6 +66,8 @@ object WifiLog {
     private const val KEY_NAMES = "names"
     /** 공유기(MAC)별 소재지 좌표 (이름처럼 백업에 포함). */
     private const val KEY_PLACES = "places"
+    /** 공유기(MAC)별 소재지 유형 ([PlaceType] 이름, 백업에 포함). */
+    private const val KEY_TYPES = "types"
     /** 기록·상태 (백업 안 함: "log", "state_"). */
     private const val KEY_LOG = "log"
     private const val KEY_LAST_SEEN = "state_last_seen"
@@ -93,12 +108,39 @@ object WifiLog {
         version++
     }
 
+    private fun types(context: Context): JSONObject =
+        runCatching { JSONObject(prefs(context).getString(KEY_TYPES, null) ?: "{}") }.getOrDefault(JSONObject())
+
+    /** 공유기(MAC)에 붙인 소재지 유형 (없으면 null). */
+    fun typeOf(context: Context, bssid: String): PlaceType? =
+        types(context).optString(bssid.lowercase()).let { n -> PlaceType.entries.firstOrNull { it.name == n } }
+
+    /** 소재지 유형 저장 (null = 지움). */
+    fun setType(context: Context, bssid: String, type: PlaceType?) {
+        val o = types(context)
+        if (type == null) o.remove(bssid.lowercase()) else o.put(bssid.lowercase(), type.name)
+        prefs(context).edit().putString(KEY_TYPES, o.toString()).apply()
+        version++
+    }
+
+    /**
+     * 목록에 보일 이름: 유형이 있으면 "🍴 XX음식점" (이름이 없으면 "🍴 음식점"), 유형이 없으면 이름 그대로 ("" = 둘 다 없음).
+     */
+    fun labelOf(context: Context, bssid: String): String {
+        val name = nameOf(context, bssid)
+        val type = typeOf(context, bssid) ?: return name
+        return "${type.emoji} ${name.ifBlank { context.getString(type.label) }}"
+    }
+
     private fun places(context: Context): JSONObject =
         runCatching { JSONObject(prefs(context).getString(KEY_PLACES, null) ?: "{}") }.getOrDefault(JSONObject())
 
     /** 공유기(MAC)에 저장한 소재지 좌표 (없으면 null). */
     fun placeOf(context: Context, bssid: String): WifiPlace? = places(context).optJSONObject(bssid.lowercase())?.let {
-        WifiPlace(it.optDouble("lat"), it.optDouble("lon"), it.optInt("acc", -1).takeIf { a -> a >= 0 }, it.optLong("t"))
+        WifiPlace(
+            it.optDouble("lat"), it.optDouble("lon"), it.optInt("acc", -1).takeIf { a -> a >= 0 }, it.optLong("t"),
+            it.optString("addr").takeIf { a -> a.isNotBlank() },
+        )
     }?.takeIf { !it.lat.isNaN() && !it.lon.isNaN() }
 
     /** 소재지 좌표 저장·갱신 (null = 지움). */
@@ -107,10 +149,40 @@ object WifiLog {
         if (place == null) o.remove(bssid.lowercase())
         else o.put(
             bssid.lowercase(),
-            JSONObject().put("lat", place.lat).put("lon", place.lon).put("acc", place.accuracy ?: -1).put("t", place.time),
+            JSONObject().put("lat", place.lat).put("lon", place.lon).put("acc", place.accuracy ?: -1).put("t", place.time)
+                .put("addr", place.address ?: ""),
         )
         prefs(context).edit().putString(KEY_PLACES, o.toString()).apply()
         version++
+    }
+
+    /**
+     * 좌표 → 주소 (안드로이드 Geocoder, 한국어, 인터넷 필요). [onResult] 는 메인 스레드에서 한 번 (못 찾으면 null).
+     * "대한민국 " 은 뺌. 안드로이드 13+ 는 비동기 API, 그 전은 백그라운드 스레드.
+     */
+    fun lookupAddress(context: Context, lat: Double, lon: Double, onResult: (String?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        fun done(list: List<android.location.Address>?) {
+            val line = list?.firstOrNull()?.let { a ->
+                a.getAddressLine(0) ?: listOfNotNull(a.adminArea, a.locality, a.subLocality, a.thoroughfare, a.featureName).joinToString(" ")
+            }?.removePrefix("대한민국")?.trim()?.takeIf { it.isNotBlank() }
+            main.post { onResult(line) }
+        }
+        if (!android.location.Geocoder.isPresent()) return done(null)
+        val geocoder = android.location.Geocoder(context.applicationContext, java.util.Locale.KOREA)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                geocoder.getFromLocation(lat, lon, 1, object : android.location.Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<android.location.Address>) = done(addresses)
+                    override fun onError(errorMessage: String?) = done(null)
+                })
+            }.onFailure { done(null) }
+        } else {
+            Thread {
+                @Suppress("DEPRECATION")
+                done(runCatching { geocoder.getFromLocation(lat, lon, 1) }.getOrNull())
+            }.start()
+        }
     }
 
     /**

@@ -70,11 +70,15 @@ data class ParkingWifi(val ssid: String, val bssid: String, val level: Int)
  * 마지막 주차 기록 (끊긴 때). 위치를 못 얻으면 [lat]·[lon] 은 null. [accuracy] = 오차 반경 (m, 모르면 null).
  * [wifi] = 주변 Wi-Fi 공유기 중 신호가 센 것 최대 [CarLink.PARKING_WIFI_MAX] 개 (센 순).
  * [cells] = 주변 기지국 최대 [CellScan.MAX] 개 (연결된 것 먼저, 신호 센 순) — 지하처럼 Wi-Fi·GPS 가 없는 곳의 단서.
+ * [address] = 좌표로 찾은 주소 (인터넷이 필요해서 저장 뒤에 덧붙임, 못 찾으면 null).
+ * [memo] = 사용자가 [주차 위치 공유] 창에서 쓴 메모 ("지하 2층 B-12" 등, 새로 주차하면 비워짐).
  */
 data class ParkingRecord(
     val time: Long, val lat: Double?, val lon: Double?, val accuracy: Int? = null,
     val wifi: List<ParkingWifi> = emptyList(),
     val cells: List<ParkingCell> = emptyList(),
+    val address: String? = null,
+    val memo: String = "",
 ) {
     val hasLocation get() = lat != null && lon != null
 }
@@ -87,6 +91,8 @@ object CarStore {
     private const val KEY_PARK_LAT = "park_lat"
     private const val KEY_PARK_LON = "park_lon"
     private const val KEY_PARK_ACC = "park_acc"
+    private const val KEY_PARK_ADDR = "park_addr"
+    private const val KEY_PARK_MEMO = "park_memo"
     private const val KEY_PARK_WIFI = "park_wifi"
     private const val KEY_PARK_CELLS = "park_cells"
     /** 지금 내 차에 연결돼 있는지 (블루투스 연결·끊김 때 바뀜, 부팅하면 false). 백업 안 함 ("state_"). */
@@ -175,7 +181,9 @@ object CarStore {
             }
         }.getOrDefault(emptyList())
         val cells = ParkingCell.listFromJson(p.getString(KEY_PARK_CELLS, null))
-        return ParkingRecord(t, lat, lon, acc, wifi, cells)
+        val addr = p.getString(KEY_PARK_ADDR, null)?.takeIf { it.isNotBlank() }
+        val memo = p.getString(KEY_PARK_MEMO, null).orEmpty()
+        return ParkingRecord(t, lat, lon, acc, wifi, cells, addr, memo)
     }
 
     internal fun saveParking(context: Context, r: ParkingRecord) {
@@ -184,12 +192,21 @@ object CarStore {
             .putString(KEY_PARK_LAT, r.lat?.toString())
             .putString(KEY_PARK_LON, r.lon?.toString())
             .putInt(KEY_PARK_ACC, r.accuracy ?: -1)
+            .putString(KEY_PARK_ADDR, r.address)
+            .putString(KEY_PARK_MEMO, r.memo)
             .putString(
                 KEY_PARK_WIFI,
                 JSONArray(r.wifi.map { JSONObject().put("ssid", it.ssid).put("bssid", it.bssid).put("level", it.level) }).toString(),
             )
             .putString(KEY_PARK_CELLS, ParkingCell.listToJson(r.cells))
             .apply()
+        version++
+    }
+
+    /** 마지막 주차 기록의 메모만 바꿈 (기록이 없으면 무시). */
+    fun setParkingMemo(context: Context, memo: String) {
+        if (prefs(context).getLong(KEY_PARK_TIME, 0L) <= 0L) return
+        prefs(context).edit().putString(KEY_PARK_MEMO, memo).apply()
         version++
     }
 }
@@ -249,6 +266,7 @@ object CarLink {
             Log.i(TAG, "주차 위치: ${loc?.provider} 오차=${r.accuracy}m, 주변 Wi-Fi ${wifi.size}개, 기지국 ${cells.size}개")
             CarStore.saveParking(app, r)
             notifyParking(app, r)
+            fillAddress(app, r)
             done()
         }
         currentLocation(app) { location = it; oneDone() }
@@ -383,6 +401,48 @@ object CarLink {
     }
 
     /** 주차 기록 표시: "오전 10:55 (±12m)" (오차를 모르면 시각만). */
+    /**
+     * 주차 기록에 주소가 없고 좌표가 있으면 주소를 찾아 덧붙여 저장 (그 사이 새 주차 기록이 생겼으면 버림).
+     * 주차할 때 자동으로 부르고, 예전 기록은 차량 창·주차 위치 공유 창을 열 때 부름.
+     */
+    fun fillAddress(context: Context, r: ParkingRecord) {
+        if (r.address != null || !r.hasLocation) return
+        val app = context.applicationContext
+        WifiLog.lookupAddress(app, r.lat!!, r.lon!!) { addr ->
+            if (addr == null) return@lookupAddress
+            val now = CarStore.parking(app) ?: return@lookupAddress
+            if (now.time == r.time && now.address == null) CarStore.saveParking(app, now.copy(address = addr))
+        }
+    }
+
+    /** "12월 3일 (목) 오전 10:55". */
+    fun dateTimeText(time: Long): String =
+        DateTimeFormatter.ofPattern("M월 d일 (E) a h:mm", Locale.KOREAN).format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
+
+    /** "37.63074, 126.83091 (±12m)" (위치가 없으면 null). */
+    fun coordText(r: ParkingRecord): String? = if (!r.hasLocation) null else
+        "%.5f, %.5f".format(Locale.US, r.lat, r.lon) + (r.accuracy?.let { " (±${it}m)" } ?: "")
+
+    /** 구글 지도 웹 링크 (받는 사람이 눌러서 열 수 있게). */
+    fun mapLink(r: ParkingRecord): String? = if (!r.hasLocation) null else
+        "https://maps.google.com/?q=${r.lat},${r.lon}"
+
+    /** [주차 위치 공유] 의 공유 글. */
+    fun shareText(context: Context, r: ParkingRecord): String = buildString {
+        appendLine(context.getString(R.string.car_share_text_title))
+        r.memo.takeIf { it.isNotBlank() }?.let { appendLine(context.getString(R.string.car_share_text_memo, it.trim())) }
+        appendLine(context.getString(R.string.car_share_text_time, dateTimeText(r.time)))
+        r.address?.let { appendLine(context.getString(R.string.car_share_text_addr, it)) }
+        coordText(r)?.let { appendLine(context.getString(R.string.car_share_text_gps, it)) }
+        mapLink(r)?.let { append(context.getString(R.string.car_share_text_map, it)) }
+    }.trim()
+
+    /** 문자·카카오톡 등 다른 앱으로 글 보내기 (앱 고르는 창). */
+    fun shareIntent(context: Context, r: ParkingRecord): Intent = Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText(context, r)),
+        context.getString(R.string.car_share_title),
+    )
+
     fun recordText(r: ParkingRecord): String =
         timeText(r.time) + (r.accuracy?.takeIf { r.hasLocation }?.let { " (±${it}m)" } ?: "")
 
@@ -457,6 +517,8 @@ object CarUi {
     var open by mutableStateOf(false)
     /** [주차 위치 찾기] 창. */
     var find by mutableStateOf(false)
+    /** [주차 위치 공유] 창. */
+    var share by mutableStateOf(false)
 }
 
 /** 끊김 처리를 방송 수신 안에서 마칠 수 있게 ([BroadcastReceiver.goAsync]). */

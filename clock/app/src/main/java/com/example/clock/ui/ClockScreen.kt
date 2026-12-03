@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wifi
 import androidx.core.content.ContextCompat
 import android.Manifest
@@ -1123,6 +1124,7 @@ fun ClockScreen(
         // 차량 연결 설정 창 ([🚗 차량 ▾] → 내 차 설정)
         if (com.example.clock.auto.CarUi.open && !inPip) CarDialog(onDismiss = { com.example.clock.auto.CarUi.open = false })
         if (com.example.clock.auto.CarUi.find && !inPip) ParkingFindDialog(onDismiss = { com.example.clock.auto.CarUi.find = false })
+        if (com.example.clock.auto.CarUi.share && !inPip) ParkingShareDialog(onDismiss = { com.example.clock.auto.CarUi.share = false })
         if (com.example.clock.auto.WifiLogUi.open && !inPip) WifiLogDialog(onDismiss = { com.example.clock.auto.WifiLogUi.open = false })
         if (com.example.clock.auto.WifiLogUi.nearby && !inPip) NearbyDialog(onDismiss = { com.example.clock.auto.WifiLogUi.nearby = false })
         com.example.clock.auto.WifiLogUi.nameFor?.let { (bssid, ssid) ->
@@ -1430,6 +1432,16 @@ private fun CarMenu() {
                 com.example.clock.auto.CarUi.find = true
             },
         )
+        // 주차 위치 공유: 주소·GPS 좌표를 보여 주고 [텍스트 공유] (위치가 있을 때만)
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.car_share_menu), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = parking?.hasLocation == true,
+            onClick = {
+                close()
+                com.example.clock.auto.CarUi.share = true
+            },
+        )
         HorizontalDivider()
         fun askLocationIfNeeded() {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -1480,13 +1492,28 @@ private fun WifiMenu() {
         LaunchedEffect(Unit) { com.example.clock.auto.WifiLog.check(context, exact = false) }
         val current = remember(v) { com.example.clock.auto.WifiLog.sessions(context).lastOrNull { it.ongoing } }
         val enabled = remember(v) { com.example.clock.auto.WifiLog.enabled(context) }
+        // 기록이 꺼져 있거나 아직 기록 전이면: 지금 실제로 연결된 공유기 (연결 시각은 모름)
+        val live = remember(v, current) {
+            if (current != null) null
+            else {
+                val b = com.example.clock.auto.WifiMonitor.currentBssid(context)
+                val ss = com.example.clock.auto.WifiMonitor.currentSsid(context)
+                if (b == null && ss == null) null else b to ss.orEmpty()
+            }
+        }
         DropdownMenuItem(
             text = {
                 Text(
-                    if (current == null) stringResource(R.string.wifi_menu_none)
-                    else stringResource(
+                    if (current == null) {
+                        if (live == null) stringResource(R.string.wifi_menu_none)
+                        else stringResource(
+                            R.string.wifi_menu_current_live,
+                            live.first?.let { com.example.clock.auto.WifiLog.labelOf(context, it) }.orEmpty()
+                                .ifBlank { live.second.ifBlank { live.first.orEmpty() } },
+                        )
+                    } else stringResource(
                         R.string.wifi_menu_current,
-                        com.example.clock.auto.WifiLog.nameOf(context, current.bssid).ifBlank { current.ssid.ifBlank { current.bssid } },
+                        com.example.clock.auto.WifiLog.labelOf(context, current.bssid).ifBlank { current.ssid.ifBlank { current.bssid } },
                         java.time.format.DateTimeFormatter.ofPattern("a h:mm", java.util.Locale.KOREAN)
                             .format(java.time.Instant.ofEpochMilli(current.start).atZone(java.time.ZoneId.systemDefault())),
                     ),
@@ -1494,10 +1521,13 @@ private fun WifiMenu() {
                 )
             },
             leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            enabled = current != null,
+            enabled = current != null || live?.first != null,
             onClick = {
                 close()
-                current?.let { com.example.clock.auto.WifiLogUi.nameFor = it.bssid to it.ssid }
+                when {
+                    current != null -> com.example.clock.auto.WifiLogUi.nameFor = current.bssid to current.ssid
+                    live?.first != null -> com.example.clock.auto.WifiLogUi.nameFor = live.first!! to live.second
+                }
             },
         )
         DropdownMenuItem(

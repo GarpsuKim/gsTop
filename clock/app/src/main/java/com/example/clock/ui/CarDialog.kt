@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -195,14 +196,22 @@ fun CarDialog(onDismiss: () -> Unit) {
                         // 마지막 주차 기록
                         key(CarStore.version) {
                             val r = CarStore.parking(context)
+                            LaunchedEffect(r?.time) { r?.let { CarLink.fillAddress(context, it) } } // 예전 기록: 주소 찾아 덧붙임
                             Text(
                                 if (r == null) stringResource(R.string.car_parking_none)
                                 else stringResource(
                                     if (r.hasLocation) R.string.car_parking_last else R.string.car_parking_last_no_location,
-                                    CarLink.recordText(r),
+                                    CarLink.dateTimeText(r.time),
                                 ),
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold,
                             )
+                            if (r != null && r.hasLocation) {
+                                Text(
+                                    stringResource(R.string.car_share_addr, r.address ?: stringResource(R.string.car_share_addr_unknown)),
+                                    fontSize = 14.sp,
+                                )
+                                Text(stringResource(R.string.car_share_gps, CarLink.coordText(r).orEmpty()), fontSize = 14.sp)
+                            }
                             if (r != null) {
                                 // 주차할 때 주변 Wi-Fi (신호 센 순)
                                 Text(

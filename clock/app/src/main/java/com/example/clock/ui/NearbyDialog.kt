@@ -111,7 +111,7 @@ fun NearbyDialog(onDismiss: () -> Unit) {
                     if (!wifiBusy) {
                         wifi.forEach { w ->
                             item(key = "w${w.bssid}") {
-                                WifiRow(w, remember(v, w.bssid) { WifiLog.nameOf(context, w.bssid) }, w.bssid.equals(connected, ignoreCase = true))
+                                WifiRow(w, remember(v, w.bssid) { WifiLog.labelOf(context, w.bssid) }, w.bssid.equals(connected, ignoreCase = true))
                                 HorizontalDivider()
                             }
                         }

@@ -13,6 +13,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.core.content.ContextCompat
 import com.example.clock.auto.CarLink
 import com.example.clock.auto.WifiPlace
+import com.example.clock.auto.PlaceType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -95,7 +103,7 @@ fun WifiLogDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val v = WifiLog.version
     val list = remember(v) { WifiLog.sessions(context).asReversed() }
-    val names = remember(v) { list.map { it.bssid }.distinct().associateWith { WifiLog.nameOf(context, it) } }
+    val names = remember(v) { list.map { it.bssid }.distinct().associateWith { WifiLog.labelOf(context, it) } }
     val canRecord = remember(v) { WifiLog.canRecord(context) }
     var confirmClear by remember { mutableStateOf(false) }
     // 창을 열 때 지금 상태로 기록을 맞춤 (앱이 꺼져 있던 사이의 변화)
@@ -187,6 +195,8 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
     var place by remember { mutableStateOf(WifiLog.placeOf(context, bssid)) }
     var locating by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var findingAddress by remember { mutableStateOf(false) }
+    var type by remember { mutableStateOf(WifiLog.typeOf(context, bssid)) }
     // 이미 있는 이름을 고치기 쉽게 커서는 끝에
     var text by remember {
         val old = WifiLog.nameOf(context, bssid)
@@ -202,9 +212,20 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
                 return@currentLocation
             }
             val p = WifiPlace(loc.latitude, loc.longitude, loc.takeIf { it.hasAccuracy() }?.let { Math.round(it.accuracy) }, System.currentTimeMillis())
+            // 좌표를 먼저 저장 (주소를 못 찾아도 남게), 주소는 찾으면 덧붙여 다시 저장
             WifiLog.setPlace(context, bssid, p)
-            WifiLog.setName(context, bssid, text.text) // 소재지 이름과 함께 등록·갱신
+            WifiLog.setName(context, bssid, text.text) // 소재지 이름·유형과 함께 등록·갱신
+            WifiLog.setType(context, bssid, type)
             place = p
+            findingAddress = true
+            WifiLog.lookupAddress(context, p.lat, p.lon) { addr ->
+                findingAddress = false
+                if (addr != null && place == p) {
+                    val withAddr = p.copy(address = addr)
+                    WifiLog.setPlace(context, bssid, withAddr)
+                    place = withAddr
+                }
+            }
         }
     }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
@@ -214,7 +235,8 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.wifi_name_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 내용이 길어 화면에 다 안 들어가면 위아래로 스크롤
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${ssid.ifBlank { stringResource(R.string.car_parking_wifi_hidden) }}  $bssid", fontSize = 13.sp, color = Color.Gray)
                 OutlinedTextField(
                     value = text,
@@ -223,6 +245,32 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
                     placeholder = { Text(stringResource(R.string.wifi_name_example)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // 유형: [유형: 🍴 음식점 ▾] 를 누르면 목록에서 고름 (맨 위 "선택 안 함")
+                Box {
+                    var typeMenu by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.place_type_title) + ": " +
+                                (type?.let { "${it.emoji} ${stringResource(it.label)}" } ?: stringResource(R.string.place_none)),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.place_none)) },
+                            trailingIcon = { if (type == null) Icon(Icons.Filled.Check, contentDescription = null) },
+                            onClick = { type = null; typeMenu = false },
+                        )
+                        PlaceType.entries.forEach { t ->
+                            DropdownMenuItem(
+                                text = { Text("${t.emoji}  ${stringResource(t.label)}") },
+                                trailingIcon = { if (type == t) Icon(Icons.Filled.Check, contentDescription = null) },
+                                onClick = { type = t; typeMenu = false },
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
@@ -233,7 +281,7 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
                             if (granted) locate()
                             else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         },
-                        enabled = !locating,
+                        enabled = !locating && !findingAddress,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) {
@@ -267,10 +315,22 @@ fun WifiNameDialog(bssid: String, ssid: String, onDismiss: () -> Unit) {
                     )
                     else -> Text(stringResource(R.string.wifi_gps_none), fontSize = 13.sp, color = Color.Gray)
                 }
+                // 주소 (좌표가 있을 때)
+                if (!locating && !failed && p != null) {
+                    when {
+                        p.address != null -> Text(stringResource(R.string.wifi_addr, p.address), fontSize = 14.sp)
+                        findingAddress -> Text(stringResource(R.string.wifi_addr_searching), fontSize = 13.sp, color = Color.Gray)
+                        else -> Text(stringResource(R.string.wifi_addr_none), fontSize = 13.sp, color = Color.Gray)
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { WifiLog.setName(context, bssid, text.text); onDismiss() }) { Text(stringResource(R.string.wifi_save)) }
+            TextButton(onClick = {
+                WifiLog.setName(context, bssid, text.text)
+                WifiLog.setType(context, bssid, type)
+                onDismiss()
+            }) { Text(stringResource(R.string.wifi_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.wifi_cancel)) } },
     )
