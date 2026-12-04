@@ -1642,6 +1642,8 @@ private fun WifiMenu() {
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
  *  ── 구분선 ──
+ *  시계Hide (2번째)
+ *  ── 구분선 ──
  *  자동 기능 (지금 켜진 개수) → 자동 기능 창,  닫힘 (무한/30분 …) → 닫힘 설정 창   ([스케쥴 ▾] 에서 옮겨 옴)
  *  ── 구분선 ──
  *  시계Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 반투명으로 (아래 투명도 슬라이더 0~100%).
@@ -1699,16 +1701,7 @@ private fun ModeMenu(
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
-        // 2번째: 자동 기능 (창은 시계 화면이 띄움),  3번째: 닫힘
-        ValueMenuItem(R.string.auto_title, Icons.Filled.AutoMode, autoValue()) {
-            close()
-            AutoDialogUi.open = true
-        }
-        ValueMenuItem(R.string.auto_close_section, Icons.Filled.Timer, autoCloseValue(settings.autoClose)) {
-            close()
-            autoCloseOpen = true
-        }
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        // 2번째: 시계Hide (+ 투명도 슬라이더)
         // 시계Hide 켜기·끄기 (시계를 반투명으로). 켜면 ✓, 누른 뒤에도 목록은 열린 채로
         MenuItem(R.string.hide_clock, Icons.Filled.VisibilityOff, checked = hide) {
             onSettingsChange(settings.copy(hideClock = !hide))
@@ -1734,6 +1727,16 @@ private fun ModeMenu(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        // 3번째: 자동 기능 (창은 시계 화면이 띄움),  4번째: 닫힘
+        ValueMenuItem(R.string.auto_title, Icons.Filled.AutoMode, autoValue()) {
+            close()
+            AutoDialogUi.open = true
+        }
+        ValueMenuItem(R.string.auto_close_section, Icons.Filled.Timer, autoCloseValue(settings.autoClose)) {
+            close()
+            autoCloseOpen = true
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         MenuItem(R.string.reset, Icons.Filled.RestartAlt) {
