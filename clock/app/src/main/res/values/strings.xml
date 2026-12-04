@@ -168,6 +168,7 @@
     <string name="hide_clock">Hide</string>
     <!-- 다른 앱에서 곧바로 받은 사진·동영상 -->
     <string name="share_video_preparing">동영상을 배경으로 준비하는 중…</string>
+    <string name="share_images_preparing">사진 %1$d장을 슬라이드쇼로 준비하는 중…</string>
     <string name="share_unsupported">사진·동영상·음악 파일만 받을 수 있습니다</string>
     <string name="split_exit">분할 해제</string>
     <string name="app_open_failed">앱을 열 수 없습니다</string>

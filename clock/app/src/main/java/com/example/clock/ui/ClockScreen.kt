@@ -407,12 +407,12 @@ data class ClockSettings(
     val nightBrightness: NightBrightness = NightBrightness.Normal,
     val nightOffTimer: NightOffTimer = NightOffTimer.Never,
     /**
-     * Hide ([모드] → 4번째 항목, 켜기·끄기): 시계를 반투명으로 ([hideTransparency]).
+     * Hide ([모드] → 4번째 항목, 켜기·끄기): 시계를 반투명 ~ 안 보이게 ([hideTransparency]).
      * 디지털 = 날짜·시분초 글자, 아날로그·하이브리드 = 시계 본체(시계판·숫자·바늘). 배경·애니메이션은 그대로.
      */
     val hideClock: Boolean = false,
-    /** Hide 켰을 때 시계의 투명도 0 ~ 0.5 (0 = 그대로, 0.5 = 반투명). [모드] → Hide 아래 슬라이더. */
-    val hideTransparency: Float = HIDE_MAX_TRANSPARENCY,
+    /** Hide 켰을 때 시계의 투명도 0 ~ 1 (0 = 그대로, 0.5 = 반투명, 1 = 시계가 안 보임). [모드] → Hide 아래 슬라이더. */
+    val hideTransparency: Float = HIDE_DEFAULT_TRANSPARENCY,
 ) {
     /** 이미지·동영상·인터넷 배경이 모두 꺼진 검은 배경인지. */
     val isBlackBackground: Boolean
@@ -1157,8 +1157,11 @@ fun ClockScreen(
     }
 }
 
-/** Hide 투명도 슬라이더의 최대값 (50%). 기본값도 이것. */
-internal const val HIDE_MAX_TRANSPARENCY = 0.5f
+/** Hide 투명도 슬라이더의 최대값 (100% = 시계 본체가 완전히 안 보임). */
+internal const val HIDE_MAX_TRANSPARENCY = 1f
+
+/** Hide 투명도 기본값 (50% = 반투명). */
+internal const val HIDE_DEFAULT_TRANSPARENCY = 0.5f
 
 /** 한 손가락 스와이프로 볼 최소 이동 거리 (이보다 짧으면 아무 일 없음). */
 private val SwipeMin = 100.dp
@@ -1604,7 +1607,7 @@ private fun ModeMenu(
         MenuItem(R.string.hide_clock, Icons.Filled.VisibilityOff, checked = hide) {
             onHideChange(!hide)
         }
-        // Hide 켜져 있으면 바로 아래에 투명도 슬라이더 0 ~ 50% (끄는 동안 시계에 바로 반영, 목록은 열린 채로)
+        // Hide 켜져 있으면 바로 아래에 투명도 슬라이더 0 ~ 100% (0 = 그대로, 100 = 시계가 안 보임. 끄는 동안 시계에 바로 반영, 목록은 열린 채로)
         if (hide) {
             Row(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
@@ -1615,6 +1618,8 @@ private fun ModeMenu(
                     value = hideTransparency,
                     onValueChange = { onHideTransparencyChange(it.coerceIn(0f, HIDE_MAX_TRANSPARENCY)) },
                     valueRange = 0f..HIDE_MAX_TRANSPARENCY,
+                    // 1% 단위로 딱 맞춤 (끝까지 끌면 정확히 100% = 시계가 완전히 안 보임)
+                    steps = (HIDE_MAX_TRANSPARENCY * 100).roundToInt() - 1,
                     modifier = Modifier.width(160.dp),
                 )
                 Text(

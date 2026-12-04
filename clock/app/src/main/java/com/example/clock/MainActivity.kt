@@ -135,13 +135,16 @@ class MainActivity : ComponentActivity() {
             val context = this
 
             // 다른 앱에서 바로 받은 사진·동영상 → 곧바로 배경으로 (사진 여러 장 = 슬라이드쇼, 동영상 = 소리 켜고 재생)
+            // 주의: sharedMedia 를 처리가 끝난 뒤에 비움. 먼저 비우면 이 LaunchedEffect 가 다시 시작되면서
+            // 사진 복사(시간이 걸림) 중인 작업이 취소되어, 파일만 복사되고 배경은 바뀌지 않음.
+            // 처리 중에 새로 공유받으면 키가 바뀌어 이 작업은 취소되고 새 것을 처리 (나중 것이 이김).
             LaunchedEffect(sharedMedia) {
                 val m = sharedMedia ?: return@LaunchedEffect
-                sharedMedia = null
-                applySharedMedia(settings, m)?.let {
+                applySharedMedia({ settings }, m)?.let {
                     settings = it
                     saveClockSettings(context, it)
                 }
+                sharedMedia = null
             }
             // 다른 앱에서 받은 인터넷 주소 → 주소 창 없이 곧바로 인터넷 배경 (소리 나옴)
             LaunchedEffect(sharedWeb) {
@@ -528,16 +531,22 @@ class MainActivity : ComponentActivity() {
      * 없으면 앱 안에 복사 (공유받은 주소의 임시 권한은 앱을 다시 켜면 사라지므로). 다른 배경(카메라·인터넷 등)은 끔.
      */
     private suspend fun applySharedMedia(
-        s: com.example.clock.ui.ClockSettings,
+        current: () -> com.example.clock.ui.ClockSettings,
         m: SharedMedia,
     ): com.example.clock.ui.ClockSettings? {
         if (m.images.isNotEmpty()) {
+            // 여러 장은 줄여서 복사하는 데 몇 초 걸릴 수 있으므로 먼저 안내
+            if (m.images.size > 1) {
+                Toast.makeText(this, getString(R.string.share_images_preparing, m.images.size), Toast.LENGTH_SHORT).show()
+            }
             val saved = com.example.clock.ui.BackgroundStore.saveAll(this, m.images)
             if (saved == 0) {
                 Toast.makeText(this, R.string.background_failed, Toast.LENGTH_SHORT).show()
                 return null
             }
             if (saved > 1) Toast.makeText(this, getString(R.string.background_slideshow, saved), Toast.LENGTH_SHORT).show()
+            // 복사하는 동안 설정이 바뀌었을 수 있으므로 지금 설정에 반영
+            val s = current()
             return com.example.clock.ui.exclusiveBackground(s, s.copy(backgroundVersion = System.currentTimeMillis()), this)
         }
         // "사진 및 동영상" 권한이 있고 모두 폰 미디어 저장소의 동영상이면 → 복사 없이 원본 주소 그대로.
@@ -554,6 +563,7 @@ class MainActivity : ComponentActivity() {
             }
             files.map { Uri.fromFile(it).toString() }
         }
+        val s = current() // 복사하는 동안 설정이 바뀌었을 수 있으므로 지금 설정에 반영
         // 전에 고른 동영상의 읽기 권한은 반납
         s.videoUris.forEach {
             runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(it), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -826,6 +836,9 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> listOfNotNull(intent.streamUri())
             Intent.ACTION_SEND_MULTIPLE -> intent.streamUris()
             else -> listOfNotNull(intent.data)
+        }.ifEmpty {
+            // 일부 앱은 파일 목록을 EXTRA_STREAM 대신 ClipData 에만 담아 보냄
+            if (action == Intent.ACTION_VIEW) emptyList() else intent.clipUris()
         }
         if (uris.isNotEmpty()) {
             // 파일마다 종류를 봄 (여러 종류를 함께 보내면 형식이 "*/*" 로 옴)
@@ -888,7 +901,14 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun Intent.streamUris(): List<Uri> =
-        getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        runCatching { getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) }.getOrNull().orEmpty()
+            .ifEmpty { listOfNotNull(runCatching { streamUri() }.getOrNull()) } // 여러 개라면서 1개만 담아 보낸 경우
+
+    /** ClipData 에 담긴 파일 주소들. */
+    private fun Intent.clipUris(): List<Uri> {
+        val clip = clipData ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
 
     companion object {
         /** 위젯에서 시작했다는 표시 (true 면 전체화면으로 시작). */

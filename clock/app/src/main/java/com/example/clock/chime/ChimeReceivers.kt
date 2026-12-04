@@ -54,12 +54,13 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
             -> {
                 // 시보·약·시간표 알람, 자동 실행, Wi-Fi·충전 감시, 위젯을 모두 다시 맞춤 (지킴이와 같은 목록)
                 Periodic.refreshAll(context)
+                // 진짜 부팅인지는 한 번만 판단 (판단하면서 "이번 부팅 처리함" 을 저장하므로 두 번 부르면 두 번째는 늘 false)
+                val realBoot = intent.action == Intent.ACTION_BOOT_COMPLETED && isRealBoot(context)
                 // 폰이 새로 켜졌으면 "내 차에 연결됨" 기록은 지움 (차에 다시 붙으면 연결 방송이 옴)
-                if (intent.action == Intent.ACTION_BOOT_COMPLETED && isRealBoot(context)) {
-                    com.example.clock.auto.CarStore.setConnected(context, false)
-                }
+                if (realBoot) com.example.clock.auto.CarStore.setConnected(context, false)
                 // 부팅 때 시계 켜기 (자동 기능 스위치, 기본 꺼짐): 폰을 켜고 잠금을 푼 뒤 시계 화면
-                if (intent.action == Intent.ACTION_BOOT_COMPLETED && AutoStore.load(context).wakeOnBoot && isRealBoot(context)) {
+                // (부팅 방송은 처음 잠금을 풀 때 오고, 여러 앱에 차례로 보내므로 잠금 해제 뒤 조금 늦게 올 수 있음)
+                if (realBoot && AutoStore.load(context).wakeOnBoot) {
                     ClockWaker.bring(context, AutoEvent.BOOT)
                 }
             }
@@ -68,12 +69,13 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
 
     /**
      * 진짜 부팅인지: 강제 중지했던 앱을 다시 열면 시스템이 BOOT_COMPLETED 를 다시 보내므로
-     * (폰은 켜져 있던 그대로) 부팅 횟수당 한 번, 그리고 켜진 지 30분 안일 때만.
+     * (폰은 켜져 있던 그대로) 부팅 횟수당 한 번만. 한 번 부르면 "이번 부팅 처리함" 이 저장되므로 부팅 방송마다 한 번만 부를 것.
+     * 부팅 방송은 처음 잠금을 풀 때 오므로 켜진 뒤 시간이 얼마나 지났는지는 보지 않음
+     * (켜 놓고 한참 뒤에 잠금을 풀어도 시계가 뜨게). 부팅 횟수를 모르는 폰에서만 "켜진 지 30분 안" 으로 판단.
      */
     private fun isRealBoot(context: Context): Boolean {
-        if (SystemClock.elapsedRealtime() > 30 * 60_000L) return false
         val count = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
-        if (count < 0) return true
+        if (count < 0) return SystemClock.elapsedRealtime() < 30 * 60_000L
         val p = context.getSharedPreferences("boot", Context.MODE_PRIVATE)
         if (p.getInt("handled_boot_count", -1) == count) return false
         p.edit().putInt("handled_boot_count", count).apply()
