@@ -81,21 +81,18 @@ import com.example.clock.chime.ChimeStore
 import java.time.format.DateTimeFormatter
 
 /**
- * [🔔 시보·알람 ▾] 버튼 (2단계 메뉴, [SectionedMenuButton]). 영역 목록:
+ * [🔔 스케쥴 ▾] 버튼 (2단계 메뉴, [SectionedMenuButton]). 영역 목록:
+ *  - 약 먹을 시간 · 시간표 · 기념일 → 바로 그 창
+ *  - 폰 캘린더 · 네이버 · 구글 · 카카오 일정표 → 영역 팝업 (동기화·조회·알림 방식)
  *  - 시보 (켜짐/꺼짐) → 바로 시보 설정 창 (켜기/끄기, 음악 파일, 연주 시간 …)
- *  - 알람            → 바로 시스템 시계 앱의 알람 화면
- *  - 닫힘 (무한/30분 …) → 바로 닫힘 설정 창 ([AutoCloseDialog])
- * 영역마다 할 일이 하나뿐이라 영역 팝업 없이 바로 실행.
+ *  - 알람/스톱워치/타이머 → 시스템 시계 앱의 그 화면
+ * (자동 기능 · 닫힘 은 [모드 ▾] 의 첫 번째 · 두 번째 항목으로 옮김)
  * 버튼 아이콘으로 시보 켜짐/꺼짐 표시 (설정 창을 닫을 때 다시 읽음).
  */
 @Composable
-fun ChimeAlarmButton(
-    autoClose: AutoClose,
-    onAutoCloseChange: (AutoClose) -> Unit,
-) {
+fun ChimeAlarmButton() {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    var autoCloseOpen by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
 
     SectionedMenuButton(
@@ -170,14 +167,7 @@ fun ChimeAlarmButton(
                 active = { isOn(anniversaryValue()) },
                 action = { AnniversaryUi.open = true },
             ),
-            // 자동 기능: 뒤집으면 무음 · 이벤트 때 화면 켜기 · 시계 찾기 · 출근/귀가 인사 · relax · 자동 실행
-            MenuSection(
-                title = R.string.auto_title,
-                icon = Icons.Filled.AutoMode,
-                value = { autoValue() },
-                active = { isOn(autoValue()) },
-                action = { AutoDialogUi.open = true },
-            ),
+            // 자동 기능은 [모드 ▾] 의 첫 번째 항목으로 옮김
             MenuSection(
                 title = R.string.chime,
                 icon = if (enabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
@@ -202,12 +192,7 @@ fun ChimeAlarmButton(
                     )
                 }
             },
-            MenuSection(
-                title = R.string.auto_close_section,
-                icon = Icons.Filled.Timer,
-                value = { autoCloseValue(autoClose) },
-                action = { autoCloseOpen = true },
-            ),
+            // 닫힘 (시계 닫히는 시간) 은 [모드 ▾] 의 두 번째 항목으로 옮김
         ),
     ) {
         Icon(
@@ -217,14 +202,6 @@ fun ChimeAlarmButton(
         )
         Spacer(Modifier.width(4.dp))
         Text(stringResource(R.string.chime_alarm), style = MaterialTheme.typography.labelMedium)
-    }
-
-    if (autoCloseOpen) {
-        AutoCloseDialog(
-            current = autoClose,
-            onChange = onAutoCloseChange,
-            onDismiss = { autoCloseOpen = false },
-        )
     }
 
     if (open) {

@@ -2,6 +2,7 @@ package com.example.clock.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -72,26 +73,47 @@ fun SectionedMenuButton(
     onOpenSectionRequestHandled: () -> Unit = {},
     button: @Composable RowScope.() -> Unit,
 ) {
-    var listOpen by remember { mutableStateOf(false) }
-    var openSection by remember { mutableIntStateOf(-1) } // -1 = 영역 팝업 닫힘
-    androidx.compose.runtime.LaunchedEffect(openSectionRequest) {
-        val i = openSectionRequest ?: return@LaunchedEffect
-        listOpen = false
-        openSection = i
-        onOpenSectionRequestHandled()
-    }
-
+    val listOpen = remember { mutableStateOf(false) }
     Box {
         TextButton(
-            onClick = { listOpen = true },
+            onClick = { listOpen.value = true },
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             button()
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
+        SectionedMenuPopup(listOpen, sections, null, openSectionRequest, onOpenSectionRequestHandled)
+    }
+}
 
+/**
+ * [SectionedMenuButton] 의 팝업만 (버튼 없이 [listOpen] 으로 엶, 같은 Box 의 버튼 자리에 펼쳐짐).
+ * [back] 이 있으면 영역 목록 맨 위에 [← 이름] 줄: 누르면 윗 메뉴로 ([아나로그 시계 ▾] → [디자인 ›]).
+ */
+@Composable
+fun BoxScope.SectionedMenuPopup(
+    listOpen: androidx.compose.runtime.MutableState<Boolean>,
+    sections: List<MenuSection>,
+    back: MenuBack?,
+    openSectionRequest: Int? = null,
+    onOpenSectionRequestHandled: () -> Unit = {},
+) {
+    var openSection by remember { mutableIntStateOf(-1) } // -1 = 영역 팝업 닫힘
+    androidx.compose.runtime.LaunchedEffect(openSectionRequest) {
+        val i = openSectionRequest ?: return@LaunchedEffect
+        listOpen.value = false
+        openSection = i
+        onOpenSectionRequestHandled()
+    }
+    run {
         // 1단계: 영역 이름만
-        InlineDropdown(expanded = listOpen, onDismissRequest = { listOpen = false }) {
+        InlineDropdown(expanded = listOpen.value, onDismissRequest = { listOpen.value = false }) {
+            if (back != null) {
+                MenuBackHeader(back.title) {
+                    listOpen.value = false
+                    back.onBack()
+                }
+            }
             sections.forEachIndexed { i, s ->
                 if (s.dividerBefore && i > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 // 켜져 있는 영역: 진한 파란 바탕 + 흰 굵은 글자 (눈에 잘 띄게)
@@ -114,17 +136,17 @@ fun SectionedMenuButton(
                             stringResource(s.title),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (on) FontWeight.Bold else null,
+                            softWrap = false, // 오른쪽 값이 길어도 이름이 세로로 접히지 않게
                         )
                     },
                     leadingIcon = s.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             s.value?.let { value ->
-                                Text(
+                                MenuValueText(
                                     value(),
-                                    style = MaterialTheme.typography.labelSmall,
                                     color = if (on) Color.White else MaterialTheme.colorScheme.primary,
-                                    fontWeight = if (on) FontWeight.Bold else null,
+                                    bold = on,
                                 )
                                 Spacer(Modifier.width(4.dp))
                             }
@@ -136,7 +158,7 @@ fun SectionedMenuButton(
                         }
                     },
                     onClick = {
-                        listOpen = false
+                        listOpen.value = false
                         val action = s.action
                         if (action != null) action() else openSection = i
                     },
@@ -155,7 +177,7 @@ fun SectionedMenuButton(
                 },
                 onClick = {
                     openSection = -1
-                    listOpen = true
+                    listOpen.value = true
                 },
             )
             HorizontalDivider(Modifier.padding(bottom = 4.dp))

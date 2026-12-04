@@ -25,11 +25,11 @@ import androidx.compose.ui.unit.sp
 import com.example.clock.chime.hour12
 import java.time.LocalTime
 
-/** 매시 시보 팝업 상태: [show] 하면 메인 화면 앞에 "N시를 알려드립니다" (30초). */
+/** 매시 시보 팝업 상태: [show] 하면 메인 화면 앞에 "N시를 알려드립니다" (30초, 12시는 "자정/정오를 알려드립니다"). */
 object ChimePopup {
     const val SHOW_MS = 30_000L
 
-    /** 보여 줄 시 (12시간제), null = 안 보임. */
+    /** 보여 줄 시 (24시간제 0~23, 자정·정오 구분용), null = 안 보임. */
     var hour by mutableStateOf<Int?>(null)
         private set
 
@@ -38,7 +38,7 @@ object ChimePopup {
         private set
 
     fun show(h: Int = LocalTime.now().hour) {
-        hour = hour12(h)
+        hour = h
         shownAt = System.currentTimeMillis()
     }
 
@@ -47,7 +47,7 @@ object ChimePopup {
     }
 }
 
-/** "N시를 알려드립니다" 팝업: 남은 시간 막대가 30초 동안 줄어들고, 다 되거나 [확인] 을 누르면 닫힘. */
+/** "N시를 알려드립니다" (0시 = "자정을", 12시 = "정오를") 팝업: 남은 시간 막대가 30초 동안 줄어들고, 다 되거나 [확인] 을 누르면 닫힘. */
 @Composable
 fun ChimeHourPopup() {
     val h = ChimePopup.hour ?: return
@@ -68,7 +68,7 @@ fun ChimeHourPopup() {
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    "${h}시를 알려드립니다",
+                    chimeAnnounceText(h),
                     Modifier.fillMaxWidth(),
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
@@ -87,4 +87,11 @@ fun ChimeHourPopup() {
         },
         confirmButton = { Button(onClick = { ChimePopup.close() }) { Text("확인") } },
     )
+}
+
+/** 시보 안내 문구: 0시 → "자정을 알려드립니다", 12시 → "정오를 알려드립니다", 그 밖 → "N시를 알려드립니다" (12시간제). */
+internal fun chimeAnnounceText(hour24: Int): String = when (hour24) {
+    0 -> "자정을 알려드립니다"
+    12 -> "정오를 알려드립니다"
+    else -> "${hour12(hour24)}시를 알려드립니다"
 }

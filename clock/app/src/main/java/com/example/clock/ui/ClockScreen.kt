@@ -78,6 +78,10 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -103,6 +107,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
@@ -136,6 +141,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.CompositionLocalProvider
@@ -145,6 +151,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -335,7 +342,7 @@ enum class DialTheme(@StringRes val label: Int) {
 data class ClockSettings(
     val theme: DialTheme = DialTheme.Ocean,
     val animation: DialAnimation = DialAnimation.Snow,
-    val mode: DisplayMode = DisplayMode.Digital,
+    val mode: DisplayMode = DisplayMode.Analog, // [아나로그 시계 ▾] 아나로그 on · 하이브리드 off, [디지탈 시계 ▾] 디지탈 off
     val showSeconds: Boolean = true,
     val digitalColor: DigitalColor = DigitalColor.Rainbow,
     val digitalBold: Boolean = true,
@@ -452,7 +459,7 @@ internal suspend fun awaitNextFrame(frameMs: Long) {
  * ([초기화] 는 이것이 아니라 ClockSettings() 기본값을 씀.)
  */
 private val FIRST_RUN_SETTINGS = ClockSettings(
-    mode = DisplayMode.Hybrid,
+    mode = DisplayMode.Analog, // 아나로그 on · 하이브리드 off · 디지탈 off
     showSeconds = true,
     powerMode = PowerMode.Saving, // 초침 "1초 간격"
     theme = DialTheme.Rainbow,
@@ -924,83 +931,42 @@ fun ClockScreen(
             AnalogClockArea(settings, style, now, today, onScrollChange = { requestScroll(it) })
         }
 
-        // 버튼 묶음 A (좌상단): [모드 ▾](표시 방식·초기화·사용자 등록)
-        //                      + 디지털 → [글자 ▾](굵게·네온사인·글자색) [날짜 ▾]  + [⏱ 초침 ▾] [⧉ 화면 ▾]
+        // 버튼 묶음 A (좌상단): [모드 ▾](화면·자동 기능·닫힘·시계Hide·초기화·사용자 등록·배터리)
+        //                      + [아나로그 시계 ▾](on/off·하이브리드·초침·디자인·스크롤)
+        //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🚗 차량 ▾] [📶 Wi-Fi ▾]
+        //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
+        // 버튼 줄은 모드와 상관없이 늘 같음 (모드를 바꿔도 버튼 자리가 움직이지 않음)
         val modeControls: @Composable () -> Unit = {
             FlowRow(horizontalArrangement = Arrangement.Start) { // 왼쪽부터, 좁으면 다음 줄로
-                // [모드 ▾] → 아날로그 / 하이브리드 / 디지털 + 구분선 + 초기화 / 사용자 등록
                 ModeMenu(
-                    mode = settings.mode,
-                    onModeChange = { onSettingsChange(settings.copy(mode = it)) },
-                    hide = settings.hideClock,
-                    onHideChange = { onSettingsChange(settings.copy(hideClock = it)) },
-                    hideTransparency = settings.hideTransparency,
-                    onHideTransparencyChange = { onSettingsChange(settings.copy(hideTransparency = it)) },
+                    settings = settings,
+                    onSettingsChange = onSettingsChange,
+                    battery = battery,
                     onReset = { onSettingsChange(ClockSettings()) },
                     onUserRegister = { userDialog = true },
                     onBackup = { backupOpen = true },
                     onHelp = { helpOpen = true },
                     onAbout = { aboutOpen = true },
+                    // 1번째 항목 [화면 ›] → 축소 / 上 분할 / 下 분할 (가로: 左/右, 분할 중이면 분할 해제) / 수면등 / 손전등
+                    screen = ScreenArgs(
+                        onEnterPip = onEnterPip?.let { pip -> { pip(digitalOnly) } },
+                        current = split,
+                        systemSplit = inSystemSplit,
+                        onSplitChange = if (inPip) null else onSplitChange,
+                    ),
                 )
-                if (digitalOnly) {
-                    // [글자 ▾] → 굵게 · 네온사인 | 크기 | 시분초 색 › | 날짜: 날짜 위치 › · 날짜 색 ›
-                    DigitalTextMenu(settings, onSettingsChange)
-                }
-                // [⏱ 초침 ▾] → off(강한 절전) / 1초 간격(보통 절전) / 부드럽게(절전 없음)  (디지털은 off 없음)
-                // + 구분선 + 배터리 (맨 마지막)
-                SecondHandMenu(settings, onSettingsChange, allowOff = !digitalOnly, battery = battery)
-                // [⧉ 화면 ▾] → 축소 / 上 분할 / 下 분할 (가로: 左/右, 분할 중이면 분할 해제)
-                ScreenMenu(
-                    onEnterPip = onEnterPip?.let { pip -> { pip(digitalOnly) } },
-                    current = split,
-                    systemSplit = inSystemSplit,
-                    onSplitChange = if (inPip) null else onSplitChange,
-                )
+                AnalogClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
+                DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
                 if (!inPip) CarMenu()
                 if (!inPip) WifiMenu()
             }
         }
 
-        // 버튼 묶음 B (우하단): 아날로그/하이브리드 → [🎨 디자인 ▾](테마·애니메이션·숫자)  + [스크롤 ▾](모든 모드)  + [🖼 배경 ▾](이미지·동영상·음악·유튜브) [📅 달력] [🔔 시보·알람 ▾](시보·알람·닫힘)
+        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [📅 달력] [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람)
         val styleControls: @Composable () -> Unit = {
             FlowRow(horizontalArrangement = Arrangement.End) { // 좁으면 다음 줄로
-                if (!digitalOnly) {
-                    // [🎨 디자인 ▾] → 테마 / 애니메이션 / 숫자 를 한 메뉴에서
-                    DesignMenu(settings, onSettingsChange)
-                }
-                // [스크롤 ▾] (모든 모드): 디지털은 글자, 아날로그·하이브리드는 시계판이 움직임.
-                // 맨 아래 "3차원 높이 ›" → 높음 / 중간 / 낮음
-                run {
-                    // 흔들기(상하)·(좌우)는 방향과 따로 체크 (함께 켜면 모두 체크, 버튼에는 "스크롤 ← + 흔들기")
-                    val tiltOn = settings.digitalTilt
-                    val tiltHOn = settings.digitalTiltH
-                    val swing = tiltOn || tiltHOn
-                    val scrollDir = settings.digitalScroll
-                    val buttonText = when {
-                        swing && scrollDir != DigitalScroll.Off ->
-                            stringResource(R.string.scroll_with_tilt, stringResource(scrollDir.label))
-                        tiltOn && tiltHOn -> stringResource(R.string.scroll_tilt_both)
-                        tiltOn -> stringResource(R.string.scroll_tilt)
-                        tiltHOn -> stringResource(R.string.scroll_tilt_h)
-                        else -> stringResource(scrollDir.label)
-                    }
-                    ScrollMenu(
-                        buttonText = buttonText,
-                        checked = {
-                            when (it) {
-                                DigitalScroll.Tilt -> tiltOn
-                                DigitalScroll.TiltH -> tiltHOn
-                                DigitalScroll.Off -> scrollDir == DigitalScroll.Off && !swing
-                                else -> it == scrollDir
-                            }
-                        },
-                        onScroll = { requestScroll(it) }, // 꺼진 상태에서 켜면 경고 창
-                        depth = settings.tiltDepth,
-                        onDepth = { onSettingsChange(settings.copy(tiltDepth = it)) },
-                    )
-                }
-                // [🖼 배경 ▾] → 이미지 / 동영상 / 음악 / 유튜브 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
+                // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
                     settings, onSettingsChange, video, music,
                     incomingWeb = incomingWeb,
@@ -1008,12 +974,8 @@ fun ClockScreen(
                 )
                 // [📅 달력] → 기본 브라우저로 음력 달력 페이지 (모든 모드 공통)
                 CalendarButton()
-                // [🔔 시보·알람 ▾] → 시보 설정 (매시 정각 연주, 앱이 꺼져 있어도 울림) + 구분선 + 시스템 알람 화면
-                //                    + 구분선 + 닫힘 (시계 닫히는 시간)  (모든 모드 공통)
-                ChimeAlarmButton(
-                    autoClose = settings.autoClose,
-                    onAutoCloseChange = { onSettingsChange(settings.copy(autoClose = it)) },
-                )
+                // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
+                ChimeAlarmButton()
             }
         }
 
@@ -1219,31 +1181,31 @@ private fun swipeAction(dir: SwipeDir, split: SplitSide?, systemSplit: Boolean, 
 }
 
 /**
- * [⧉ 화면 ▾] 버튼 (한 단계 목록):
+ * [모드 ▾] → [화면 ›] 하위 목록 (맨 위 [← 화면] = [모드 ▾] 목록으로):
  *  축소 (다른 앱 위에 작은 창, 화면 속 화면 PIP)
  *  분할 안 됨: 세로 화면 上 분할 / 下 분할, 가로 화면 左 분할 / 右 분할
  *  이미 분할됨 (자체 분할 또는 시스템 분할): 분할 해제 만
- * [onEnterPip] / [onSplitChange] 가 null 이면 그 항목은 없음. 둘 다 없으면 버튼도 없음.
+ *  ── 수면등 / 손전등
+ * [ScreenArgs.onEnterPip] / [ScreenArgs.onSplitChange] 가 null 이면 그 항목은 없음. 둘 다 없으면 [화면 ›] 도 없음.
  */
+class ScreenArgs(
+    val onEnterPip: (() -> Unit)?,
+    val current: SplitSide?,
+    val systemSplit: Boolean,
+    val onSplitChange: ((SplitSide?) -> Unit)?,
+)
+
 @Composable
-private fun ScreenMenu(
-    onEnterPip: (() -> Unit)?,
-    current: SplitSide?,
-    systemSplit: Boolean,
-    onSplitChange: ((SplitSide?) -> Unit)?,
-) {
-    if (onEnterPip == null && onSplitChange == null) return
+private fun BoxScope.ScreenPopup(open: MutableState<Boolean>, back: MenuBack, args: ScreenArgs) {
+    val onEnterPip = args.onEnterPip
+    val current = args.current
+    val systemSplit = args.systemSplit
+    val onSplitChange = args.onSplitChange
     val context = LocalContext.current
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val splitIcon = if (landscape) Icons.Filled.VerticalSplit else Icons.Filled.HorizontalSplit
 
-    FlatMenuButton(
-        button = {
-            Icon(splitIcon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.screen_menu), style = MaterialTheme.typography.labelMedium)
-        },
-    ) { close ->
+    FlatMenuPopup(open, back) { close ->
         // false = 처음 목록, true = [상하 분할 ›] (가로: [좌우 분할 ›]) 의 세부 목록. 목록을 닫으면 처음으로
         var picking by remember { mutableStateOf(false) }
         if (picking && onSplitChange != null) {
@@ -1273,7 +1235,7 @@ private fun ScreenMenu(
                     onSplitChange(side)
                 }
             }
-            return@FlatMenuButton
+            return@FlatMenuPopup
         }
         if (onEnterPip != null) {
             MenuItem(R.string.pip, Icons.Filled.PictureInPictureAlt) {
@@ -1329,19 +1291,116 @@ private fun FlatMenuButton(
     button: @Composable RowScope.() -> Unit,
     items: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val open = remember { mutableStateOf(false) }
     Box {
-        TextButton(
-            onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-        ) {
-            button()
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-        }
-        InlineDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
-            items { expanded = false }
-        }
+        MenuTextButton(onClick = { open.value = true }, content = button)
+        FlatMenuPopup(open, items = items)
     }
+}
+
+/** 메뉴 버튼 모양 (끝에 ▾). */
+@Composable
+private fun MenuTextButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+    ) {
+        content()
+        Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+}
+
+/**
+ * 한 단계짜리 목록 팝업 (버튼 없이 [open] 으로 엶). 같은 Box 의 버튼 자리에 펼쳐짐.
+ * [back] 이 있으면 맨 위에 [← 이름] 줄: 누르면 이 팝업을 닫고 윗 메뉴로 돌아감 ([아나로그 시계 ▾] → [초침 ›] 등).
+ */
+@Composable
+private fun BoxScope.FlatMenuPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack? = null,
+    items: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
+        if (back != null) {
+            MenuBackHeader(back.title) {
+                open.value = false
+                back.onBack()
+            }
+        }
+        items { open.value = false }
+    }
+}
+
+/** 하위 팝업의 맨 위 [← 이름] 줄: [title] 이름, [onBack] 윗 메뉴 다시 열기. */
+class MenuBack(@StringRes val title: Int, val onBack: () -> Unit)
+
+/** 하위 목록 맨 위 [← 이름] 줄 (누르면 윗 목록으로) + 구분선. */
+@Composable
+internal fun MenuBackHeader(@StringRes title: Int, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(title), style = MaterialTheme.typography.titleSmall) },
+        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        onClick = onClick,
+    )
+    HorizontalDivider(Modifier.padding(bottom = 4.dp))
+}
+
+/** 한 단계 아래 메뉴로 가는 항목: 아이콘 + 이름 + (오른쪽) 지금 값 ›. */
+@Composable
+private fun SubMenuEntry(
+    @StringRes label: Int,
+    icon: ImageVector?,
+    value: String?,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        // 이름은 한 줄로 (메뉴 한 줄 폭이 정해져 있어서, 오른쪽 값이 길면 이름이 세로로 접히지 않게)
+        text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, softWrap = false) },
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (value != null) {
+                    MenuValueText(value)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/**
+ * 메뉴 항목 오른쪽의 지금 값 (작은 파란 글자). 한 줄, 너무 길면 … 로 줄임
+ * (메뉴 한 줄 폭은 최대 280dp 라, 값이 길면 왼쪽 이름이 눌려 접힘).
+ */
+@Composable
+internal fun MenuValueText(value: String, color: Color = MaterialTheme.colorScheme.primary, bold: Boolean = false) {
+    Text(
+        value,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        fontWeight = if (bold) FontWeight.Bold else null,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 130.dp),
+    )
+}
+
+/** on/off 항목: 이름 + (오른쪽) 스위치. 누를 때마다 켜기·끄기, 목록은 열린 채로. */
+@Composable
+private fun SwitchMenuItem(@StringRes label: Int, on: Boolean, onToggle: (Boolean) -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium) },
+        trailingIcon = {
+            androidx.compose.material3.Switch(
+                checked = on,
+                onCheckedChange = null,
+                modifier = Modifier.scale(0.75f),
+            )
+        },
+        onClick = { onToggle(!on) },
+    )
 }
 
 /** 메뉴 항목 하나: 아이콘 + 이름 (+ 고른 것이면 오른쪽 ✓). */
@@ -1562,8 +1621,12 @@ private fun WifiMenu() {
 
 /**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
- *  아날로그 / 하이브리드 / 디지털 (지금 값에 ✓)
- *  Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 투명도 50%로. 이것만 눌러도 목록이 닫히지 않음
+ *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
+ *  ── 구분선 ──
+ *  자동 기능 (지금 켜진 개수) → 자동 기능 창,  닫힘 (무한/30분 …) → 닫힘 설정 창   ([스케쥴 ▾] 에서 옮겨 옴)
+ *  ── 구분선 ──
+ *  시계Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 반투명으로 (아래 투명도 슬라이더 0~100%).
+ *    이것만 눌러도 목록이 닫히지 않음
  *  ── 구분선 ──
  *  초기화 → 확인 창 → [초기화] 를 누르면 모든 설정(표시 방식, 테마, 애니메이션, 초침, 글자색,
  *    굵게, 네온사인, 스크롤, 배경 사진 …)을 처음 상태로. 배경 사진 파일도 지운다.
@@ -1571,41 +1634,65 @@ private fun WifiMenu() {
  *  설정 백업 · 복원 → 모든 설정을 텍스트 파일로 저장 / 그 파일로 되돌림 ([BackupDialog])
  *  ── 구분선 ──
  *  도움말 → README 의 사용자용 부분 ([HelpDialog]),  정보 → 버전·빌드·기기 ([AboutDialog])
- * 무엇을 골라도 목록은 닫힘.
+ *  ── 구분선 ──
+ *  배터리 (지금 %) → 배터리 창 (화면 표시·충전 완료·충전기 빠짐·배터리 부족 알림)   ([초침 ▾] 에서 옮겨 옴)
+ * 아날로그 / 하이브리드 / 디지털 전환은 [아나로그 시계 ▾] · [디지탈 시계 ▾] 의 on/off 로 옮김.
  */
 @Composable
 private fun ModeMenu(
-    mode: DisplayMode,
-    onModeChange: (DisplayMode) -> Unit,
-    hide: Boolean,
-    onHideChange: (Boolean) -> Unit,
-    hideTransparency: Float,
-    onHideTransparencyChange: (Float) -> Unit,
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+    battery: BatteryState?,
     onReset: () -> Unit,
     onUserRegister: () -> Unit,
     onBackup: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
+    screen: ScreenArgs,
 ) {
     val context = LocalContext.current
+    val list = remember { mutableStateOf(false) }
+    val screenOpen = remember { mutableStateOf(false) }
+    // [화면 ›] 은 축소도 분할도 못 할 때(둘 다 null)는 없음 (예전 [화면 ▾] 버튼과 같음)
+    val hasScreen = screen.onEnterPip != null || screen.onSplitChange != null
     var confirming by remember { mutableStateOf(false) }
+    var autoCloseOpen by remember { mutableStateOf(false) }
+    var batteryOpen by remember { mutableStateOf(false) }
+    val hide = settings.hideClock
+    val hideTransparency = settings.hideTransparency
 
-    FlatMenuButton(
-        button = {
-            Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.mode_menu), style = MaterialTheme.typography.labelMedium)
-        },
-    ) { close ->
-        DisplayMode.entries.forEach { m ->
-            MenuItem(m.label, checked = m == mode) {
-                close()
-                onModeChange(m)
+    Box {
+    MenuTextButton(onClick = { list.value = true }) {
+        Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(stringResource(R.string.mode_menu), style = MaterialTheme.typography.labelMedium)
+    }
+    FlatMenuPopup(list) { close ->
+        // 1번째: 화면 › (축소·분할·수면등·손전등, [← 화면] 으로 이 목록에 돌아옴)
+        if (hasScreen) {
+            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            SubMenuEntry(
+                R.string.screen_menu,
+                if (landscape) Icons.Filled.VerticalSplit else Icons.Filled.HorizontalSplit,
+                null,
+            ) {
+                close(); screenOpen.value = true
             }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
-        // 4번째: Hide 켜기·끄기 (시계를 반투명으로). 켜면 ✓, 누른 뒤에도 목록은 열린 채로
+        // 2번째: 자동 기능 (창은 시계 화면이 띄움),  3번째: 닫힘
+        ValueMenuItem(R.string.auto_title, Icons.Filled.AutoMode, autoValue()) {
+            close()
+            AutoDialogUi.open = true
+        }
+        ValueMenuItem(R.string.auto_close_section, Icons.Filled.Timer, autoCloseValue(settings.autoClose)) {
+            close()
+            autoCloseOpen = true
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        // 시계Hide 켜기·끄기 (시계를 반투명으로). 켜면 ✓, 누른 뒤에도 목록은 열린 채로
         MenuItem(R.string.hide_clock, Icons.Filled.VisibilityOff, checked = hide) {
-            onHideChange(!hide)
+            onSettingsChange(settings.copy(hideClock = !hide))
         }
         // Hide 켜져 있으면 바로 아래에 투명도 슬라이더 0 ~ 100% (0 = 그대로, 100 = 시계가 안 보임. 끄는 동안 시계에 바로 반영, 목록은 열린 채로)
         if (hide) {
@@ -1616,7 +1703,7 @@ private fun ModeMenu(
             ) {
                 androidx.compose.material3.Slider(
                     value = hideTransparency,
-                    onValueChange = { onHideTransparencyChange(it.coerceIn(0f, HIDE_MAX_TRANSPARENCY)) },
+                    onValueChange = { onSettingsChange(settings.copy(hideTransparency = it.coerceIn(0f, HIDE_MAX_TRANSPARENCY))) },
                     valueRange = 0f..HIDE_MAX_TRANSPARENCY,
                     // 1% 단위로 딱 맞춤 (끝까지 끌면 정확히 100% = 시계가 완전히 안 보임)
                     steps = (HIDE_MAX_TRANSPARENCY * 100).roundToInt() - 1,
@@ -1651,8 +1738,40 @@ private fun ModeMenu(
             close()
             onAbout()
         }
+        // 맨 마지막: 배터리 (화면 표시, 충전 완료·충전기 빠짐·배터리 부족 알림)
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        ValueMenuItem(
+            R.string.battery_section,
+            if (battery?.plugged == true) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd,
+            batteryValueText(battery),
+        ) {
+            close()
+            batteryOpen = true
+        }
+    }
+    if (hasScreen) ScreenPopup(screenOpen, MenuBack(R.string.screen_menu) { list.value = true }, screen)
     }
 
+    if (autoCloseOpen) {
+        AutoCloseDialog(
+            current = settings.autoClose,
+            onChange = { onSettingsChange(settings.copy(autoClose = it)) },
+            onDismiss = { autoCloseOpen = false },
+        )
+    }
+    if (batteryOpen) {
+        BatteryDialog(
+            state = battery,
+            display = settings.batteryDisplay,
+            full = settings.batteryFullAlert,
+            unplug = settings.batteryUnplugAlert,
+            low = settings.batteryLowAlert,
+            onChange = { d, f, u, l ->
+                onSettingsChange(settings.copy(batteryDisplay = d, batteryFullAlert = f, batteryUnplugAlert = u, batteryLowAlert = l))
+            },
+            onDismiss = { batteryOpen = false },
+        )
+    }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -1670,6 +1789,165 @@ private fun ModeMenu(
             },
         )
     }
+}
+
+
+/** 창을 여는 항목: 아이콘 + 이름 + (오른쪽) 지금 값. */
+@Composable
+private fun ValueMenuItem(@StringRes label: Int, icon: ImageVector, value: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, softWrap = false) },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        trailingIcon = { MenuValueText(value) },
+        onClick = onClick,
+    )
+}
+
+/**
+ * [🕐 아나로그 시계 ▾] 버튼:
+ *  아나로그 on/off  (on = 아날로그로 전환, off = 디지털로)
+ *  하이브리드 on/off (on = 하이브리드로 전환, off = 아날로그로)
+ *  ── 구분선 ──
+ *  초침 ›  (off / 1초 간격 / 부드럽게)
+ *  디자인 › (테마·애니메이션·숫자·테두리·눈금, 2단계)
+ *  스크롤 › (방향·흔들기·3차원 높이)
+ * 하위 팝업 맨 위 [← 이름] = 이 목록으로 돌아옴. on/off 는 눌러도 목록이 열린 채로.
+ */
+@Composable
+private fun AnalogClockMenu(
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+    requestScroll: (DigitalScroll) -> Unit,
+) {
+    val list = remember { mutableStateOf(false) }
+    val seconds = remember { mutableStateOf(false) }
+    val design = remember { mutableStateOf(false) }
+    val scroll = remember { mutableStateOf(false) }
+    val backToList = { list.value = true }
+    Box {
+        MenuTextButton(onClick = { list.value = true }) {
+            Icon(Icons.Filled.AccessTime, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.analog_clock_menu), style = MaterialTheme.typography.labelMedium)
+        }
+        FlatMenuPopup(list) { close ->
+            SwitchMenuItem(R.string.analog_switch, settings.mode != DisplayMode.Digital) { on ->
+                onSettingsChange(settings.copy(mode = if (on) DisplayMode.Analog else DisplayMode.Digital))
+            }
+            SwitchMenuItem(R.string.hybrid_switch, settings.mode == DisplayMode.Hybrid) { on ->
+                onSettingsChange(settings.copy(mode = if (on) DisplayMode.Hybrid else DisplayMode.Analog))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            SubMenuEntry(R.string.second_hand_title, Icons.Filled.Timer, stringResource(currentSecondHand(settings, true).label)) {
+                close(); seconds.value = true
+            }
+            SubMenuEntry(R.string.design_menu, Icons.Filled.Palette, stringResource(settings.theme.label)) {
+                close(); design.value = true
+            }
+            SubMenuEntry(R.string.scroll_title, Icons.Filled.SwapVert, scrollValueText(settings)) {
+                close(); scroll.value = true
+            }
+        }
+        SecondHandPopup(seconds, MenuBack(R.string.second_hand_title, backToList), settings, onSettingsChange, allowOff = true)
+        DesignPopup(design, MenuBack(R.string.design_menu, backToList), settings, onSettingsChange)
+        ClockScrollPopup(scroll, MenuBack(R.string.scroll_title, backToList), settings, onSettingsChange, requestScroll)
+    }
+}
+
+/**
+ * [🔢 디지탈 시계 ▾] 버튼:
+ *  디지탈 on/off (on = 디지털로 전환, off = 아날로그로)
+ *  ── 구분선 ──
+ *  글자 ›  (굵게·네온사인·크기·시분초 색·날짜)
+ *  초침 ›  (1초 간격 / 부드럽게, 디지털은 초가 늘 보여 off 없음)
+ *  스크롤 › (방향·흔들기·3차원 높이)
+ */
+@Composable
+private fun DigitalClockMenu(
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+    requestScroll: (DigitalScroll) -> Unit,
+) {
+    val list = remember { mutableStateOf(false) }
+    val text = remember { mutableStateOf(false) }
+    val seconds = remember { mutableStateOf(false) }
+    val scroll = remember { mutableStateOf(false) }
+    val backToList = { list.value = true }
+    Box {
+        MenuTextButton(onClick = { list.value = true }) {
+            Icon(Icons.Filled.Numbers, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.digital_clock_menu), style = MaterialTheme.typography.labelMedium)
+        }
+        FlatMenuPopup(list) { close ->
+            SwitchMenuItem(R.string.digital_switch, settings.mode == DisplayMode.Digital) { on ->
+                onSettingsChange(settings.copy(mode = if (on) DisplayMode.Digital else DisplayMode.Analog))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            SubMenuEntry(R.string.digital_text_menu, Icons.Filled.TextFields, stringResource(settings.digitalColor.label)) {
+                close(); text.value = true
+            }
+            SubMenuEntry(R.string.second_hand_title, Icons.Filled.Timer, stringResource(currentSecondHand(settings, false).label)) {
+                close(); seconds.value = true
+            }
+            SubMenuEntry(R.string.scroll_title, Icons.Filled.SwapVert, scrollValueText(settings)) {
+                close(); scroll.value = true
+            }
+        }
+        DigitalTextPopup(text, MenuBack(R.string.digital_text_menu, backToList), settings, onSettingsChange)
+        SecondHandPopup(seconds, MenuBack(R.string.second_hand_title, backToList), settings, onSettingsChange, allowOff = false)
+        ClockScrollPopup(scroll, MenuBack(R.string.scroll_title, backToList), settings, onSettingsChange, requestScroll)
+    }
+}
+
+/** [스크롤 ›] 오른쪽에 보일 지금 값 (예: "스크롤 OFF", "스크롤 ← + 흔들기"). */
+@Composable
+private fun scrollValueText(settings: ClockSettings): String {
+    val tiltOn = settings.digitalTilt
+    val tiltHOn = settings.digitalTiltH
+    val swing = tiltOn || tiltHOn
+    val scrollDir = settings.digitalScroll
+    return when {
+        swing && scrollDir != DigitalScroll.Off ->
+            stringResource(R.string.scroll_with_tilt, stringResource(scrollDir.label))
+        tiltOn && tiltHOn -> stringResource(R.string.scroll_tilt_both)
+        tiltOn -> stringResource(R.string.scroll_tilt)
+        tiltHOn -> stringResource(R.string.scroll_tilt_h)
+        else -> stringResource(scrollDir.label)
+    }
+}
+
+/**
+ * [스크롤 ›] 팝업 (모든 모드 공통 설정): 디지털은 글자, 아날로그·하이브리드는 시계판이 움직임.
+ * 흔들기(상하)·(좌우)는 방향과 따로 체크 (함께 켜면 모두 체크). 맨 아래 "3차원 높이 ›" → 높음 / 중간 / 낮음.
+ */
+@Composable
+private fun BoxScope.ClockScrollPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack,
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+    requestScroll: (DigitalScroll) -> Unit,
+) {
+    val tiltOn = settings.digitalTilt
+    val tiltHOn = settings.digitalTiltH
+    val swing = tiltOn || tiltHOn
+    val scrollDir = settings.digitalScroll
+    ScrollPopup(
+        open = open,
+        back = back,
+        checked = {
+            when (it) {
+                DigitalScroll.Tilt -> tiltOn
+                DigitalScroll.TiltH -> tiltHOn
+                DigitalScroll.Off -> scrollDir == DigitalScroll.Off && !swing
+                else -> it == scrollDir
+            }
+        },
+        onScroll = requestScroll, // 꺼진 상태에서 켜면 경고 창
+        depth = settings.tiltDepth,
+        onDepth = { onSettingsChange(settings.copy(tiltDepth = it)) },
+    )
 }
 
 /**
@@ -1998,31 +2276,28 @@ private enum class SecondHand(@StringRes val label: Int, val showSeconds: Boolea
     Smooth(R.string.second_hand_smooth, true, PowerMode.Advanced),
 }
 
+/** 지금 초침 항목 ([allowOff] = false 인 디지털은 off 없음). */
+private fun currentSecondHand(settings: ClockSettings, allowOff: Boolean): SecondHand = when {
+    allowOff && !settings.showSeconds -> SecondHand.Off
+    settings.powerMode == PowerMode.Saving -> SecondHand.Tick
+    else -> SecondHand.Smooth
+}
+
 /**
- * [⏱ 초침 ▾] 버튼 (한 단계 목록): off(강한 절전) / 1초 간격(보통 절전) / 부드럽게(절전 없음).
+ * [초침 ›] 팝업 ([아나로그 시계 ▾] · [디지탈 시계 ▾] 안): off(강한 절전) / 1초 간격(보통 절전) / 부드럽게(절전 없음).
  * 디지털 ([allowOff] = false) 은 초가 늘 보이므로 off 없이 두 항목만, 고르면 전원 모드만 바꿈
- * (아날로그·하이브리드의 초침 끔 설정은 그대로 둠).
+ * (아날로그·하이브리드의 초침 끔 설정은 그대로 둠). 배터리는 [모드 ▾] 맨 아래로 옮김.
  */
 @Composable
-private fun SecondHandMenu(
+private fun BoxScope.SecondHandPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack,
     settings: ClockSettings,
     onSettingsChange: (ClockSettings) -> Unit,
     allowOff: Boolean,
-    battery: BatteryState?,
 ) {
-    var batteryOpen by remember { mutableStateOf(false) }
-    val current = when {
-        allowOff && !settings.showSeconds -> SecondHand.Off
-        settings.powerMode == PowerMode.Saving -> SecondHand.Tick
-        else -> SecondHand.Smooth
-    }
-    FlatMenuButton(
-        button = {
-            Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.show_seconds_menu), style = MaterialTheme.typography.labelMedium)
-        },
-    ) { close ->
+    val current = currentSecondHand(settings, allowOff)
+    FlatMenuPopup(open, back) { close ->
         SecondHand.entries.filter { allowOff || it != SecondHand.Off }.forEach { h ->
             MenuItem(
                 label = h.label,
@@ -2036,32 +2311,6 @@ private fun SecondHandMenu(
                 )
             }
         }
-        // 구분선 + 배터리 (화면 표시, 충전 완료·충전기 빠짐·배터리 부족 알림): [시간표...] 에서 옮겨 옴
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.battery_section), style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = {
-                Icon(
-                    if (battery?.plugged == true) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd,
-                    contentDescription = null, modifier = Modifier.size(18.dp),
-                )
-            },
-            trailingIcon = { Text(batteryValueText(battery), style = MaterialTheme.typography.bodySmall) },
-            onClick = { close(); batteryOpen = true },
-        )
-    }
-    if (batteryOpen) {
-        BatteryDialog(
-            state = battery,
-            display = settings.batteryDisplay,
-            full = settings.batteryFullAlert,
-            unplug = settings.batteryUnplugAlert,
-            low = settings.batteryLowAlert,
-            onChange = { d, f, u, l ->
-                onSettingsChange(settings.copy(batteryDisplay = d, batteryFullAlert = f, batteryUnplugAlert = u, batteryLowAlert = l))
-            },
-            onDismiss = { batteryOpen = false },
-        )
     }
 }
 
@@ -2076,11 +2325,18 @@ private fun SecondHandMenu(
  * 영역 팝업에서 골라도 팝업은 열려 있어서 여러 개를 바로 바꿔 볼 수 있음.
  */
 @Composable
-private fun DesignMenu(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit) {
+private fun BoxScope.DesignPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack,
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+) {
     val checkIcon: @Composable () -> Unit = {
         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
     }
-    SectionedMenuButton(
+    SectionedMenuPopup(
+        listOpen = open,
+        back = back,
         sections = listOf(
             MenuSection(
                 title = R.string.design_section_theme,
@@ -2176,11 +2432,7 @@ private fun DesignMenu(settings: ClockSettings, onSettingsChange: (ClockSettings
                 }
             },
         ),
-    ) {
-        Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(stringResource(R.string.design_menu), style = MaterialTheme.typography.labelMedium)
-    }
+    )
 }
 
 /** 메뉴 안 구역 제목 (작은 흐린 글자). [배경], [날짜], [화면], [시보·알람] 메뉴가 함께 씀. */
@@ -2349,7 +2601,12 @@ private fun AnalogClockArea(
  * 한 단계 아래 목록 맨 위 [← 이름] = 처음 목록으로. 무엇을 골라도 목록은 열려 있어서 바뀐 모습을 바로 봄.
  */
 @Composable
-private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit) {
+private fun BoxScope.DigitalTextPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack,
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+) {
     val dateOn = settings.digitalDate != DigitalDate.Off
     val checkIcon: @Composable () -> Unit = {
         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2381,23 +2638,16 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
         )
     }
 
-    FlatMenuButton(
-        button = {
-            Icon(Icons.Filled.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.digital_text_menu), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.width(6.dp))
-            ColorSwatch(settings.digitalColor)
-            if (dateOn) {
-                Spacer(Modifier.width(3.dp))
-                ColorSwatch(settings.digitalDateColor)
-            }
-        },
-    ) {
+    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
         // 지금 보이는 목록: null = 처음 목록, 아니면 그 한 단계 아래 목록 (목록을 닫으면 처음으로)
         var sub by remember { mutableStateOf<TextSub?>(null) }
-        when (val open = sub) {
+        when (val opened = sub) {
             null -> {
+                // 맨 위: [← 글자] → [디지탈 시계 ▾] 목록으로
+                MenuBackHeader(back.title) {
+                    open.value = false
+                    back.onBack()
+                }
                 CheckItem(R.string.digital_bold, settings.digitalBold) { onSettingsChange(settings.copy(digitalBold = it)) }
                 CheckItem(R.string.digital_neon, settings.digitalNeon) { onSettingsChange(settings.copy(digitalNeon = it)) }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -2428,13 +2678,8 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
             }
             else -> {
                 // 맨 위: [← 이름] → 처음 목록으로
-                DropdownMenuItem(
-                    text = { Text(stringResource(open.title), style = MaterialTheme.typography.titleSmall) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    onClick = { sub = null },
-                )
-                HorizontalDivider(Modifier.padding(bottom = 4.dp))
-                when (open) {
+                MenuBackHeader(opened.title) { sub = null }
+                when (opened) {
                     TextSub.TimeColor -> DigitalColor.entries.forEach { c ->
                         DropdownMenuItem(
                             text = { Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium) },
@@ -2475,8 +2720,9 @@ private fun DigitalTextMenu(settings: ClockSettings, onSettingsChange: (ClockSet
  *  3차원 높이 ›  (지금 값)                 ← 한 단계 아래: 높음 / 중간 / 낮음 (골라도 열려 있음)
  */
 @Composable
-private fun ScrollMenu(
-    buttonText: String,
+private fun BoxScope.ScrollPopup(
+    open: MutableState<Boolean>,
+    back: MenuBack,
     checked: (DigitalScroll) -> Boolean,
     onScroll: (DigitalScroll) -> Unit,
     depth: TiltDepth,
@@ -2485,12 +2731,16 @@ private fun ScrollMenu(
     val checkIcon: @Composable () -> Unit = {
         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
     }
-    FlatMenuButton(
-        button = { Text(buttonText, style = MaterialTheme.typography.labelMedium) },
-    ) { close ->
+    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
+        val close = { open.value = false }
         // false = 처음 목록, true = 3차원 높이 목록 (목록을 닫으면 처음으로)
         var depthOpen by remember { mutableStateOf(false) }
         if (!depthOpen) {
+            // 맨 위: [← 스크롤] → 윗 메뉴 ([아나로그 시계 ▾] / [디지탈 시계 ▾]) 로
+            MenuBackHeader(back.title) {
+                close()
+                back.onBack()
+            }
             DigitalScroll.entries.forEach { d ->
                 if (d == DigitalScroll.Tilt) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(
@@ -2516,12 +2766,7 @@ private fun ScrollMenu(
             )
         } else {
             // 맨 위: [← 3차원 높이] → 처음 목록으로
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.tilt_depth_title), style = MaterialTheme.typography.titleSmall) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = { depthOpen = false },
-            )
-            HorizontalDivider(Modifier.padding(bottom = 4.dp))
+            MenuBackHeader(R.string.tilt_depth_title) { depthOpen = false }
             TiltDepth.entries.forEach { t ->
                 DropdownMenuItem(
                     text = { Text(stringResource(t.label), style = MaterialTheme.typography.bodyMedium) },

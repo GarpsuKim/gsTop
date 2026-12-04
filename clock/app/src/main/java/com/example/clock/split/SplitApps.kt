@@ -9,7 +9,7 @@ import androidx.annotation.StringRes
 import com.example.clock.R
 
 /**
- * [화면 ▾] → 상하 분할 › (가로: 좌우 분할 ›) → 세부 메뉴: 분할한 옆 절반에 바로 띄울 앱.
+ * [모드 ▾] → [화면 ›] → 상하 분할 › (가로: 좌우 분할 ›) → 세부 메뉴: 분할한 옆 절반에 바로 띄울 앱.
  * (같은 세부 메뉴의 "앱 목록 (시계 위/아래)" 는 [SplitSide.appListLabel])
  * 고른 앱은 시스템 화면 분할로 시계 옆에 그 앱을 엶 (FLAG_ACTIVITY_LAUNCH_ADJACENT, 앱 목록에서 고를 때와 같은 방법).
  */
