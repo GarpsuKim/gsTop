@@ -933,7 +933,7 @@ fun ClockScreen(
 
         // 버튼 묶음 A (좌상단): [모드 ▾](화면·자동 기능·닫힘·시계Hide·초기화·사용자 등록·배터리)
         //                      + [아나로그 시계 ▾](on/off·하이브리드·초침·디자인·스크롤)
-        //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🚗 차량 ▾] [📶 Wi-Fi ▾]
+        //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람)
         //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
         // 버튼 줄은 모드와 상관없이 늘 같음 (모드를 바꿔도 버튼 자리가 움직이지 않음)
         val modeControls: @Composable () -> Unit = {
@@ -957,13 +957,12 @@ fun ClockScreen(
                 )
                 AnalogClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
-                // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
-                if (!inPip) CarMenu()
-                if (!inPip) WifiMenu()
+                // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
+                ChimeAlarmButton()
             }
         }
 
-        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [📅 달력] [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람)
+        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [📅 달력]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
@@ -972,10 +971,11 @@ fun ClockScreen(
                     incomingWeb = incomingWeb,
                     onIncomingWebConsumed = onIncomingWebConsumed,
                 )
+                // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기,  [📶 Wi-Fi ▾] → 접속 기록·소재지
+                if (!inPip) CarMenu()
+                if (!inPip) WifiMenu()
                 // [📅 달력] → 기본 브라우저로 음력 달력 페이지 (모든 모드 공통)
                 CalendarButton()
-                // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
-                ChimeAlarmButton()
             }
         }
 
