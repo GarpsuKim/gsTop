@@ -28,6 +28,10 @@ import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Nfc
 import androidx.core.content.ContextCompat
 import android.Manifest
 import android.content.pm.PackageManager
@@ -962,7 +966,7 @@ fun ClockScreen(
             }
         }
 
-        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [📅 달력]
+        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [🏷 NFC칩 ▾] [📅 달력]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
@@ -974,6 +978,9 @@ fun ClockScreen(
                 // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기,  [📶 Wi-Fi ▾] → 접속 기록·소재지
                 if (!inPip) CarMenu()
                 if (!inPip) WifiMenu()
+                // [🏷 NFC칩 ▾] → 등록 / 사용 내역 조회 (NFC 스티커),  [💳 USIM ▾] → 같은 메뉴 (신용카드·교통카드)
+                if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Chip)
+                if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Card)
                 // [📅 달력] → 기본 브라우저로 음력 달력 페이지 (모든 모드 공통)
                 CalendarButton()
             }
@@ -1088,6 +1095,9 @@ fun ClockScreen(
         if (com.example.clock.auto.CarUi.open && !inPip) CarDialog(onDismiss = { com.example.clock.auto.CarUi.open = false })
         if (com.example.clock.auto.CarUi.find && !inPip) ParkingFindDialog(onDismiss = { com.example.clock.auto.CarUi.find = false })
         if (com.example.clock.auto.CarUi.share && !inPip) ParkingShareDialog(onDismiss = { com.example.clock.auto.CarUi.share = false })
+        // NFC칩 창 ([🏷 NFC칩 ▾] → 등록 / 사용 내역 조회)
+        if (!inPip) com.example.clock.auto.NfcChipUi.register?.let { NfcChipRegisterDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.register = null }) }
+        if (!inPip) com.example.clock.auto.NfcChipUi.history?.let { NfcChipHistoryDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.history = null }) }
         if (com.example.clock.auto.WifiLogUi.open && !inPip) WifiLogDialog(onDismiss = { com.example.clock.auto.WifiLogUi.open = false })
         if (com.example.clock.auto.WifiLogUi.nearby && !inPip) NearbyDialog(onDismiss = { com.example.clock.auto.WifiLogUi.nearby = false })
         com.example.clock.auto.WifiLogUi.nameFor?.let { (bssid, ssid) ->
@@ -1553,6 +1563,48 @@ private fun CarMenu() {
                 if (on) askLocationIfNeeded()
             },
         )
+    }
+}
+
+/**
+ * [🏷 NFC칩 ▾] · [💳 USIM ▾] 버튼: 등록 (등록한 수) / 사용 내역 조회 (마지막으로 댄 시각).
+ * 등록한 NFC칩(스티커) · 카드(신용카드·교통카드)에 폰을 대면 시각을 기록하고 정해 둔 앱을 엶 ([com.example.clock.auto.NfcChip]).
+ */
+@Composable
+private fun NfcChipMenu(kind: com.example.clock.auto.TagKind) {
+    val context = LocalContext.current
+    val v = com.example.clock.auto.NfcChip.version
+    FlatMenuButton(
+        button = {
+            Icon(
+                if (kind == com.example.clock.auto.TagKind.Card) Icons.Filled.CreditCard else Icons.Filled.Nfc,
+                contentDescription = null, modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                stringResource(if (kind == com.example.clock.auto.TagKind.Card) R.string.usim_menu else R.string.nfc_chip_menu),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        },
+    ) { close ->
+        val count = remember(v) { com.example.clock.auto.NfcChip.chips(context, kind).size }
+        val last = remember(v) { com.example.clock.auto.NfcChip.uses(context, kind).lastOrNull() }
+        ValueMenuItem(
+            R.string.nfc_chip_register,
+            Icons.Filled.Add,
+            if (count == 0) stringResource(R.string.nfc_chip_none) else stringResource(R.string.nfc_chip_count, count),
+        ) {
+            close()
+            com.example.clock.auto.NfcChipUi.register = kind
+        }
+        ValueMenuItem(
+            R.string.nfc_chip_history,
+            Icons.Filled.History,
+            last?.let { com.example.clock.auto.NfcChip.timeText(it.time, "M/d a h:mm") } ?: stringResource(R.string.nfc_chip_none),
+        ) {
+            close()
+            com.example.clock.auto.NfcChipUi.history = kind
+        }
     }
 }
 

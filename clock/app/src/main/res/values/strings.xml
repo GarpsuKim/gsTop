@@ -462,6 +462,12 @@
     <string name="car_menu_parking">주차 위치 보기 (%1$s)</string>
     <string name="speed_menu">속도 표시</string>
     <string name="wifi_menu">Wi-Fi</string>
+    <string name="nfc_chip_menu">NFC칩</string>
+    <string name="usim_menu">USIM</string>
+    <string name="nfc_chip_register">등록</string>
+    <string name="nfc_chip_history">사용 내역 조회</string>
+    <string name="nfc_chip_none">없음</string>
+    <string name="nfc_chip_count">%1$d개</string>
     <string name="wifi_menu_current">지금: %1$s (%2$s ~)</string>
     <string name="wifi_menu_current_live">지금: %1$s</string>
     <string name="wifi_menu_none">Wi-Fi 연결 안 됨</string>

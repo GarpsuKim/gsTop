@@ -388,6 +388,8 @@ class MainActivity : ComponentActivity() {
         // 설정 화면에서 돌아옴 → 권한 설정 창이 다시 점검
         com.example.clock.ui.PermissionGuide.tick++
         super.onResume()
+        // NFC칩: 시계 화면이 앞에 있는 동안 NFC 태그를 직접 받음 (앱 고르기 창 없이)
+        com.example.clock.auto.NfcChipDispatch.enable(this)
         inMultiWindow = isInMultiWindowMode && !isInPictureInPictureMode
         tryPipOnStart()
         // 출근·귀가를 감지했는데 시계가 바로 못 열렸던 경우("다른 앱 위에 표시" 권한 없음 등) → 지금 인사·앱 실행
@@ -660,6 +662,12 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onPause() {
+        // NFC칩: 시계 화면이 뒤로 가면 NFC 태그는 다시 안드로이드가 [NfcChipTagActivity] 로 보냄
+        com.example.clock.auto.NfcChipDispatch.disable(this)
+        super.onPause()
+    }
+
     override fun onStop() {
         super.onStop()
         AutoUi.appVisible = false
@@ -676,6 +684,11 @@ class MainActivity : ComponentActivity() {
     /** 앱이 떠 있을 때 "공유 → 시계" 로 돌아온 경우 (singleTask). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // NFC칩·USIM: NFC 태그·카드 (등록 창이 기다리는 중이면 그 창으로, 등록한 것이면 기록 + 앱 실행)
+        com.example.clock.auto.NfcChip.tagOf(intent)?.let {
+            com.example.clock.auto.NfcChip.onTag(this, it) {}
+            return
+        }
         receiveShared(intent)
         receiveWidget(intent)
         receiveEvent(intent)
