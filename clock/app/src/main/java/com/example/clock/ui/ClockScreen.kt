@@ -937,7 +937,7 @@ fun ClockScreen(
         //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
         // 버튼 줄은 모드와 상관없이 늘 같음 (모드를 바꿔도 버튼 자리가 움직이지 않음)
         val modeControls: @Composable () -> Unit = {
-            FlowRow(horizontalArrangement = Arrangement.Start) { // 왼쪽부터, 좁으면 다음 줄로
+            ControlsGroup(alignEnd = false) { // 가로 화면: 왼쪽부터 옆으로, 세로 화면: 위에서 아래로
                 ModeMenu(
                     settings = settings,
                     onSettingsChange = onSettingsChange,
@@ -965,7 +965,7 @@ fun ClockScreen(
 
         // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [📅 달력] [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람)
         val styleControls: @Composable () -> Unit = {
-            FlowRow(horizontalArrangement = Arrangement.End) { // 좁으면 다음 줄로
+            ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
                     settings, onSettingsChange, video, music,
@@ -979,8 +979,8 @@ fun ClockScreen(
             }
         }
 
-        // 버튼 배치 (가로·세로 공통): A 는 좌상단, B 는 우하단.
-        // 가로 화면은 넓어서 각각 1줄, 세로 화면은 폭이 모자라면 자동으로 2줄로 나뉨.
+        // 버튼 배치: A 는 좌상단, B 는 우하단.
+        // 가로 화면 = 버튼을 옆으로 나란히 (좁으면 다음 줄로), 세로 화면 = 버튼을 위에서 아래로 한 줄씩 ([ControlsGroup]).
         AnimatedVisibility(
             visible = showControls,
             enter = fadeIn(),
@@ -1278,6 +1278,25 @@ private fun BoxScope.ScreenPopup(open: MutableState<Boolean>, back: MenuBack, ar
             checked = Flashlight.on,
         ) {
             Flashlight.toggle(context)
+        }
+    }
+}
+
+/**
+ * 버튼 묶음 배치. 시계 화면이 세로로 길면 (세로 화면) 버튼을 위에서 아래로 한 줄씩 쌓고,
+ * 가로로 길면 (가로 화면) 옆으로 나란히 (좁으면 다음 줄로).
+ * 폰의 방향이 아니라 시계 화면의 실제 크기로 판단 (화면 분할로 시계가 반쪽일 때도 맞게).
+ * [alignEnd] = 오른쪽 끝에 맞춤 (우하단 묶음), false = 왼쪽에 맞춤 (좌상단 묶음).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ControlsGroup(alignEnd: Boolean, content: @Composable () -> Unit) {
+    BoxWithConstraints {
+        val vertical = constraints.hasBoundedHeight && constraints.maxHeight > constraints.maxWidth
+        if (vertical) {
+            Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) { content() }
+        } else {
+            FlowRow(horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start) { content() }
         }
     }
 }
