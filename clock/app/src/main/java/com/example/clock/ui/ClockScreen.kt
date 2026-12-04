@@ -2734,10 +2734,10 @@ private fun BoxScope.DigitalTextPopup(
 }
 
 /**
- * [스크롤 ▾] 버튼:
- *  스크롤 OFF / ← / → / ↔ / ↑ / ↓ / ↕     ← 고르면 닫힘
+ * [스크롤 ›] 팝업 ([아나로그 시계 ▾] · [디지탈 시계 ▾] 안):
+ *  스크롤 OFF / ← / → / ↔ / ↑ / ↓ / ↕     ← 골라도 열려 있음
  *  ── 구분선 ──
- *  흔들기(상하) / 흔들기(좌우)          ← 각각 켜기·끄기 (방향·서로 함께 쓸 수 있음), 고르면 닫힘
+ *  흔들기(상하) / 흔들기(좌우)          ← 각각 켜기·끄기 (방향·서로 함께 쓸 수 있음), 골라도 열려 있음
  *  ── 구분선 ──
  *  3차원 높이 ›  (지금 값)                 ← 한 단계 아래: 높음 / 중간 / 낮음 (골라도 열려 있음)
  */
@@ -2768,10 +2768,8 @@ private fun BoxScope.ScrollPopup(
                 DropdownMenuItem(
                     text = { Text(stringResource(d.label), style = MaterialTheme.typography.bodyMedium) },
                     trailingIcon = if (checked(d)) checkIcon else null,
-                    onClick = {
-                        onScroll(d)
-                        close()
-                    },
+                    // 골라도 목록은 열린 채로 (방향·흔들기를 바로 바꿔 보며 비교, 닫기는 바깥을 누르거나 [뒤로])
+                    onClick = { onScroll(d) },
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
