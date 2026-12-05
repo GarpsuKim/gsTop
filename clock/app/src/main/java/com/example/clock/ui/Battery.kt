@@ -86,7 +86,15 @@ enum class BatteryLowAlert(val percent: Int) {
 }
 
 /** 지금 배터리: 남은 % + 충전기 연결 여부. */
-data class BatteryState(val percent: Int, val plugged: Boolean)
+/**
+ * [plugged] = 충전기가 꽂혀 있음 (알림·표시 조건은 이것으로). [status] = 시스템이 알려 주는 실제 충전 상태
+ * (꽂혀 있어도 폰의 배터리 보호 기능이 80%·85% 등에서 충전을 멈추면 NOT_CHARGING).
+ */
+data class BatteryState(
+    val percent: Int,
+    val plugged: Boolean,
+    val status: Int = BatteryManager.BATTERY_STATUS_UNKNOWN,
+)
 
 /** 화면 위에 잠깐 띄우는 배터리 안내. */
 sealed interface BatteryAlert {
@@ -125,7 +133,8 @@ private fun batteryStateOf(intent: Intent): BatteryState? {
     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
     if (level < 0 || scale <= 0) return null
     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-    return BatteryState(percent = (level * 100f / scale).toInt().coerceIn(0, 100), plugged = plugged)
+    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+    return BatteryState(percent = (level * 100f / scale).toInt().coerceIn(0, 100), plugged = plugged, status = status)
 }
 
 private const val BATTERY_SCREEN_REQUEST = 7301
@@ -319,12 +328,19 @@ fun BatteryLevelBar(state: BatteryState, modifier: Modifier = Modifier, dim: Boo
     )
 }
 
-/** 메뉴의 "지금 값" 글자: "87% 충전 중" / "87%". */
+/**
+ * 메뉴의 "지금 값" 글자: "87% 충전 중" / "100% 충전 완료" / "80% 충전 멈춤" (충전기는 꽂혀 있지만
+ * 폰의 배터리 보호 기능 등으로 충전하지 않음) / "87%" (충전기 없음).
+ */
 @Composable
 fun batteryValueText(state: BatteryState?): String = when {
     state == null -> "…"
-    state.plugged -> stringResource(R.string.battery_value_charging, state.percent)
-    else -> stringResource(R.string.battery_value, state.percent)
+    !state.plugged -> stringResource(R.string.battery_value, state.percent)
+    state.status == BatteryManager.BATTERY_STATUS_FULL -> stringResource(R.string.battery_value_full, state.percent)
+    state.status == BatteryManager.BATTERY_STATUS_NOT_CHARGING ||
+        state.status == BatteryManager.BATTERY_STATUS_DISCHARGING ->
+        stringResource(R.string.battery_value_paused, state.percent)
+    else -> stringResource(R.string.battery_value_charging, state.percent)
 }
 
 /**

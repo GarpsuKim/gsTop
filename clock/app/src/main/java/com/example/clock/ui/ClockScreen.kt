@@ -1395,17 +1395,11 @@ private fun SubMenuEntry(
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
-        // 이름은 한 줄로 (메뉴 한 줄 폭이 정해져 있어서, 오른쪽 값이 길면 이름이 세로로 접히지 않게)
-        text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, softWrap = false) },
+        // 이름이 먼저, 값은 남은 폭에서 … ([MenuLabelValue])
+        text = { MenuLabelValue(stringResource(label), value) },
         leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)) } },
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (value != null) {
-                    MenuValueText(value)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
         },
         onClick = onClick,
     )
@@ -1426,6 +1420,36 @@ internal fun MenuValueText(value: String, color: Color = MaterialTheme.colorSche
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         modifier = Modifier.widthIn(max = 130.dp),
     )
+}
+
+/**
+ * 메뉴 한 줄의 이름 + (오른쪽) 지금 값. **이름이 먼저** 자리를 차지하고 (길면 두 줄까지), 값은 남은 폭에서
+ * 오른쪽 맞춤 · 한 줄 · 넘치면 … (메뉴 폭은 최대 280dp 라, 값이 길 때 이름이 잘리던 것을 막음).
+ */
+@Composable
+internal fun MenuLabelValue(
+    label: String,
+    value: String?,
+    color: Color = MaterialTheme.colorScheme.primary,
+    bold: Boolean = false,
+    labelWeight: FontWeight? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = labelWeight, maxLines = 2)
+        if (value != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                fontWeight = if (bold) FontWeight.Bold else null,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
 
 /** on/off 항목: 이름 + (오른쪽) 스위치. 누를 때마다 켜기·끄기, 목록은 열린 채로. */
@@ -1882,9 +1906,8 @@ private fun ModeMenu(
 @Composable
 private fun ValueMenuItem(@StringRes label: Int, icon: ImageVector, value: String, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, softWrap = false) },
+        text = { MenuLabelValue(stringResource(label), value) },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        trailingIcon = { MenuValueText(value) },
         onClick = onClick,
     )
 }

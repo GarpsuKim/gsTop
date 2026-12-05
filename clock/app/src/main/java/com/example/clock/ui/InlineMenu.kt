@@ -96,7 +96,7 @@ fun BoxScope.InlineDropdown(
 
 /**
  * 열린 메뉴를 그리는 맨 위 레이어. 화면 최상단 Box 의 마지막 자식으로 둔다.
- * 버튼 아래 공간이 넉넉하면 아래로, 아니면 위로 펼친다. 너무 길면 메뉴 안에서 스크롤.
+ * 버튼 위·아래 중 공간이 넓은 쪽으로 펼친다. 너무 길면 메뉴 안에서 스크롤.
  */
 @Composable
 fun InlineMenuLayer(host: InlineMenuHost, modifier: Modifier = Modifier) {
@@ -147,10 +147,12 @@ fun InlineMenuLayer(host: InlineMenuHost, modifier: Modifier = Modifier) {
                 val maxH = constraints.maxHeight
                 val below = maxH - anchor.bottom
                 val above = anchor.top
-                val y = if (below >= placeable.height || below >= above) {
-                    anchor.bottom
-                } else {
+                // 위·아래 중 공간이 넓은 쪽으로 펼침 (들어가면). 오른쪽 아래 버튼 묶음의 짧은 메뉴가
+                // 아래로 펼쳐져 다른 버튼을 가리지 않게 ([play ▾ → 음악 ›] 등). 둘 다 안 들어가면 넓은 쪽 + 스크롤
+                val y = if (above > below) {
                     anchor.top - placeable.height
+                } else {
+                    anchor.bottom
                 }
                 val x = anchor.left
                 placeable.place(

@@ -131,31 +131,23 @@ fun BoxScope.SectionedMenuPopup(
                     } else {
                         MenuDefaults.itemColors()
                     },
+                    // 이름이 먼저 (길면 두 줄), 오른쪽 값은 남은 폭에서 … ([MenuLabelValue])
                     text = {
-                        Text(
+                        MenuLabelValue(
                             stringResource(s.title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (on) FontWeight.Bold else null,
-                            softWrap = false, // 오른쪽 값이 길어도 이름이 세로로 접히지 않게
+                            s.value?.invoke(),
+                            color = if (on) Color.White else MaterialTheme.colorScheme.primary,
+                            bold = on,
+                            labelWeight = if (on) FontWeight.Bold else null,
                         )
                     },
                     leadingIcon = s.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
                     trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            s.value?.let { value ->
-                                MenuValueText(
-                                    value(),
-                                    color = if (on) Color.White else MaterialTheme.colorScheme.primary,
-                                    bold = on,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
                     },
                     onClick = {
                         listOpen.value = false

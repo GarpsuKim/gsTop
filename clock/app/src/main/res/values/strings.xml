@@ -219,6 +219,8 @@
     <string name="battery_settings">배터리 설정</string>
     <string name="battery_value">%1$d%%</string>
     <string name="battery_value_charging">%1$d%% 충전 중</string>
+    <string name="battery_value_full">%1$d%% 충전 완료</string>
+    <string name="battery_value_paused">%1$d%% 충전 멈춤</string>
     <string name="battery_display">화면에 표시</string>
     <string name="battery_display_desc">버튼을 숨긴 시계 화면의 오른쪽 위에 작게 표시합니다</string>
     <string name="battery_display_off">끔</string>
