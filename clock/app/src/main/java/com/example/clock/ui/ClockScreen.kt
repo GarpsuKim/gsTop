@@ -949,7 +949,7 @@ fun ClockScreen(
 
         // 버튼 묶음 A (좌상단): [모드 ▾](화면·자동 기능·닫힘·시계Hide·초기화·사용자 등록·배터리)
         //                      + [아나로그 시계 ▾](on/off·하이브리드·초침·디자인·스크롤)
-        //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람)
+        //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람) + [📅 달력...]
         //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
         // 버튼 줄은 모드와 상관없이 늘 같음 (모드를 바꿔도 버튼 자리가 움직이지 않음)
         val modeControls: @Composable () -> Unit = {
@@ -975,10 +975,12 @@ fun ClockScreen(
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
                 ChimeAlarmButton()
+                // [📅 달력...] → 달력 · 날씨 · 일출일몰 · 세계시 (모든 모드 공통, 묶음 A 맨 끝)
+                CalendarButton()
             }
         }
 
-        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [🏷 NFC칩 ▾] [📅 달력]
+        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [🏷 NFC칩 ▾] [💳 USIM ▾]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
@@ -993,8 +995,6 @@ fun ClockScreen(
                 // [🏷 NFC칩 ▾] → 등록 / 사용 내역 조회 (NFC 스티커),  [💳 USIM ▾] → 같은 메뉴 (신용카드·교통카드)
                 if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Chip)
                 if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Card)
-                // [📅 달력] → 기본 브라우저로 음력 달력 페이지 (모든 모드 공통)
-                CalendarButton()
             }
         }
 
