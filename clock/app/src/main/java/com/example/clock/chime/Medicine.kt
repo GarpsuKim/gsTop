@@ -159,6 +159,7 @@ object MedStore {
 
     /** 알림의 [먹었어요] 로 체크. */
     fun markTaken(context: Context, key: String, atMs: Long) {
+        MedRemindTone.stop() // 먹었다고 체크하면 반복 소리도 멈춤
         val s = load(context)
         if (key !in s.taken) save(context, s.copy(taken = s.taken + (key to atMs)))
     }
@@ -329,11 +330,15 @@ class MedReceiver : BroadcastReceiver() {
                     val key = kind.alertKey(doseKey(day, slot))
                     MedStore.markAlerted(context, key)
                     when (kind) {
-                        // 미리 알림: 시간표 수업 알림과 같은 방법 (알림 / 팝업창 / 소리)
-                        MedScheduler.Kind.Before -> ScheduleAlarm.fire(
-                            context,
-                            AlertItem("med:$key", System.currentTimeMillis(), s.remind, MedScheduler.remindText(context, s, day, slot)),
-                        )
+                        // 미리 알림: 시간표 수업 알림과 같은 방법 (알림 / 팝업창). 소리는 [확인] 을 누를 때까지 반복 (최대 5분)
+                        MedScheduler.Kind.Before -> {
+                            val text = MedScheduler.remindText(context, s, day, slot)
+                            ScheduleAlarm.fire(
+                                context,
+                                AlertItem("med:$key", System.currentTimeMillis(), s.remind.copy(sound = false), text),
+                            )
+                            if (s.remind.sound) MedRemindTone.start(context, s.remind.soundUri, text)
+                        }
                         MedScheduler.Kind.Late -> {
                             MedScheduler.notifyLate(context, day, slot)
                             MedStore.addLatePopup(context, doseKey(day, slot))
@@ -352,6 +357,59 @@ class MedReceiver : BroadcastReceiver() {
             }
         }
         MedScheduler.update(context)
+    }
+}
+
+/**
+ * 약 미리 알림 소리: 시계 화면의 [확인] 을 누를 때까지 반복 (최대 5분, 먹었다고 체크해도 멈춤).
+ * 고른 소리 파일 → 없으면 폰의 알림음 → 알람음 → 벨소리. 알람 음량으로, 한 번 끝날 때마다 1.5초 쉬고 다시.
+ */
+object MedRemindTone {
+    const val MAX_MS = 5 * 60_000L
+    private const val GAP_MS = 1_500L
+
+    /** 지금 반복 중인 알림 글자 (null = 안 울림). 시계 화면이 이것을 보고 [확인] 창을 띄움. */
+    var text by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
+
+    private var player: android.media.MediaPlayer? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun start(context: Context, soundUri: String, text: String) {
+        stop()
+        this.text = text
+        val uri = soundUri.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
+            ?: listOf(RingtoneManager.TYPE_NOTIFICATION, RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE)
+                .firstNotNullOfOrNull { RingtoneManager.getActualDefaultRingtoneUri(context, it) }
+        if (uri != null) {
+            player = runCatching {
+                android.media.MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                    )
+                    setDataSource(context.applicationContext, uri)
+                    setOnPreparedListener { it.start() }
+                    // 한 번 끝나면 잠깐 쉬고 다시 (짧은 "띵" 소리가 쉬지 않고 이어지지 않게)
+                    setOnCompletionListener { mp -> handler.postDelayed({ if (player === mp) runCatching { mp.start() } }, GAP_MS) }
+                    setOnErrorListener { _, _, _ -> releasePlayer(); true } // 소리 파일이 지워진 경우 등: [확인] 창은 그대로
+                    prepareAsync()
+                }
+            }.onFailure { android.util.Log.w("MedRemindTone", "소리 열기 실패", it) }.getOrNull()
+        }
+        handler.postDelayed({ stop() }, MAX_MS)
+    }
+
+    /** [확인] · 먹었다고 체크 · 5분 지남 → 소리를 멈추고 창을 닫음. */
+    fun stop() {
+        handler.removeCallbacksAndMessages(null)
+        releasePlayer()
+        text = null
+    }
+
+    private fun releasePlayer() {
+        player?.runCatching { stop(); release() }
+        player = null
     }
 }
 

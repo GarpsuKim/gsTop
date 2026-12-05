@@ -169,8 +169,10 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-video:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4") // 글자 읽기: 카메라 화면 (PreviewView)
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation(libs.commonmark) // 도움말: README.md → HTML
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1") // 글자 읽기: 카메라로 찍은 PC 화면의 비밀번호·주소 (폰 안에서, 인터넷 없이)
     implementation(libs.commonmark.ext.gfm.tables)
     implementation(libs.androidx.work.runtime.ktx) // 네이버 일정 자동 동기화 (주기 작업, 인터넷 연결 때만, 실패하면 재시도)
     debugImplementation(libs.androidx.ui.tooling)

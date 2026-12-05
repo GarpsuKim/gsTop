@@ -1158,6 +1158,8 @@ fun ClockScreen(
 
         // 사용자 등록 창 (축소 화면에서는 띄우지 않음)
         if (userDialog && !inPip) UserRegisterDialog(onDismiss = { userDialog = false })
+        // 약 미리 알림 소리가 반복되는 동안: [확인] 창 (누르면 소리 멈춤, 최대 5분)
+        if (!inPip) MedRemindDialog()
         // 도움말 / 정보 창 (축소 화면에서는 띄우지 않음)
         if (helpOpen && !inPip) HelpDialog(onDismiss = { helpOpen = false })
         if (aboutOpen && !inPip) AboutDialog(onDismiss = { aboutOpen = false })

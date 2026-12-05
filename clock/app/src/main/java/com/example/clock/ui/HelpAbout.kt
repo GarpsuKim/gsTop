@@ -319,7 +319,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                     "AndroidX · Jetpack Compose · Material 3 (Apache 2.0)\n" +
                         "Media3 ExoPlayer (Apache 2.0)\n" +
                         "commonmark-java (BSD 2-Clause)\n" +
-                        "Kakao SDK for Android (Apache 2.0)",
+                        "Kakao SDK for Android (Apache 2.0)\n" +
+                        "Google ML Kit Text Recognition (ML Kit 이용약관)",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

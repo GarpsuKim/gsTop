@@ -928,6 +928,7 @@ private fun DoseCard(
                 .background(if (done) Accent else Color.Transparent)
                 .border(2.5.dp, if (done) Accent else if (planned) (if (late) LateRed else Ink) else Color(0x33000000), CircleShape)
                 .clickable(enabled = planned || done) {
+                    if (!done) com.example.clock.chime.MedRemindTone.stop() // 먹었다고 체크 → 반복 소리 멈춤
                     onChange(
                         s.copy(taken = if (done) s.taken - key else s.taken + (key to System.currentTimeMillis())),
                     )

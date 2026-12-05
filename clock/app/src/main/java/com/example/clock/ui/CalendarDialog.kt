@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Today
@@ -334,6 +335,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
 private fun NaverLogin(id: String, onId: (String) -> Unit, pw: String, onPw: (String) -> Unit, onSaved: (String) -> Unit) {
     val context = LocalContext.current
     var show by remember { mutableStateOf(false) }
+    var scan by remember { mutableStateOf(false) } // 📷 글자 읽기 창
 
     // [ID] 칸 바로 오른쪽에 [저장] (ID·비밀번호만 저장. 일정은 [동기화] 가 끝나면 저절로 함께 저장)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,8 +354,10 @@ private fun NaverLogin(id: String, onId: (String) -> Unit, pw: String, onPw: (St
         label = { Text("비밀번호") }, modifier = Modifier.fillMaxWidth(),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = { ShowToggle(show) { show = !show } },
+        // 📷: PC 화면에 띄운 앱 비밀번호를 카메라로 찍어 글자로 읽음 · 👁 보기
+        trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
     )
+    if (scan) TextScanDialog("비밀번호", plain = true, onDismiss = { scan = false }) { onPw(it); show = true }
     Text(
         "2단계 인증을 쓰면 네이버 [보안설정 → 애플리케이션 비밀번호] 에서 만든 앱 비밀번호를 넣으세요. " +
             "[동기화] 가 끝나면 ID·비밀번호·일정이 저절로 저장됩니다 (이 폰 안에만).",
@@ -367,6 +371,7 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var show by remember { mutableStateOf(urls.isBlank()) }
+    var scan by remember { mutableStateOf(false) } // 📷 글자 읽기 창
     val n = IcalUrlCal.parseUrls(urls).size
 
     // 주소는 길고 복잡해서 손으로 칠 수 없음 → 읽기 전용 (눌러도 키보드가 뜨지 않음). 넣기는 [붙여넣기], 빼기는 [지우기]
@@ -377,8 +382,10 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
         modifier = Modifier.fillMaxWidth(), singleLine = !show, maxLines = 4,
         // 주소를 아는 사람은 누구나 일정을 볼 수 있으므로 비밀번호처럼 가림
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = { ShowToggle(show) { show = !show } },
+        // 📷: PC 화면의 주소를 카메라로 찍어 글자로 읽음 (길어서 틀리기 쉬우니 읽은 뒤 꼭 확인) · 👁 보기
+        trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
     )
+    if (scan) TextScanDialog(spec.icalLabel, plain = true, onDismiss = { scan = false }) { onUrls(it); show = true }
     // 안내: 직접 입력은 안 되고 복사/붙여넣기로만 (강조 색)
     Text(
         buildAnnotatedString {
@@ -434,6 +441,12 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
             modifier = Modifier.clickable { openUrl(context, url) },
         )
     }
+}
+
+/** 📷 글자 읽기: 카메라로 PC 화면을 찍어 비밀번호·주소를 글자로 ([TextScanDialog]). */
+@Composable
+private fun ScanButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(Icons.Filled.PhotoCamera, contentDescription = "카메라로 글자 읽기") }
 }
 
 @Composable

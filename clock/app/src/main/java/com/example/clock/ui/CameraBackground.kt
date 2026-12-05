@@ -43,6 +43,8 @@ object CameraUi {
     var maxZoom by androidx.compose.runtime.mutableFloatStateOf(1f)
     /** 폰을 뒤집어 일시 정지 ([FlipPause]): 카메라를 끄고 마지막 화면만 남김. */
     var paused by androidx.compose.runtime.mutableStateOf(false)
+    /** 글자 읽기 창 ([TextScanDialog]) 이 카메라를 쓰는 동안: 배경 카메라를 잠시 끔 (카메라는 한 번에 하나만). */
+    var scanning by androidx.compose.runtime.mutableStateOf(false)
     internal var view: TextureView? = null
 
     /** 지금 카메라 화면을 사진 앱 Pictures/영원한시계 에 JPEG 로 저장 (시계 글자 없이). 파일 이름 또는 null. */
@@ -83,14 +85,14 @@ fun CameraBackground(facing: CameraBg, modifier: Modifier = Modifier) {
         // 전용 메뉴에서 확대·축소하면 바로 반영
         androidx.compose.runtime.LaunchedEffect(preview, CameraUi.zoom) { preview.applyZoom() }
         // 뒤집어 일시 정지 → 카메라 끄기, 다시 재생 → 켜기 (앱이 보이는 동안만)
-        androidx.compose.runtime.LaunchedEffect(preview, CameraUi.paused) {
-            if (CameraUi.paused) preview.stop()
+        androidx.compose.runtime.LaunchedEffect(preview, CameraUi.paused, CameraUi.scanning) {
+            if (CameraUi.paused || CameraUi.scanning) preview.stop()
             else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) preview.start()
         }
         DisposableEffect(preview, lifecycle) {
             val observer = LifecycleEventObserver { _, e ->
                 when (e) {
-                    Lifecycle.Event.ON_START -> if (!CameraUi.paused) preview.start()
+                    Lifecycle.Event.ON_START -> if (!CameraUi.paused && !CameraUi.scanning) preview.start()
                     Lifecycle.Event.ON_STOP -> preview.stop()
                     else -> {}
                 }
