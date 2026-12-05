@@ -97,7 +97,6 @@ import com.example.clock.auto.AutoSettings
 import com.example.clock.auto.AutoStore
 import com.example.clock.auto.Place
 import com.example.clock.auto.PlaceSetting
-import com.example.clock.auto.RelaxKind
 import com.example.clock.auto.WifiMonitor
 import com.example.clock.auto.GreetingPlayer
 import androidx.compose.foundation.Image
@@ -126,7 +125,7 @@ fun autoValue(): String {
     val context = LocalContext.current
     val s = remember(AutoStore.version) { AutoStore.load(context) }
     val n = listOf(
-        s.flipMute, s.watchBt.isNotBlank(), s.work.registered, s.home.registered, s.speakerBt.isNotBlank(),
+        s.flipMute, s.work.registered, s.home.registered,
         s.wakeOnWifi, s.wakeOnCharge, s.wakeOnBoot,
     ).count { it } + s.runs.count { it.ready }
     return if (n == 0) stringResource(R.string.chime_state_off) else stringResource(R.string.auto_count_on, n)
@@ -207,7 +206,8 @@ fun AutoBanner(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifie
 
 /**
  * 자동 기능 설정 창 (전체 화면). 바꾸는 즉시 저장되고 감시·알람도 다시 맞춤.
- *  권한 · 뒤집으면 무음 · 이벤트 때 화면 켜기 · 분실 폰 찾기 · 출근 인사 · 귀가 인사 · relax 모드 · 자동 실행 1~5
+ *  권한 · 뒤집으면 무음 · 이벤트 때 화면 켜기 · 출근 인사 · 귀가 인사 · 자동 실행 1~5
+ *  (분실 폰 찾기 · relax 모드는 사용자 등록의 블루투스 기기 · 도난 방지로 바뀜)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -239,9 +239,8 @@ fun AutoDialog(onDismiss: () -> Unit) {
     }
 
     // 고르기 창들
-    var btPickFor by remember { mutableStateOf<String?>(null) }      // "watch" / "speaker"
     var appPickFor by remember { mutableStateOf<String?>(null) }     // "work" / "home" / "run0".."run4"
-    var musicFor by remember { mutableStateOf<String?>(null) }       // "work" / "home" / "relax"
+    var musicFor by remember { mutableStateOf<String?>(null) }       // "work" / "home"
     // [들어보기] 로 틀던 음악은 설정 창을 닫으면 멈춤
     DisposableEffect(Unit) { onDispose { GreetingPlayer.stop() } }
 
@@ -255,17 +254,7 @@ fun AutoDialog(onDismiss: () -> Unit) {
             "home" -> update(s.copy(home = s.home.copy(musicUri = uri.toString(), musicName = name)))
         }
     }
-    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        uris.forEach { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-        val first = queryDisplayName(context, uris.first())
-        val name = if (uris.size > 1) context.getString(R.string.auto_music_many, first, uris.size - 1) else first
-        update(s.copy(relaxMusic = uris.map { it.toString() }, relaxMusicName = name, relaxKind = RelaxKind.Music))
-    }
-    val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        permTick++
-        if (!ok) btPickFor = null
-    }
+    val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
 
     fun hasFineLocation() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -279,13 +268,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
         else if (!hasBgLocation() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             locationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }
-    }
-
-    fun openBtPicker(target: String) {
-        if (!hasBluetoothPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        }
-        btPickFor = target
     }
 
     /** 지금 연결된 Wi-Fi 를 그 장소에 등록 (MAC 추가). */
@@ -380,16 +362,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
                         }
                     }
 
-                    // ── 3) 분실 폰 찾기 ──
-                    Section(Icons.Filled.Watch, R.string.auto_watch_title) {
-                        Hint(R.string.auto_watch_desc)
-                        ValueRow(
-                            R.string.auto_bt_device, s.watchBtName.ifBlank { stringResource(R.string.auto_none) },
-                            onPick = { openBtPicker("watch") },
-                            onClear = if (s.watchBt.isNotBlank()) ({ update(s.copy(watchBt = "", watchBtName = "")) }) else null,
-                        )
-                    }
-
                     // ── 4) 출근 인사 · 5) 귀가 인사 ──
                     PlaceSection(
                         icon = Icons.Filled.Work, title = R.string.auto_work_title, desc = R.string.auto_work_desc, p = s.work,
@@ -406,46 +378,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
                         onPickMusic = { musicFor = "home"; pickOne.launch(arrayOf("audio/*")) },
                         onPickApp = { appPickFor = "home" },
                     )
-
-                    // ── 6) relax 모드 ──
-                    Section(Icons.Filled.Speaker, R.string.auto_relax_title) {
-                        Hint(R.string.auto_relax_desc)
-                        ValueRow(
-                            R.string.auto_bt_speaker, s.speakerBtName.ifBlank { stringResource(R.string.auto_none) },
-                            onPick = { openBtPicker("speaker") },
-                            onClear = if (s.speakerBt.isNotBlank()) ({ update(s.copy(speakerBt = "", speakerBtName = "")) }) else null,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = s.relaxKind == RelaxKind.Music,
-                                onClick = { update(s.copy(relaxKind = RelaxKind.Music)) },
-                                label = { Text(stringResource(R.string.auto_relax_music)) },
-                            )
-                            FilterChip(
-                                selected = s.relaxKind == RelaxKind.YouTube,
-                                onClick = { update(s.copy(relaxKind = RelaxKind.YouTube)) },
-                                label = { Text(stringResource(R.string.auto_relax_youtube)) },
-                            )
-                        }
-                        if (s.relaxKind == RelaxKind.Music) {
-                            ValueRow(
-                                R.string.auto_music, s.relaxMusicName.ifBlank { stringResource(R.string.auto_none) },
-                                onPick = { pickMany.launch(arrayOf("audio/*")) },
-                                onClear = if (s.relaxMusic.isNotEmpty()) ({ update(s.copy(relaxMusic = emptyList(), relaxMusicName = "")) }) else null,
-                            )
-                            // 여러 곡이면 첫 곡으로 들어보기
-                            MusicTestButton(s.relaxMusic.firstOrNull().orEmpty())
-                        } else {
-                            var url by remember(s.relaxYoutube) { mutableStateOf(s.relaxYoutube) }
-                            OutlinedTextField(
-                                value = url,
-                                onValueChange = { url = it; update(s.copy(relaxYoutube = it.trim())) },
-                                label = { Text(stringResource(R.string.auto_youtube_url)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
 
                     // ── 7) 자동 실행 ──
                     Section(Icons.Filled.Schedule, R.string.auto_run_title) {
@@ -465,18 +397,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
         }
     }
 
-    // 블루투스 기기 고르기 (페어링된 기기 목록)
-    btPickFor?.let { target ->
-        key(permTick) {
-        BluetoothPicker(
-            onPick = { address, name ->
-                update(if (target == "watch") s.copy(watchBt = address, watchBtName = name) else s.copy(speakerBt = address, speakerBtName = name))
-                btPickFor = null
-            },
-            onDismiss = { btPickFor = null },
-        )
-        }
-    }
     // 앱 고르기
     appPickFor?.let { target ->
         AppPicker(
@@ -693,10 +613,10 @@ private fun RunRow(index: Int, r: AutoRun, onChange: (AutoRun) -> Unit, onPickAp
     }
 }
 
-/** 페어링된 블루투스 기기 목록에서 하나 고르기. */
+/** 페어링된 블루투스 기기 목록에서 하나 고르기 (사용자 등록 → 블루투스 기기). */
 @SuppressLint("MissingPermission")
 @Composable
-private fun BluetoothPicker(onPick: (address: String, name: String) -> Unit, onDismiss: () -> Unit) {
+internal fun BluetoothPicker(onPick: (address: String, name: String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val devices = remember(hasBluetoothPermission(context)) {
         if (!hasBluetoothPermission(context)) emptyList()
@@ -731,7 +651,7 @@ private fun BluetoothPicker(onPick: (address: String, name: String) -> Unit, onD
 
 /** 설치된 앱 (홈 화면 앱 서랍) 하나 고르기. */
 @Composable
-private fun AppPicker(onPick: (component: String, label: String) -> Unit, onDismiss: () -> Unit) {
+internal fun AppPicker(onPick: (component: String, label: String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     // 앱 목록 + 아이콘은 시간이 걸리므로 화면 밖 스레드에서 읽음 (그동안 빈 목록)
     val apps by produceState(initialValue = emptyList<PickApp>()) {

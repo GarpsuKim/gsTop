@@ -48,9 +48,8 @@ import java.time.temporal.ChronoUnit
  * 자동 기능 ([시보·알람] → 자동 기능)
  *  1) 뒤집으면 무음        : 폰을 엎으면 이 앱의 소리(시보·약 알림·음악·백색 소음·동영상·유튜브·인사 음악)를 끔
  *  2) 이벤트 때 화면 켜기   : 시보·약 먹을 시간 등이 오면 시계 화면을 켬 (그 뒤 화면 꺼짐은 시스템 설정대로)
- *  3) 분실 폰 찾기            : 등록한 손목시계(블루투스)가 연결되거나 끊기면 알람음 + 시계 화면
  *  4) 출근 인사 / 5) 귀가 인사 : 등록한 Wi-Fi 공유기(MAC)에 연결되면 왼쪽 위 '업무중' / 'Home', 인사 음악, 앱 실행, 시계 화면
- *  6) relax 모드           : 등록한 스피커(블루투스)가 연결되면 [배경] 음악 또는 유튜브 + 시계 화면
+ *  (분실 폰 찾기 · relax 모드는 [모드] → 사용자 등록 → 블루투스 기기 · 도난 방지 ([BtGuard]) 로 바뀜)
  *  7) 자동 실행 (최대 5개)  : 매일 정한 시각에 인터넷 주소(기본 브라우저) 또는 앱을 엶
  *  8) Wi-Fi 연결 때 시계 켜기 : 아무 Wi-Fi 에나 연결되면 (앱이 꺼져 있어도) 시계 화면
  *  9) 충전 시작 때 시계 켜기  : 충전기를 꽂으면 시계 화면 ("충전 중일 때 실행" 예약 작업, 보통 수 초 ~ 1~2분 뒤 → [ChargeWatch])
@@ -71,8 +70,6 @@ data class PlaceSetting(
     val registered get() = bssids.isNotEmpty()
 }
 
-enum class RelaxKind { Music, YouTube }
-
 /** 자동 실행 한 칸 (매일 [minutes] 에 인터넷 주소 또는 앱). */
 data class AutoRun(
     val enabled: Boolean = false,
@@ -90,16 +87,8 @@ const val AUTO_RUN_COUNT = 5
 data class AutoSettings(
     val flipMute: Boolean = false,
     val wakeOnEvent: Boolean = true,
-    val watchBt: String = "",
-    val watchBtName: String = "",
     val work: PlaceSetting = PlaceSetting(),
     val home: PlaceSetting = PlaceSetting(),
-    val speakerBt: String = "",
-    val speakerBtName: String = "",
-    val relaxKind: RelaxKind = RelaxKind.Music,
-    val relaxMusic: List<String> = emptyList(),
-    val relaxMusicName: String = "",
-    val relaxYoutube: String = "",
     val runs: List<AutoRun> = List(AUTO_RUN_COUNT) { AutoRun() },
     /** 아무 Wi-Fi 에나 연결되면 시계 화면 켜기 (앱이 꺼져 있어도). */
     val wakeOnWifi: Boolean = false,
@@ -154,11 +143,7 @@ object AutoStore {
     private fun toJson(s: AutoSettings) = JSONObject()
         .put("flipMute", s.flipMute).put("wakeOnEvent", s.wakeOnEvent)
         .put("wakeOnWifi", s.wakeOnWifi).put("wakeOnCharge", s.wakeOnCharge).put("wakeOnBoot", s.wakeOnBoot)
-        .put("watchBt", s.watchBt).put("watchBtName", s.watchBtName)
         .put("work", placeJson(s.work)).put("home", placeJson(s.home))
-        .put("speakerBt", s.speakerBt).put("speakerBtName", s.speakerBtName)
-        .put("relaxKind", s.relaxKind.name).put("relaxMusic", JSONArray(s.relaxMusic))
-        .put("relaxMusicName", s.relaxMusicName).put("relaxYoutube", s.relaxYoutube)
         .put(
             "runs",
             JSONArray(
@@ -170,7 +155,6 @@ object AutoStore {
         )
 
     private fun fromJson(o: JSONObject): AutoSettings {
-        val music = o.optJSONArray("relaxMusic")
         val runs = o.optJSONArray("runs")
         return AutoSettings(
             flipMute = o.optBoolean("flipMute", false),
@@ -178,13 +162,7 @@ object AutoStore {
             wakeOnWifi = o.optBoolean("wakeOnWifi", false),
             wakeOnCharge = o.optBoolean("wakeOnCharge", false),
             wakeOnBoot = o.optBoolean("wakeOnBoot", false),
-            watchBt = o.optString("watchBt"), watchBtName = o.optString("watchBtName"),
             work = place(o.optJSONObject("work")), home = place(o.optJSONObject("home")),
-            speakerBt = o.optString("speakerBt"), speakerBtName = o.optString("speakerBtName"),
-            relaxKind = runCatching { RelaxKind.valueOf(o.optString("relaxKind")) }.getOrDefault(RelaxKind.Music),
-            relaxMusic = (0 until (music?.length() ?: 0)).map { music!!.getString(it) },
-            relaxMusicName = o.optString("relaxMusicName"),
-            relaxYoutube = o.optString("relaxYoutube"),
             runs = List(AUTO_RUN_COUNT) { i ->
                 val r = runs?.optJSONObject(i) ?: return@List AutoRun()
                 AutoRun(
@@ -203,11 +181,12 @@ object AutoEvent {
     const val EXTRA = "auto_event"
     const val CHIME = "chime"
     const val MEDICINE = "medicine"
-    const val WATCH_ON = "watch_on"
-    const val WATCH_OFF = "watch_off"
     const val WORK = "work"
     const val HOME = "home"
-    const val RELAX = "relax"
+    /** 등록한 블루투스 기기 연결 → 그 기기에 정해 둔 음악·동영상 ([BtGuard]). */
+    const val BT_ACTION = "bt_action"
+    /** 도난 의심 ([BtGuard]): 경보음 + 위쪽 안내. */
+    const val THEFT = "theft"
     /** 시간표 알림의 팝업창 (출근·퇴근·수업 몇 분 전). */
     const val SCHEDULE = "schedule"
     /** 약 먹을 시간 30분 지남: 메인 화면 팝업 ([확인] 을 눌러야 닫힘). 폰을 쓰는 중이어도 시계를 앞으로. */
@@ -331,11 +310,10 @@ object ClockWaker {
 
     fun eventTitle(context: Context, event: String): String = context.getString(
         when (event) {
-            AutoEvent.WATCH_ON -> R.string.auto_watch_connected
-            AutoEvent.WATCH_OFF -> R.string.auto_watch_disconnected
             AutoEvent.WORK -> R.string.auto_work_hello
             AutoEvent.HOME -> R.string.auto_home_hello
-            AutoEvent.RELAX -> R.string.auto_relax_hello
+            AutoEvent.BT_ACTION -> R.string.guard_bt_connected
+            AutoEvent.THEFT -> R.string.guard_theft_title
             AutoEvent.MEDICINE -> R.string.med_now_title
             AutoEvent.CHIME -> R.string.chime_title
             AutoEvent.MEDICINE_LATE -> R.string.med_late_title
@@ -351,13 +329,20 @@ object ClockWaker {
 
 // ─────────────────────────────── 소리 ───────────────────────────────
 
-/** 분실 폰 찾기 알람음: 알람 소리를 반복 (최대 60초, 화면을 만지거나 뒤집으면 멈춤). */
+/** 경보음 (도난 의심): 알람 소리를 최대 음량으로 반복 ([seconds] 초까지, 화면을 만지거나 [stop] 하면 멈춤). */
 object AlarmTone {
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    fun start(context: Context) {
+    fun start(context: Context, seconds: Int = 60) {
         stop()
+        // 알람 음량을 최대로 (도난 경보가 들리게). 멈추면 원래 음량으로 되돌림
+        runCatching {
+            val am = context.getSystemService(android.media.AudioManager::class.java) ?: return@runCatching
+            audio = am
+            savedVolume = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)
+            am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM), 0)
+        }
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: return
         player = runCatching {
@@ -369,13 +354,19 @@ object AlarmTone {
                 start()
             }
         }.getOrNull()
-        handler.postDelayed({ stop() }, 60_000L)
+        handler.postDelayed({ stop() }, seconds * 1_000L)
     }
+
+    private var audio: android.media.AudioManager? = null
+    private var savedVolume = -1
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)
         player?.runCatching { stop(); release() }
         player = null
+        if (savedVolume >= 0) runCatching { audio?.setStreamVolume(android.media.AudioManager.STREAM_ALARM, savedVolume, 0) }
+        savedVolume = -1
+        audio = null
     }
 }
 
@@ -456,10 +447,11 @@ class FaceDownDetector(context: Context, private val onFaceDown: () -> Unit) : S
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 }
 
-// ─────────────────────────────── 블루투스 (분실 폰 찾기 · relax) ───────────────────────────────
+// ─────────────────────────────── 블루투스 (내 차 · 등록한 기기 · 도난 방지) ───────────────────────────────
 
 /**
- * 블루투스 기기 연결·끊김 (시스템 방송). 등록한 손목시계 → 분실 폰 찾기, 등록한 스피커 연결 → relax 모드.
+ * 블루투스 기기 연결·끊김 (시스템 방송). 사용자 등록의 블루투스 기기 → 연결 상태 기록·도난 판정·연결 때 동작 ([BtGuard]),
+ * 내 차 → 연결 때 음악·앱, 끊김 때 주차 기록.
  * 같은 기기가 잠깐 끊겼다 붙는 경우가 많아 15초 안의 같은 알림은 한 번만.
  */
 class BtReceiver : BroadcastReceiver() {
@@ -490,6 +482,8 @@ class BtReceiver : BroadcastReceiver() {
             val device: BluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
             device.address ?: return
         }
+        // 사용자 등록의 블루투스 기기: 연결 상태 기록 (도난 판정) + 연결 때 정해 둔 동작
+        BtGuard.onAcl(context, address, connected)
         // 내 차 ([🚗 차량 ▾]): 연결 → 시계 화면·음악·앱, 끊김 → 주차 기록. 잠깐 끊겼다 붙는 것은 15초 안에 한 번만
         if (CarLink.isCar(context, address)) {
             val p = AutoStore.prefs(context)
@@ -499,20 +493,7 @@ class BtReceiver : BroadcastReceiver() {
             p.edit().putLong(key, now).apply()
             CarStore.setConnected(context, connected) // 속도 표시 자동 켜기·끄기
             if (connected) CarLink.onConnected(context) else carDisconnected(context)
-            return
         }
-        val s = AutoStore.load(context)
-        val event = when {
-            address.equals(s.watchBt, ignoreCase = true) -> if (connected) AutoEvent.WATCH_ON else AutoEvent.WATCH_OFF
-            address.equals(s.speakerBt, ignoreCase = true) && connected -> AutoEvent.RELAX
-            else -> return
-        }
-        val p = AutoStore.prefs(context)
-        val key = "bt_last_$event"
-        val now = System.currentTimeMillis()
-        if (now - p.getLong(key, 0L) < 15_000L) return
-        p.edit().putLong(key, now).apply()
-        ClockWaker.bring(context, event)
     }
 
     companion object {

@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -97,7 +98,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     label = { Text(stringResource(R.string.user_name)) },
                     singleLine = true,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(16.dp + 24.dp)) // 긴급 연락처 앞 빈 줄 하나
                 Text(stringResource(R.string.user_emergency), style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -120,12 +121,18 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     Text(stringResource(R.string.user_emergency_pick))
                 }
                 // 텔레그램 연동: 봇 만들기 · 토큰 · 대화방 연결(자동) · 디버깅 정보 전송 · 시험 전송
-                Spacer(Modifier.height(16.dp))
+                SectionDivider(Color(0xFF29B6F6))
                 TelegramSetup(
                     token = tgToken, onToken = { tgToken = it },
                     chat = tgChat, onChat = { tgChat = it },
                     debug = tgDebug, onDebug = { tgDebug = it },
                 )
+                // 카카오톡 나에게 보내기 (도난 알림 · 디버깅 정보)
+                SectionDivider(Color(0xFFFEE500))
+                KakaoSetup()
+                // 블루투스 기기 (최대 10개) · 도난 방지 · 도난 후속 처리
+                SectionDivider(Color(0xFF7E57C2))
+                GuardSetup()
             }
         },
         confirmButton = {
@@ -145,4 +152,13 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+/** 사용자 등록 창의 영역 (긴급 연락처 · 텔레그램 · 카카오톡 · 블루투스) 사이의 굵은 색 구분선. */
+@Composable
+private fun SectionDivider(color: Color) {
+    // 위아래로 빈 줄 하나씩 (본문 한 줄 높이만큼 더) + 굵은 선
+    Spacer(Modifier.height(40.dp))
+    androidx.compose.material3.HorizontalDivider(thickness = 10.dp, color = color)
+    Spacer(Modifier.height(40.dp))
 }

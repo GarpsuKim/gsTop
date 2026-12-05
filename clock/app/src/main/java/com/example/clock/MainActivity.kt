@@ -52,7 +52,6 @@ import com.example.clock.auto.AutoUi
 import com.example.clock.auto.ClockWaker
 import com.example.clock.auto.FaceDownDetector
 import com.example.clock.auto.GreetingPlayer
-import com.example.clock.auto.RelaxKind
 import com.example.clock.auto.WifiMonitor
 import androidx.activity.viewModels
 import com.example.clock.ui.MusicViewModel
@@ -115,7 +114,7 @@ class MainActivity : ComponentActivity() {
             updateHomeShortcut()
             receiveShared(intent) // 앱이 꺼져 있을 때 "공유 → 시계" 로 시작된 경우
             receiveWidget(intent) // 앱이 꺼져 있을 때 위젯을 눌러 시작된 경우
-            receiveEvent(intent) // 자동 기능 이벤트(시보·약·분실 폰 찾기·출근·귀가·relax)로 시작된 경우
+            receiveEvent(intent) // 자동 기능 이벤트(시보·약·출근·귀가·블루투스 기기·도난)로 시작된 경우
         }
         // 자동 기능: 출근·귀가 Wi-Fi 감시와 자동 실행 알람을 다시 맞춤 (강제 중지 등으로 지워졌어도 복구)
         WifiMonitor.register(this)
@@ -189,7 +188,7 @@ class MainActivity : ComponentActivity() {
             // 잠들기 타이머 진행 (음악·동영상 소리를 서서히 줄이고, 끝나면 끔)
             SleepTimerEffect(music, videoBackground)
 
-            // 자동 기능 이벤트 처리 (분실 폰 찾기 알람음·출근/귀가 인사·relax 배경·약 창)
+            // 자동 기능 이벤트 처리 (출근/귀가 인사·블루투스 기기 음악·동영상·도난 경보·약 창)
             LaunchedEffect(AutoUi.pending) {
                 val e = AutoUi.pending ?: return@LaunchedEffect
                 AutoUi.pending = null
@@ -589,7 +588,7 @@ class MainActivity : ComponentActivity() {
         val event = intent.getStringExtra(AutoEvent.EXTRA)
         // 분실 폰 찾기 알람, "시계 켜기" (충전·Wi-Fi·부팅) 는 큰 화면 그대로
         if (event != null) return event !in setOf(
-            AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
+            AutoEvent.THEFT, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
             AutoEvent.CAR_OFF,
         )
         return intent.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) ||
@@ -698,7 +697,7 @@ class MainActivity : ComponentActivity() {
     private var widgetLaunch by mutableIntStateOf(0)
 
     /**
-     * 이벤트(시보·약·분실 폰 찾기·출근·귀가·relax)로 열린 상태.
+     * 이벤트(시보·약·출근·귀가·블루투스 기기·도난)로 열린 상태.
      * 이때는 화면 켜짐 유지를 끄고 시스템 화면 꺼짐 시간을 따름. 화면을 만지면 다시 평소처럼 켜짐 유지.
      */
     private var eventMode = false
@@ -777,7 +776,7 @@ class MainActivity : ComponentActivity() {
         }, 1_000L)
     }
 
-    /** 이벤트별 처리 (화면이 뜬 뒤). [settings]·[updateSettings]: relax 모드의 유튜브 배경. */
+    /** 이벤트별 처리 (화면이 뜬 뒤). [settings]·[updateSettings]: 블루투스 기기 연결 때 동영상 배경. */
     private fun handleEvent(event: String, settings: com.example.clock.ui.ClockSettings, updateSettings: (com.example.clock.ui.ClockSettings) -> Unit) {
         val auto = AutoStore.load(this)
         when (event) {
@@ -786,10 +785,6 @@ class MainActivity : ComponentActivity() {
             AutoEvent.CHIME -> com.example.clock.ui.ChimePopup.show()
             // 30분 지남 팝업: 저장된 목록을 다시 읽어 메인 화면에 띄움
             AutoEvent.MEDICINE_LATE -> com.example.clock.chime.MedLatePopup.version++
-            AutoEvent.WATCH_ON, AutoEvent.WATCH_OFF -> {
-                AlarmTone.start(this)
-                AutoUi.banner = ClockWaker.eventTitle(this, event)
-            }
             AutoEvent.WORK, AutoEvent.HOME -> {
                 com.example.clock.auto.WifiReceiver.clearPendingGreeting(this) // 이 인사는 처리됨
                 val place = if (event == AutoEvent.WORK) auto.work else auto.home
@@ -816,14 +811,20 @@ class MainActivity : ComponentActivity() {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
                 music.pauseIfPlaying()
             }
-            AutoEvent.RELAX -> {
-                AutoUi.banner = ClockWaker.eventTitle(this, event)
-                when (auto.relaxKind) {
-                    RelaxKind.Music -> if (auto.relaxMusic.isNotEmpty()) music.play(auto.relaxMusic.map { Uri.parse(it) })
-                    // 유튜브: 유튜브 앱으로 엶 (앱 자체의 팝업 화면이 더 쓰기 좋음)
-                    RelaxKind.YouTube -> if (auto.relaxYoutube.isNotBlank()) openYouTube(auto.relaxYoutube)
+            // 등록한 블루투스 기기 연결: 그 기기에 정해 둔 음악 또는 동영상 (배경)
+            AutoEvent.BT_ACTION -> {
+                val d = com.example.clock.auto.BtGuard.takePendingAction(this) ?: return
+                AutoUi.banner = getString(R.string.guard_bt_connected_name, d.name)
+                when (d.action) {
+                    com.example.clock.auto.ConnectAction.Music -> if (d.media.isNotEmpty()) music.play(d.media.map { Uri.parse(it) })
+                    com.example.clock.auto.ConnectAction.Video -> if (d.media.isNotEmpty()) {
+                        updateSettings(com.example.clock.ui.exclusiveBackground(settings, settings.copy(videoUris = d.media), this))
+                    }
+                    else -> Unit
                 }
             }
+            // 도난 의심: 경보음 + 위쪽 안내 (경보음은 [BtGuard] 가 이미 울림)
+            AutoEvent.THEFT -> AutoUi.banner = getString(R.string.guard_theft_banner)
         }
     }
 

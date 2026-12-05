@@ -42,7 +42,8 @@ object SettingsBackup {
     private val SECTIONS = linkedMapOf(
         "clock_prefs" to "시계 화면 (모드·글자·배경·배터리·수면등 …)",
         "chime_prefs" to "시보",
-        "user_prefs" to "사용자 등록 (성명·긴급 연락처·텔레그램)",
+        "user_prefs" to "사용자 등록 (성명·긴급 연락처·텔레그램·카카오톡)",
+        "bt_guard" to "블루투스 기기·도난 방지 (기기 10개, 도난 기준 시간, 후속 처리)",
         "app_list" to "고정한 앱 목록",
         "widget_colors" to "홈 화면 위젯 색",
         "medicine" to "약 먹을 시간",
@@ -63,7 +64,9 @@ object SettingsBackup {
         (section.endsWith("_cal") && key in setOf("events", "syncedAt", "fmt", "autoMsg")) ||
         (section == "nfc_chip" && key == com.example.clock.auto.NfcChip.KEY_LOG) ||
             (section == "car" && (key.startsWith("park_") || key.startsWith("state_"))) || // 마지막 주차 기록, 연결 상태
-            (section == "wifi_log" && (key == "log" || key.startsWith("state_"))) // Wi-Fi 접속 기록
+            (section == "wifi_log" && (key == "log" || key.startsWith("state_"))) || // Wi-Fi 접속 기록
+            (section == "bt_guard" && key != "settings") || // 블루투스 연결 상태·도난 판정 기록
+            (section == "user_prefs" && key.startsWith("kakao_")) // 예전 카카오 키 입력 방식의 값 (지금은 SDK 로그인, 넣지 않음)
 
     /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
     private fun isSecret(section: String, key: String): Boolean =

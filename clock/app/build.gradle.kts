@@ -59,6 +59,12 @@ android {
         versionName = buildNow.format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
         buildConfigField("String", "BUILD_TIME", "\"${buildNow.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}\"")
+        // 카카오 네이티브 앱 키 (카카오톡으로 로그인 · 나에게 보내기). 앱에 들어가도 되는 공개용 키 (REST 키·Client Secret 은 넣지 않음).
+        // gradle.properties 의 kakao.nativeKey. 비어 있으면 카카오톡 기능이 꺼진 빌드.
+        val kakaoKey = (project.findProperty("kakao.nativeKey") as String?)?.trim().orEmpty()
+        buildConfigField("String", "KAKAO_NATIVE_KEY", "\"$kakaoKey\"")
+        // 카카오 계정(웹) 로그인이 끝나고 앱으로 돌아오는 주소: kakao{네이티브 앱 키}://oauth
+        manifestPlaceholders["kakaoScheme"] = if (kakaoKey.isNotEmpty()) "kakao$kakaoKey" else "kakaonokey"
 
         // 앱 이름 + 앱 ID 꼬리 (빌드 bat 마다 다르게 → 한 폰에 두 앱을 따로 설치 가능).
         // 빌드 bat 의 'set "AppIcon=..."' (앱 이름), 'set "AppIdSuffix=..."' (앱 ID 꼬리) 줄을 이 파일이 직접(UTF-8) 읽음.
@@ -154,6 +160,8 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
+    implementation("com.kakao.sdk:v2-user:2.20.1") // 카카오톡으로 로그인
+    implementation("com.kakao.sdk:v2-talk:2.20.1") // 카카오톡 나에게 보내기
     implementation(libs.androidx.media3.exoplayer) // 배경(동영상) 재생
     implementation(libs.androidx.media3.ui)
     implementation(libs.commonmark) // 도움말: README.md → HTML

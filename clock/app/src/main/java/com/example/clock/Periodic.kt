@@ -52,6 +52,7 @@ object Periodic {
         runCatching { com.example.clock.auto.AutoRunScheduler.update(context) }          // 자동 실행
         runCatching { com.example.clock.auto.WifiMonitor.register(context) }             // Wi-Fi 감시
         runCatching { com.example.clock.auto.ChargeWatch.update(context) }               // 충전 시작 감지
+        runCatching { com.example.clock.auto.BtGuard.refresh(context) }                   // 블루투스 도난 방지 확인 알람
         runCatching { com.example.clock.widget.ClockWidgetProvider.updateAll(context) }  // 홈 화면 위젯
     }
 }

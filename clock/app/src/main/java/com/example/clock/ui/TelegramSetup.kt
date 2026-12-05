@@ -116,6 +116,7 @@ fun TelegramSetup(
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("텔레그램 연동", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(24.dp)) // 제목 뒤 빈 줄 하나
 
         // ① 봇 만들기
         StepTitle("① 봇 만들기 (처음 한 번)")

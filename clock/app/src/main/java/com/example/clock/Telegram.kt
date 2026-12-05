@@ -56,17 +56,24 @@ object Telegram {
         }
     }
 
-    /** 메인 화면이 나옴 (MainActivity onStart): 켜져 있으면 백그라운드에서 디버깅 정보 전송. */
+    /**
+     * 메인 화면이 나옴 (MainActivity onStart): 디버깅 정보 전송이 켜진 곳으로 백그라운드에서 같은 내용을 보냄
+     * (텔레그램 · 카카오톡 나에게 보내기, 각자 사용자 등록 창의 [앱 개발 디버깅 정보 전송]).
+     */
     fun onMainScreen(context: Context, reason: String) {
         val s = load(context)
-        if (!s.debug || s.token.isBlank()) return
+        val app = context.applicationContext
+        val toTelegram = s.debug && s.token.isNotBlank()
+        val toKakao = com.example.clock.auto.Kakao.debugOn(app)
+        if (!toTelegram && !toKakao) return
         val now = SystemClock.elapsedRealtime()
         if (lastSentAt != 0L && now - lastSentAt < MIN_GAP_MS) return
         lastSentAt = now
-        val app = context.applicationContext
         val text = debugInfo(app, reason)
         Thread {
-            runCatching { send(app, text) }.onFailure { Log.w(TAG, "전송 실패: ${it.message}") }
+            if (toTelegram) runCatching { send(app, text) }.onFailure { Log.w(TAG, "전송 실패: ${it.message}") }
+            if (toKakao) runCatching { com.example.clock.auto.Kakao.sendMemo(app, text) }
+                .onFailure { Log.w(TAG, "카카오 전송 실패: ${it.message}") }
         }.start()
     }
 
@@ -77,6 +84,9 @@ object Telegram {
     } catch (e: Exception) {
         e.message ?: e.toString()
     }
+
+    /** 글 보내기 (도난 알림 등). 실패하면 읽을 수 있는 문구의 예외. 백그라운드 스레드에서 부를 것. */
+    fun sendText(context: Context, text: String) = send(context, text)
 
     /** 보내기. 대화방 번호가 비어 있으면 getUpdates 로 찾아 저장. 실패하면 읽을 수 있는 문구의 예외. */
     private fun send(context: Context, text: String) {
@@ -228,7 +238,7 @@ object Telegram {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** 디버깅 정보 글자. */
-    private fun debugInfo(context: Context, reason: String): String = buildString {
+    internal fun debugInfo(context: Context, reason: String): String = buildString {
         val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
         appendLine("🕰 영원한 시계 · 메인 화면 ($reason)")
         appendLine("시각: $now")

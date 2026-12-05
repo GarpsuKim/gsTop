@@ -73,9 +73,9 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
             exo = p
             p.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    // 다른 동영상으로 넘어가면 구간 반복은 지움 (같은 동영상 반복은 그대로)
-                    if (p.currentMediaItemIndex != currentIndex) tuner.clearLoop()
+                    // 다른 동영상으로 넘어가면 그 동영상의 구간을 불러옴 (구간play 는 꺼짐, 같은 동영상 반복은 그대로)
                     currentIndex = p.currentMediaItemIndex
+                    tuner.setKey(current.getOrNull(currentIndex))
                 }
             })
         }
@@ -90,7 +90,7 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
         if (uris != current) {
             current = uris
             currentIndex = 0
-            tuner.clearLoop()
+            tuner.setKey(uris.firstOrNull())
             p.setMediaItems(uris.map { MediaItem.fromUri(it) })
             p.prepare()
             p.playWhenReady = true
@@ -132,7 +132,7 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
         p.play()
     }
 
-    /** 재생 속도 · 구간 반복. 속도는 다음 동영상에도 그대로 (재생기가 기억). */
+    /** 재생 속도 · 구간 반복 (구간 5개, 동영상마다 저장). 속도는 다음 동영상에도 그대로 (재생기가 기억). */
     val tuner = PlaybackTuner(
         position = ::positionMs,
         duration = ::durationMs,
@@ -140,13 +140,14 @@ class VideoBackgroundViewModel(app: Application) : AndroidViewModel(app) {
         applySpeed = { s -> player.setPlaybackSpeed(s) },
         // 길이 정보가 없는 파일 등은 위치 이동이 안 됨 (이동하면 처음으로 감) → 구간 반복 끔
         canSeek = { exo?.isCurrentMediaItemSeekable == true },
+        store = SegmentStore(app), // 동영상 파일마다 구간 5개를 저장
     )
 
     /** 배경(동영상)이 화면에 없을 때: 멈추고 목록 비우기. */
     fun clear() {
         if (current.isEmpty()) return
         current = emptyList()
-        tuner.clearLoop()
+        tuner.setKey(null)
         exo?.run {
             stop()
             clearMediaItems()

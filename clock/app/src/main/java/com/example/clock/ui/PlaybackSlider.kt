@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,11 +104,43 @@ val PLAYBACK_SPEEDS = listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.5f, 2.0f)
 /** 속도 글자: 1.0 → "1.0", 0.5 → "0.5". */
 fun speedText(s: Float): String = "%.1f".format(java.util.Locale.US, s)
 
+/** 구간 하나: [start]·[end] 밀리초 (정하지 않았으면 null), [on] = [구간play] 때 재생할지. */
+data class PlaySegment(val start: Long? = null, val end: Long? = null, val on: Boolean = true) {
+    val complete: Boolean get() = start != null && end != null
+}
+
+/** 구간 저장소 (동영상 파일마다 구간 5개를 기억). */
+class SegmentStore(context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("play_segments", android.content.Context.MODE_PRIVATE)
+
+    fun load(key: String): List<PlaySegment> {
+        val arr = runCatching { org.json.JSONArray(prefs.getString(key.hashCode().toString(), "[]")) }.getOrDefault(org.json.JSONArray())
+        return List(PlaybackTuner.SEGMENTS) { i ->
+            arr.optJSONObject(i)?.let { o ->
+                PlaySegment(
+                    o.optLong("s", -1L).takeIf { it >= 0 },
+                    o.optLong("e", -1L).takeIf { it >= 0 },
+                    o.optBoolean("on", true),
+                )
+            } ?: PlaySegment()
+        }
+    }
+
+    fun save(key: String, list: List<PlaySegment>) {
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(org.json.JSONObject().put("s", it.start ?: -1L).put("e", it.end ?: -1L).put("on", it.on)) }
+        val k = key.hashCode().toString()
+        prefs.edit().apply { if (list.all { it == PlaySegment() }) remove(k) else putString(k, arr.toString()) }.apply()
+    }
+}
+
 /**
- * 음악·동영상 재생기 공용: 재생 속도와 구간 반복 (A-B 반복).
+ * 음악·동영상 재생기 공용: 재생 속도와 구간 반복 (구간 5개).
  * [position] 지금 위치, [duration] 길이, [seek] 위치 이동 (재생/일시정지 상태는 그대로), [applySpeed] 재생기에 속도 적용.
- * 구간 반복 중에는 0.05초마다 위치를 보고, 종료 위치에 닿으면 시작 위치로 되돌림 (반복 종료를 누를 때까지 무한).
- * 곡·동영상이 바뀌면 [clearLoop] (구간은 그 파일에만 해당), 속도는 그대로 이어짐.
+ *  - 재생 중에 [구간 시작] → 빈 구간(1→5 순서)의 시작, [구간 종료] → 그 구간의 끝을 지금 위치로 저장.
+ *  - 구간마다 On/Off. [구간play] 를 켜면 On 인 구간들을 1→5 순서로 이어서 재생하고, 끝나면 처음 구간부터 다시 (무한),
+ *    [구간play] 를 다시 누를 때까지. 0.05초마다 위치를 보고 구간 끝에 닿으면 다음 구간 시작으로 이동.
+ *  - [store] 와 [setKey] 를 쓰면 파일마다 구간을 저장 (동영상). 없으면 파일이 바뀔 때 [clearLoop] 로 지움 (음악).
  */
 class PlaybackTuner(
     private val position: () -> Long,
@@ -114,23 +149,54 @@ class PlaybackTuner(
     private val applySpeed: (Float) -> Unit,
     /** 위치 이동이 되는 파일인지 (안 되면 구간 반복을 쓸 수 없음). */
     val canSeek: () -> Boolean = { true },
+    private val store: SegmentStore? = null,
 ) {
     var speed by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
-    var loopStart by mutableStateOf<Long?>(null)
+    var segments by mutableStateOf(List(SEGMENTS) { PlaySegment() })
         private set
-    var loopEnd by mutableStateOf<Long?>(null)
+    /** [구간play] 켜짐. */
+    var playing by mutableStateOf(false)
         private set
-    val looping: Boolean get() = loopStart != null && loopEnd != null
+    /** [구간play] 중 지금 재생 중인 구간 번호 (0..4). */
+    var currentSegment by mutableStateOf<Int?>(null)
+        private set
+
+    private var key: String? = null
+    private var guardUntil = 0L
+
+    /** 시작만 정하고 끝을 아직 안 정한 구간 번호. */
+    val pending: Int? get() = segments.indexOfFirst { it.start != null && it.end == null }.takeIf { it >= 0 }
+
+    private val playable: List<Int> get() = segments.indices.filter { segments[it].complete && segments[it].on }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
-            val a = loopStart ?: return
-            val b = loopEnd ?: return
-            if (position() >= b) seek(a)
+            if (!playing) return
+            val list = playable
+            if (list.isEmpty()) {
+                stopPlay()
+                return
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now >= guardUntil) {
+                val cur = currentSegment?.takeIf { it in list } ?: list.first().also { jumpTo(it) }
+                val seg = segments[cur]
+                val pos = position()
+                // 구간 끝에 닿았거나 (사용자가 옮겨서) 구간 밖이면 다음 구간으로
+                if (pos >= seg.end!! || pos < seg.start!! - 1_500L) {
+                    jumpTo(list[(list.indexOf(cur) + 1) % list.size])
+                }
+            }
             handler.postDelayed(this, 50L)
         }
+    }
+
+    private fun jumpTo(index: Int) {
+        currentSegment = index
+        segments[index].start?.let(seek)
+        guardUntil = android.os.SystemClock.uptimeMillis() + 300L // 이동한 위치가 반영될 때까지 잠깐 기다림
     }
 
     fun changeSpeed(s: Float) {
@@ -138,48 +204,79 @@ class PlaybackTuner(
         applySpeed(s)
     }
 
-    /** 지금 위치를 시작 위치로. 이미 지정한 종료 위치가 그보다 앞이면 종료 위치는 지움. */
-    fun markStart() {
-        val p = position()
-        loopStart = p
-        loopEnd?.let { if (it <= p + MIN_LOOP_MS) loopEnd = null }
-        restart()
+    private fun update(list: List<PlaySegment>) {
+        segments = list
+        key?.let { store?.save(it, list) }
+        if (playing && playable.isEmpty()) stopPlay()
     }
 
-    /**
-     * 지금 위치를 종료 위치로 (시작을 안 정했으면 처음부터). 시작과 너무 가까우면 (0.5초 미만) false.
-     * 시작·종료가 모두 정해지면 바로 시작 위치로 가서 반복 시작.
-     */
-    fun markEnd(): Boolean {
-        val d = duration()
-        var p = position()
-        // 파일 끝에 딱 맞추면 끝나서 다음 곡으로 넘어갈 수 있어 조금 앞으로
-        if (d > 0) p = p.coerceAtMost(d - 250L)
-        val a = loopStart ?: 0L
-        if (p < a + MIN_LOOP_MS) return false
-        loopStart = a
-        loopEnd = p
-        seek(a)
-        restart()
+    /** 지금 위치를 구간 시작으로: 시작만 정한 구간이 있으면 그 시작을 고치고, 없으면 빈 구간에. 다 찼으면 false. */
+    fun markStart(): Boolean {
+        val p = position()
+        val i = pending ?: segments.indexOfFirst { it.start == null && it.end == null }.takeIf { it >= 0 } ?: return false
+        update(segments.toMutableList().also { it[i] = PlaySegment(start = p, end = null, on = true) })
         return true
     }
 
-    /** 구간 반복 끝 (그 자리에서 계속 재생). */
+    enum class EndResult { Ok, NoStart, TooShort }
+
+    /** 지금 위치를 (시작만 정한) 구간의 끝으로. */
+    fun markEnd(): EndResult {
+        val i = pending ?: return EndResult.NoStart
+        val d = duration()
+        var p = position()
+        // 파일 끝에 딱 맞추면 끝나서 다음 파일로 넘어갈 수 있어 조금 앞으로
+        if (d > 0) p = p.coerceAtMost(d - 250L)
+        val a = segments[i].start!!
+        if (p < a + MIN_LOOP_MS) return EndResult.TooShort
+        update(segments.toMutableList().also { it[i] = it[i].copy(end = p, on = true) })
+        return EndResult.Ok
+    }
+
+    fun setOn(i: Int, on: Boolean) = update(segments.toMutableList().also { it[i] = it[i].copy(on = on) })
+
+    fun clearSegment(i: Int) = update(segments.toMutableList().also { it[i] = PlaySegment() })
+
+    /** [구간play] 켜기·끄기. 켤 구간이 없으면 false. */
+    fun togglePlay(): Boolean {
+        if (playing) {
+            stopPlay()
+            return true
+        }
+        val list = playable
+        if (list.isEmpty()) return false
+        playing = true
+        jumpTo(list.first())
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        return true
+    }
+
+    private fun stopPlay() {
+        playing = false
+        currentSegment = null
+        handler.removeCallbacks(tick)
+    }
+
+    /** 파일이 바뀜 (동영상): 구간play 를 끄고 그 파일의 구간을 불러옴. */
+    fun setKey(k: String?) {
+        if (k == key) return
+        stopPlay()
+        key = k
+        segments = k?.let { store?.load(it) } ?: List(SEGMENTS) { PlaySegment() }
+    }
+
+    /** 구간을 모두 지움 (음악: 곡이 바뀔 때). */
     fun clearLoop() {
-        loopStart = null
-        loopEnd = null
-        handler.removeCallbacks(tick)
+        stopPlay()
+        segments = List(SEGMENTS) { PlaySegment() }
     }
 
-    private fun restart() {
-        handler.removeCallbacks(tick)
-        if (looping) handler.post(tick)
-    }
-
-    fun release() = clearLoop()
+    fun release() = stopPlay()
 
     companion object {
         const val MIN_LOOP_MS = 500L
+        const val SEGMENTS = 5
     }
 }
 
@@ -233,16 +330,17 @@ fun PlaybackTuningItems(t: PlaybackTuner) {
         }
     }
     // 구간 반복 (위치 이동이 안 되는 파일이면 버튼 끔. 불러오는 중에 바뀌므로 0.5초마다 확인)
-    val a = t.loopStart
-    val b = t.loopEnd
     var seekable by remember { mutableStateOf(t.canSeek()) }
     LaunchedEffect(t) {
         while (true) {
             seekable = t.canSeek()
-            if (!seekable && (t.loopStart != null || t.loopEnd != null)) t.clearLoop()
+            if (!seekable && t.playing) t.togglePlay()
             delay(500L)
         }
     }
+    val segs = t.segments
+    val pending = t.pending
+    fun toast(res: Int) = android.widget.Toast.makeText(context, res, android.widget.Toast.LENGTH_SHORT).show()
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(240.dp)) {
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -251,43 +349,81 @@ fun PlaybackTuningItems(t: PlaybackTuner) {
             val pad = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
             @Composable fun label(s: String) =
                 Text(s, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2, textAlign = TextAlign.Center)
+            val mod = Modifier.weight(1f).fillMaxHeight()
             androidx.compose.material3.OutlinedButton(
-                onClick = { t.markStart() }, enabled = seekable, contentPadding = pad, modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) {
-                label(
-                    if (a == null) androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_start)
-                    else androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_start_at, formatTime(a)),
-                )
-            }
+                onClick = { if (!t.markStart()) toast(com.example.clock.R.string.seg_full) },
+                enabled = seekable, contentPadding = pad, modifier = mod,
+            ) { label(androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_start)) }
             androidx.compose.material3.OutlinedButton(
                 onClick = {
-                    if (!t.markEnd()) {
-                        android.widget.Toast.makeText(context, com.example.clock.R.string.loop_too_short, android.widget.Toast.LENGTH_SHORT).show()
+                    when (t.markEnd()) {
+                        PlaybackTuner.EndResult.NoStart -> toast(com.example.clock.R.string.seg_need_start)
+                        PlaybackTuner.EndResult.TooShort -> toast(com.example.clock.R.string.loop_too_short)
+                        PlaybackTuner.EndResult.Ok -> Unit
                     }
                 },
-                enabled = seekable, contentPadding = pad, modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) {
-                label(
-                    if (b == null) androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_end)
-                    else androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_end_at, formatTime(b)),
-                )
+                enabled = seekable && pending != null, contentPadding = pad, modifier = mod,
+            ) { label(androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_end)) }
+            val playLabel = androidx.compose.ui.res.stringResource(
+                if (t.playing) com.example.clock.R.string.seg_play_stop else com.example.clock.R.string.seg_play,
+            )
+            val onPlay = { if (!t.togglePlay()) toast(com.example.clock.R.string.seg_none_on) }
+            if (t.playing) {
+                androidx.compose.material3.Button(onClick = onPlay, contentPadding = pad, modifier = mod) { label(playLabel) }
+            } else {
+                androidx.compose.material3.OutlinedButton(onClick = onPlay, enabled = seekable, contentPadding = pad, modifier = mod) { label(playLabel) }
             }
-            androidx.compose.material3.OutlinedButton(
-                onClick = { t.clearLoop() }, enabled = a != null || b != null,
-                contentPadding = pad, modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) { label(androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_stop)) }
         }
         Text(
             when {
                 !seekable -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_unseekable)
-                a != null && b != null ->
-                    androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_on, formatTime(a), formatTime(b))
-                a != null -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_need_end)
-                else -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.loop_hint)
+                t.playing -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_playing, (t.currentSegment ?: 0) + 1)
+                pending != null -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_pending, pending + 1)
+                else -> androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_hint)
             },
             style = MaterialTheme.typography.labelSmall,
-            color = if (a != null && b != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp),
+            color = if (t.playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
         )
+        segs.forEachIndexed { i, seg ->
+            val now = t.playing && t.currentSegment == i
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                // 폭을 고정하지 않음: 글자 크기를 키운 폰에서도 "구간1" 의 숫자가 잘리지 않게
+                Text(
+                    androidx.compose.ui.res.stringResource(com.example.clock.R.string.seg_name, i + 1),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = if (now) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+                Text(
+                    when {
+                        seg.complete -> "${formatTime(seg.start!!)} ~ ${formatTime(seg.end!!)}"
+                        seg.start != null -> "${formatTime(seg.start)} ~ …"
+                        else -> "—"
+                    },
+                    fontSize = 13.sp,
+                    maxLines = 2, // 글자를 키운 폰에서는 종료 시각이 둘째 줄로 (잘리지 않게)
+                    color = if (now) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                )
+                if (seg.start != null) {
+                    androidx.compose.material3.IconButton(onClick = { t.clearSegment(i) }, modifier = Modifier.size(32.dp)) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                androidx.compose.material3.Switch(
+                    checked = seg.complete && seg.on,
+                    onCheckedChange = { t.setOn(i, it) },
+                    enabled = seg.complete,
+                    modifier = Modifier.graphicsLayer { scaleX = 0.75f; scaleY = 0.75f },
+                )
+            }
+        }
     }
 }

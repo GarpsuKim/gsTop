@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import com.example.clock.R
 import java.time.LocalTime
@@ -40,6 +41,24 @@ enum class DialAnimation(@StringRes val label: Int) {
     Bubbles(R.string.anim_bubbles), // 떠오르는 방울
     Orbits(R.string.anim_orbits),   // 공전하는 행성
     Ripple(R.string.anim_ripple),   // 가운데서 퍼지는 물결
+}
+
+/**
+ * 디지털 시계 뒤 애니메이션 ([🔢 디지탈 시계 ▾] → 애니메이션 ›). 화면 전체에 깔림 (시계판이 없으므로 화면 전체 입자 위주).
+ * 순서 = 저장값(ordinal). 새 애니메이션은 끝에 추가할 것.
+ */
+enum class DigitalAnimation(@StringRes val label: Int) {
+    Off(R.string.anim_off),
+    Stars(R.string.anim_stars),             // 별빛 반짝임 (아날로그와 같음)
+    Snow(R.string.anim_snow),               // 눈 내리는 밤 (아날로그와 같음)
+    Bubbles(R.string.anim_bubbles),         // 떠오르는 방울 (아날로그와 같음)
+    Fireflies(R.string.anim_fireflies),     // 떠다니며 깜빡이는 반딧불이
+    Meteors(R.string.anim_meteors),         // 비스듬히 떨어지는 별똥별
+    Rain(R.string.anim_rain),               // 내리는 빗줄기
+    Petals(R.string.anim_petals),           // 빙글빙글 날리는 꽃잎
+    Aurora(R.string.anim_aurora),           // 위쪽에서 일렁이는 오로라
+    Fireworks(R.string.anim_fireworks),     // 여기저기 터지는 불꽃놀이
+    DigitalRain(R.string.anim_digital_rain), // 줄지어 떨어지는 디지털 비
 }
 
 private const val TAU = (2 * PI).toFloat()
@@ -273,5 +292,230 @@ private fun DrawScope.ripple(t: Double, radius: Float, palette: (Float) -> Color
             center = center,
             style = Stroke(width = radius * 0.012f),
         )
+    }
+}
+
+/** 디지털 글자 색으로 애니메이션 색 고르기: 무지개면 색이 돌고, 한 가지 색이면 그 색의 밝기만 조금씩 다르게. */
+fun digitalPalette(color: DigitalColor): (Float) -> Color {
+    val solid = (color.brush as? androidx.compose.ui.graphics.SolidColor)?.value
+        ?: return { f -> Color.hsv(((f % 1f) + 1f) % 1f * 300f, 0.8f, 1f) }
+    return { f ->
+        val k = 0.75f + 0.25f * sin(f * TAU)
+        Color(solid.red * k + (1f - k) * 0.4f, solid.green * k + (1f - k) * 0.4f, solid.blue * k + (1f - k) * 0.4f)
+    }
+}
+
+/** 디지털 시계 뒤에 깔리는 애니메이션 레이어 (화면 전체). [frameMs] 는 [AnimationLayer] 와 같음. */
+@Composable
+fun DigitalAnimationLayer(
+    animation: DigitalAnimation,
+    palette: (Float) -> Color,
+    frameMs: Long = 0L,
+    modifier: Modifier = Modifier,
+) {
+    if (animation == DigitalAnimation.Off) return
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(frameMs) {
+        val start = SystemClock.elapsedRealtime() - elapsedMs
+        while (true) {
+            elapsedMs = SystemClock.elapsedRealtime() - start
+            awaitNextFrame(frameMs)
+        }
+    }
+    val seeds = remember { Seeds(80, 11) }
+    Canvas(modifier) {
+        val time = elapsedMs / 1_000.0
+        when (animation) {
+            DigitalAnimation.Off -> Unit
+            DigitalAnimation.Stars -> stars(time, seeds, palette)
+            DigitalAnimation.Snow -> snow(time, seeds, palette)
+            DigitalAnimation.Bubbles -> bubbles(time, seeds, palette)
+            DigitalAnimation.Fireflies -> fireflies(time, seeds, palette)
+            DigitalAnimation.Meteors -> meteors(time, seeds, palette)
+            DigitalAnimation.Rain -> rain(time, seeds, palette)
+            DigitalAnimation.Petals -> petals(time, seeds, palette)
+            DigitalAnimation.Aurora -> aurora(time, palette)
+            DigitalAnimation.Fireworks -> fireworks(time, seeds, palette)
+            DigitalAnimation.DigitalRain -> digitalRain(time, seeds, palette)
+        }
+    }
+}
+
+// D1. 천천히 떠다니며 깜빡이는 반딧불이 (빛 번짐)
+private fun DrawScope.fireflies(t: Double, s: Seeds, palette: (Float) -> Color) {
+    for (i in 0 until 30) {
+        val x = (s.x[i] + 0.06f * sin(ang(t, 0.15f + s.speed[i] * 0.2f) + i)) * size.width
+        val y = (s.y[i] + 0.05f * sin(ang(t, 0.11f + s.phase[i] * 0.2f) + i * 2)) * size.height
+        val glow = (0.5f + 0.5f * sin(ang(t, 0.6f + s.speed[i]) + s.phase[i] * TAU)).let { it * it }
+        val r = (6f + s.size[i] * 8f) * density
+        val c = palette(s.phase[i])
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to c.copy(alpha = 0.9f * glow),
+                0.3f to c.copy(alpha = 0.35f * glow),
+                1f to Color.Transparent,
+                center = Offset(x, y),
+                radius = r,
+            ),
+            radius = r,
+            center = Offset(x, y),
+        )
+    }
+}
+
+// D2. 오른쪽 위에서 왼쪽 아래로 비스듬히 떨어지는 별똥별 (+ 배경 별 몇 개)
+private fun DrawScope.meteors(t: Double, s: Seeds, palette: (Float) -> Color) {
+    for (i in 40 until 70) {
+        drawCircle(
+            palette(s.phase[i]).copy(alpha = 0.25f + 0.25f * sin(ang(t, 1f + s.speed[i]) + i)),
+            (0.8f + s.size[i]) * density,
+            Offset(s.x[i] * size.width, s.y[i] * size.height),
+        )
+    }
+    val span = size.width + size.height
+    for (i in 0 until 6) {
+        val period = 2.5 + s.speed[i] * 3.0
+        val cycle = floor((t + s.phase[i] * period) / period).toInt()
+        val p = frac((t + s.phase[i] * period) / period)
+        if (p > 0.45f) continue // 지나간 뒤 잠시 쉼
+        val q = p / 0.45f
+        val rnd = Random(i * 1000 + cycle)
+        val startX = size.width * (0.3f + rnd.nextFloat() * 0.9f)
+        val startY = -size.height * 0.1f + rnd.nextFloat() * size.height * 0.4f
+        val dist = span * 0.55f * q
+        val head = Offset(startX - dist * 0.8f, startY + dist * 0.6f)
+        val len = span * 0.12f
+        val tail = Offset(head.x + len * 0.8f, head.y - len * 0.6f)
+        val c = palette(rnd.nextFloat())
+        drawLine(
+            brush = Brush.linearGradient(listOf(c.copy(alpha = 0.9f * (1f - q)), Color.Transparent), start = head, end = tail),
+            start = head,
+            end = tail,
+            strokeWidth = 2.5f * density,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(Color.White.copy(alpha = 1f - q), 2f * density, head)
+    }
+}
+
+// D3. 비스듬히 내리는 빗줄기
+private fun DrawScope.rain(t: Double, s: Seeds, palette: (Float) -> Color) {
+    val slant = 0.15f
+    for (i in 0 until s.n) {
+        val speed = 0.5f + s.speed[i] * 0.6f
+        val p = (s.y[i] + frac(t * speed)) % 1f
+        val len = (14f + s.size[i] * 22f) * density
+        val y = p * (size.height + len) - len
+        val x = s.x[i] * size.width * 1.2f - y * slant
+        drawLine(
+            color = palette(s.phase[i]).copy(alpha = 0.25f + 0.35f * s.size[i]),
+            start = Offset(x, y),
+            end = Offset(x + len * slant, y + len),
+            strokeWidth = (1f + s.size[i]) * density,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+// D4. 흔들리고 빙글 돌며 날리는 꽃잎
+private fun DrawScope.petals(t: Double, s: Seeds, palette: (Float) -> Color) {
+    for (i in 0 until 36) {
+        val speed = 0.04f + s.speed[i] * 0.06f
+        val p = (s.y[i] + frac(t * speed)) % 1f
+        val y = p * size.height * 1.1f - size.height * 0.05f
+        val x = (s.x[i] + 0.08f * sin(ang(t, 0.4f + s.phase[i] * 0.5f) + i)) * size.width + p * size.width * 0.15f
+        val w = (7f + s.size[i] * 7f) * density
+        val spin = frac(t * (0.1f + s.speed[i] * 0.3f) + s.phase[i]) * 360f
+        rotate(spin, Offset(x, y)) {
+            drawOval(
+                color = palette(s.phase[i]).copy(alpha = 0.55f + 0.3f * s.size[i]),
+                topLeft = Offset(x - w / 2, y - w / 4),
+                size = Size(w, w / 2),
+            )
+        }
+    }
+}
+
+// D5. 화면 위쪽에서 천천히 일렁이는 오로라 띠 세 개
+private fun DrawScope.aurora(t: Double, palette: (Float) -> Color) {
+    val steps = 48
+    val colW = size.width / steps
+    for (band in 0 until 3) {
+        val c = palette(band / 3f + frac(t / 30.0))
+        for (k in 0..steps) {
+            val fx = k / steps.toFloat()
+            val wave = sin(fx * TAU * 1.3f + ang(t, 0.35f + band * 0.12f) + band * 2f) * 0.5f + 0.5f
+            val top = size.height * (0.05f + band * 0.08f + 0.12f * wave)
+            val h = size.height * (0.18f + 0.12f * (0.5f + 0.5f * sin(fx * TAU * 2f + ang(t, 0.5f) + band)))
+            val a = 0.18f + 0.17f * sin(ang(t, 0.7f) + fx * 6f + band)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Transparent, c.copy(alpha = a), Color.Transparent),
+                    startY = top,
+                    endY = top + h,
+                ),
+                topLeft = Offset(k * colW, top),
+                size = Size(colW + 1f, h),
+            )
+        }
+    }
+}
+
+// D6. 여기저기 터지는 불꽃놀이 (불꽃 네 개가 번갈아)
+private fun DrawScope.fireworks(t: Double, s: Seeds, palette: (Float) -> Color) {
+    for (b in 0 until 4) {
+        val period = 2.8
+        val shifted = t + b * period / 4
+        val cycle = floor(shifted / period).toInt()
+        val p = frac(shifted / period)
+        val rnd = Random(b * 7919 + cycle)
+        val cx = size.width * (0.15f + rnd.nextFloat() * 0.7f)
+        val cy = size.height * (0.15f + rnd.nextFloat() * 0.5f)
+        val maxR = size.minDimension * (0.18f + rnd.nextFloat() * 0.12f)
+        val hue = rnd.nextFloat()
+        val n = 28
+        val q = 1f - (1f - p) * (1f - p) // 처음엔 빠르게 퍼지고 끝에 느려짐
+        val fade = (1f - p).let { it * it }
+        for (k in 0 until n) {
+            val a = k / n.toFloat() * TAU
+            val r = maxR * q
+            val drop = p * p * maxR * 0.35f // 아래로 처짐
+            val pos = Offset(cx + cos(a) * r, cy + sin(a) * r + drop)
+            val c = palette(hue + (k % 3) * 0.08f)
+            drawCircle(c.copy(alpha = fade), (2.2f * (1f - p * 0.5f)) * density, pos)
+            drawLine(
+                c.copy(alpha = fade * 0.4f),
+                start = Offset(cx + cos(a) * r * 0.75f, cy + sin(a) * r * 0.75f + drop * 0.6f),
+                end = pos,
+                strokeWidth = 1.2f * density,
+            )
+        }
+    }
+}
+
+// D7. 세로 줄로 떨어지는 디지털 비 (맨 앞 칸이 밝고 뒤로 갈수록 흐려짐)
+private fun DrawScope.digitalRain(t: Double, s: Seeds, palette: (Float) -> Color) {
+    val cell = 12f * density
+    val cols = (size.width / cell).toInt().coerceAtLeast(1)
+    val rows = (size.height / cell).toInt() + 1
+    val trail = 14
+    for (c in 0 until cols) {
+        val i = c % s.n
+        val speed = 6f + s.speed[i] * 10f // 초당 칸 수
+        val total = rows + trail + (s.phase[i] * rows).toInt()
+        val head = ((t * speed + s.y[i] * total) % total).toFloat()
+        val color = palette(c / cols.toFloat())
+        for (k in 0 until trail) {
+            val row = (head - k).toInt()
+            if (row < 0 || row >= rows) continue
+            val on = ((row * 31 + c * 17 + (t * 3).toInt()) % 5) != 0 // 칸이 가끔 깜빡이게
+            if (!on && k > 0) continue
+            val alpha = if (k == 0) 0.9f else 0.55f * (1f - k / trail.toFloat())
+            drawRect(
+                color = if (k == 0) Color.White.copy(alpha = alpha) else color.copy(alpha = alpha),
+                topLeft = Offset(c * cell + cell * 0.2f, row * cell + cell * 0.15f),
+                size = Size(cell * 0.6f, cell * 0.7f),
+            )
+        }
     }
 }

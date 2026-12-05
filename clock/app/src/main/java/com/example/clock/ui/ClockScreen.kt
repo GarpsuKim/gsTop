@@ -198,6 +198,7 @@ private val dayOfWeekFormatter = DateTimeFormatter.ofPattern("EEEE") // 화요�
 private const val PREFS = "clock_prefs"
 private const val KEY_DIAL_THEME = "dial_theme"
 private const val KEY_DIAL_ANIMATION = "dial_animation"
+private const val KEY_DIGITAL_ANIMATION = "digital_animation"
 private const val KEY_SHOW_DIGITAL = "show_digital"
 private const val KEY_SHOW_SECONDS = "show_seconds"
 private const val KEY_DISPLAY_MODE = "display_mode"
@@ -346,6 +347,8 @@ enum class DialTheme(@StringRes val label: Int) {
 data class ClockSettings(
     val theme: DialTheme = DialTheme.Ocean,
     val animation: DialAnimation = DialAnimation.Snow,
+    /** 디지털 시계 뒤 애니메이션 ([🔢 디지탈 시계 ▾] → 애니메이션 ›). */
+    val digitalAnimation: DigitalAnimation = DigitalAnimation.Off,
     val mode: DisplayMode = DisplayMode.Analog, // [아나로그 시계 ▾] 아나로그 on · 하이브리드 off, [디지탈 시계 ▾] 디지탈 off
     val showSeconds: Boolean = true,
     val digitalColor: DigitalColor = DigitalColor.Rainbow,
@@ -497,6 +500,7 @@ fun loadClockSettings(context: Context): ClockSettings {
     return ClockSettings(
         theme = DialTheme.entries.getOrElse(p.getInt(KEY_DIAL_THEME, d.theme.ordinal)) { d.theme },
         animation = DialAnimation.entries.getOrElse(p.getInt(KEY_DIAL_ANIMATION, d.animation.ordinal)) { d.animation },
+        digitalAnimation = DigitalAnimation.entries.getOrElse(p.getInt(KEY_DIGITAL_ANIMATION, d.digitalAnimation.ordinal)) { d.digitalAnimation },
         mode = DisplayMode.entries.getOrElse(p.getInt(KEY_DISPLAY_MODE, fallbackMode.ordinal)) { fallbackMode },
         showSeconds = p.getBoolean(KEY_SHOW_SECONDS, d.showSeconds),
         digitalColor = DigitalColor.entries.getOrElse(p.getInt(KEY_DIGITAL_COLOR, d.digitalColor.ordinal)) { d.digitalColor },
@@ -542,6 +546,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
         putInt(KEY_DIAL_THEME, s.theme.ordinal)
         putInt(KEY_DIAL_ANIMATION, s.animation.ordinal)
+        putInt(KEY_DIGITAL_ANIMATION, s.digitalAnimation.ordinal)
         putInt(KEY_DISPLAY_MODE, s.mode.ordinal)
         putBoolean(KEY_SHOW_SECONDS, s.showSeconds)
         putInt(KEY_DIGITAL_COLOR, s.digitalColor.ordinal)
@@ -907,6 +912,13 @@ fun ClockScreen(
         },
     ) {
         if (digitalOnly) {
+            // 디지털 시계 뒤 애니메이션 (글자 색으로 칠함). 애니메이션은 제자리, 글자만 스크롤·흔들기
+            DigitalAnimationLayer(
+                animation = settings.digitalAnimation,
+                palette = digitalPalette(settings.digitalColor),
+                frameMs = settings.powerMode.frameMs,
+                modifier = Modifier.fillMaxSize(),
+            )
             // 디지털: 글자(시각·날짜)를 끌면 손가락을 따라 움직이고, 놓으면 그 방향으로 스크롤 (설정에 저장됨).
             // 글자 밖 빈 공간에서 밀면 한 손가락 스와이프 (화면 분할·앱 종료)
             BigDigitalClock(
@@ -1883,7 +1895,8 @@ private fun ValueMenuItem(@StringRes label: Int, icon: ImageVector, value: Strin
  *  하이브리드 on/off (on = 하이브리드로 전환, off = 아날로그로)
  *  ── 구분선 ──
  *  초침 ›  (off / 1초 간격 / 부드럽게)
- *  디자인 › (테마·애니메이션·숫자·테두리·눈금, 2단계)
+ *  디자인 › (테마·숫자·테두리·눈금, 2단계)
+ *  애니메이션 › (끄기 · 별빛 반짝임 · 초 단위 펄스 …, 골라도 목록이 열린 채로)
  *  스크롤 › (방향·흔들기·3차원 높이)
  * 하위 팝업 맨 위 [← 이름] = 이 목록으로 돌아옴. on/off 는 눌러도 목록이 열린 채로.
  */
@@ -1896,6 +1909,7 @@ private fun AnalogClockMenu(
     val list = remember { mutableStateOf(false) }
     val seconds = remember { mutableStateOf(false) }
     val design = remember { mutableStateOf(false) }
+    val anim = remember { mutableStateOf(false) }
     val scroll = remember { mutableStateOf(false) }
     val backToList = { list.value = true }
     Box {
@@ -1918,12 +1932,21 @@ private fun AnalogClockMenu(
             SubMenuEntry(R.string.design_menu, Icons.Filled.Palette, stringResource(settings.theme.label)) {
                 close(); design.value = true
             }
+            SubMenuEntry(R.string.design_section_animation, Icons.Filled.AutoAwesome, stringResource(settings.animation.label)) {
+                close(); anim.value = true
+            }
             SubMenuEntry(R.string.scroll_title, Icons.Filled.SwapVert, scrollValueText(settings)) {
                 close(); scroll.value = true
             }
         }
         SecondHandPopup(seconds, MenuBack(R.string.second_hand_title, backToList), settings, onSettingsChange, allowOff = true)
         DesignPopup(design, MenuBack(R.string.design_menu, backToList), settings, onSettingsChange)
+        FlatMenuPopup(anim, MenuBack(R.string.design_section_animation, backToList)) {
+            // 골라도 목록은 열린 채로 (여러 개를 바로 바꿔 볼 수 있게)
+            DialAnimation.entries.forEach { a ->
+                MenuItem(a.label, checked = a == settings.animation) { onSettingsChange(settings.copy(animation = a)) }
+            }
+        }
         ClockScrollPopup(scroll, MenuBack(R.string.scroll_title, backToList), settings, onSettingsChange, requestScroll)
     }
 }
@@ -1934,6 +1957,7 @@ private fun AnalogClockMenu(
  *  ── 구분선 ──
  *  글자 ›  (굵게·네온사인·크기·시분초 색·날짜)
  *  초침 ›  (1초 간격 / 부드럽게, 디지털은 초가 늘 보여 off 없음)
+ *  애니메이션 › (끄기 · 별빛 반짝임 · 눈 내리는 밤 · 떠오르는 방울 · 반딧불이 … 10가지, 골라도 목록이 열린 채로)
  *  스크롤 › (방향·흔들기·3차원 높이)
  */
 @Composable
@@ -1945,6 +1969,7 @@ private fun DigitalClockMenu(
     val list = remember { mutableStateOf(false) }
     val text = remember { mutableStateOf(false) }
     val seconds = remember { mutableStateOf(false) }
+    val anim = remember { mutableStateOf(false) }
     val scroll = remember { mutableStateOf(false) }
     val backToList = { list.value = true }
     Box {
@@ -1964,12 +1989,20 @@ private fun DigitalClockMenu(
             SubMenuEntry(R.string.second_hand_title, Icons.Filled.Timer, stringResource(currentSecondHand(settings, false).label)) {
                 close(); seconds.value = true
             }
+            SubMenuEntry(R.string.design_section_animation, Icons.Filled.AutoAwesome, stringResource(settings.digitalAnimation.label)) {
+                close(); anim.value = true
+            }
             SubMenuEntry(R.string.scroll_title, Icons.Filled.SwapVert, scrollValueText(settings)) {
                 close(); scroll.value = true
             }
         }
         DigitalTextPopup(text, MenuBack(R.string.digital_text_menu, backToList), settings, onSettingsChange)
         SecondHandPopup(seconds, MenuBack(R.string.second_hand_title, backToList), settings, onSettingsChange, allowOff = false)
+        FlatMenuPopup(anim, MenuBack(R.string.design_section_animation, backToList)) {
+            DigitalAnimation.entries.forEach { a ->
+                MenuItem(a.label, checked = a == settings.digitalAnimation) { onSettingsChange(settings.copy(digitalAnimation = a)) }
+            }
+        }
         ClockScrollPopup(scroll, MenuBack(R.string.scroll_title, backToList), settings, onSettingsChange, requestScroll)
     }
 }
@@ -2390,9 +2423,9 @@ private fun BoxScope.SecondHandPopup(
 
 /**
  * 아날로그·하이브리드 [🎨 디자인 ▾] 버튼 (2단계 메뉴, [SectionedMenuButton]):
- *  1. 영역 목록: [테마 › 오션] [애니메이션 › 눈 내리는 밤] [숫자 › 숫자 끔] [테두리 원 굵기 › 중간] [눈금 굵기 › 굵게]
+ *  1. 영역 목록: [테마 › 오션] [숫자 › 숫자 끔] [테두리 원 굵기 › 중간] [눈금 굵기 › 굵게]
  *     [눈금 길이 › 길게]   ← 이름 + 지금 값만
- *  2. 영역 팝업: 테마 → 기본 / 무지개 / 네온 / 오션 …,  애니메이션 → 끄기 / 별빛 반짝임 …,
+ *  2. 영역 팝업: 테마 → 기본 / 무지개 / 네온 / 오션 …,  (애니메이션은 [아나로그 시계 ▾] → 애니메이션 › 로 옮김)
  *               숫자 → 숫자 끔 / 숫자 3·6·9·12 / 숫자 전부 / ── / 작은 글씨 / 보통 글씨 / 큰 글씨,
  *               테두리 원 굵기 → 굵게 / 중간 / 가늘게 / off,  눈금 굵기 → 굵게 / 가늘게 / 시간 off / 分 off,
  *               눈금 길이 → 길게 / 중간 / 짧게 / off
@@ -2422,19 +2455,6 @@ private fun BoxScope.DesignPopup(
                         text = { Text(stringResource(t.label), style = MaterialTheme.typography.bodyMedium) },
                         trailingIcon = if (t == settings.theme) checkIcon else null,
                         onClick = { onSettingsChange(settings.copy(theme = t)) },
-                    )
-                }
-            },
-            MenuSection(
-                title = R.string.design_section_animation,
-                icon = Icons.Filled.AutoAwesome,
-                value = { stringResource(settings.animation.label) },
-            ) {
-                DialAnimation.entries.forEach { a ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(a.label), style = MaterialTheme.typography.bodyMedium) },
-                        trailingIcon = if (a == settings.animation) checkIcon else null,
-                        onClick = { onSettingsChange(settings.copy(animation = a)) },
                     )
                 }
             },
