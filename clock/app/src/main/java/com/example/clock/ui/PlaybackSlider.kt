@@ -204,6 +204,11 @@ class PlaybackTuner(
         applySpeed(s)
     }
 
+    /** 재생기가 실제로 받아들인 속도로 표시만 맞춤 (재생기에 다시 적용하지 않음). */
+    fun settleSpeed(s: Float) {
+        speed = s
+    }
+
     private fun update(list: List<PlaySegment>) {
         segments = list
         key?.let { store?.save(it, list) }

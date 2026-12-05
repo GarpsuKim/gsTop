@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,11 +45,27 @@ import com.example.clock.R
 import java.io.File
 import kotlin.math.max
 
-/** 슬라이드쇼: 사진 한 장이 보이는 간격 (밀리초). */
-private const val SLIDE_INTERVAL_MS = 3_000L
+/** 슬라이드쇼: 사진 한 장이 보이는 시간 (초) 고르는 목록. */
+val SLIDE_SECONDS = listOf(1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1200, 1800)
 
-/** 슬라이드쇼: 사진이 바뀔 때 전환 효과가 이어지는 시간 (밀리초). */
+/** 슬라이드쇼: 사진이 바뀔 때 전환 효과가 이어지는 시간 (밀리초). 1초 간격이면 그 절반. */
 private const val SLIDE_TRANSITION_MS = 1_000
+
+/** 슬라이드쇼 전용 상세 메뉴 ↔ 슬라이드쇼 사이의 상태 (멈춤 · 이동 요청 · 장수). */
+object SlideshowUi {
+    /** 슬라이드쇼 사진 장수 (2장 이상이면 전용 메뉴). */
+    var count by mutableIntStateOf(0)
+    /** 일시멈춤 (앱을 다시 켜면 재생). */
+    var paused by mutableStateOf(false)
+    internal var jumpTarget = -1
+    internal var jumpSeq by mutableIntStateOf(0)
+
+    /** [i] 번째 사진으로 바로 이동 (그 사진부터 다시 시간을 셈). */
+    fun jump(i: Int) {
+        jumpTarget = i
+        jumpSeq++
+    }
+}
 
 /** 블라인드 효과의 띠 개수, 모자이크 효과의 가로·세로 칸 수. */
 private const val BLIND_STRIPS = 10
@@ -175,6 +192,7 @@ fun BackgroundSlideshow(
     version: Long,
     repeat: Boolean,
     effect: SlideEffect = SlideEffect.Fade,
+    seconds: Int = 3,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -185,25 +203,41 @@ fun BackgroundSlideshow(
     // 지금 보이는 사진 번호: 반복 설정을 바꿔도 처음으로 돌아가지 않고 이어서 진행
     var index by remember(files) { mutableIntStateOf(0) }
     LaunchedEffect(files, index) { BackgroundStore.shownIndex = index }
+    var handledJump by remember(files) { mutableIntStateOf(SlideshowUi.jumpSeq) }
+    DisposableEffect(files) {
+        SlideshowUi.count = files.size
+        SlideshowUi.paused = false
+        onDispose { SlideshowUi.count = 0 }
+    }
+    val intervalMs = seconds * 1000L
 
-    LaunchedEffect(files, repeat) {
+    LaunchedEffect(files, repeat, intervalMs, SlideshowUi.paused, SlideshowUi.jumpSeq) {
         if (files.isEmpty()) return@LaunchedEffect
+        // 전용 메뉴의 전진·후진·순서 슬라이더: 그 사진으로 바로 (전환 효과와 함께)
+        if (SlideshowUi.jumpSeq != handledJump) {
+            handledJump = SlideshowUi.jumpSeq
+            val target = SlideshowUi.jumpTarget
+            if (target in files.indices && target != index) {
+                BackgroundStore.load(files[target])?.let { current = it }
+                index = target
+            }
+        }
         if (current == null) current = BackgroundStore.load(files[index])
-        if (files.size == 1) return@LaunchedEffect
+        if (files.size == 1 || SlideshowUi.paused) return@LaunchedEffect
         while (true) {
             val last = index == files.lastIndex
             if (last && !repeat) return@LaunchedEffect // 반복 끔: 마지막 사진에서 멈춤
             val shownAt = SystemClock.elapsedRealtime()
             val nextIndex = (index + 1) % files.size
             val next = BackgroundStore.load(files[nextIndex]) // 보여주는 동안 다음 사진 미리 불러오기
-            delay((SLIDE_INTERVAL_MS - (SystemClock.elapsedRealtime() - shownAt)).coerceAtLeast(0))
+            delay((intervalMs - (SystemClock.elapsedRealtime() - shownAt)).coerceAtLeast(0))
             if (next != null) current = next
             index = nextIndex
             Log.d("ClockSlideshow", "slide ${index + 1}/${files.size} repeat=$repeat")
         }
     }
 
-    SlideTransition(current, effect, modifier)
+    SlideTransition(current, effect, modifier, transitionMs = minOf(SLIDE_TRANSITION_MS.toLong(), intervalMs / 2).toInt())
 }
 
 /**
@@ -211,7 +245,7 @@ fun BackgroundSlideshow(
  * 두 사진 모두 검은 바탕 위에 비율 유지로 전체를 그림 (새 사진의 빈 곳으로 이전 사진이 비치지 않게).
  */
 @Composable
-private fun SlideTransition(image: ImageBitmap?, effect: SlideEffect, modifier: Modifier) {
+private fun SlideTransition(image: ImageBitmap?, effect: SlideEffect, modifier: Modifier, transitionMs: Int = SLIDE_TRANSITION_MS) {
     val latestEffect by rememberUpdatedState(effect)
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
     var previous by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -237,7 +271,7 @@ private fun SlideTransition(image: ImageBitmap?, effect: SlideEffect, modifier: 
         }
         previous = old
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(SLIDE_TRANSITION_MS, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, tween(transitionMs, easing = FastOutSlowInEasing))
         previous = null
     }
 

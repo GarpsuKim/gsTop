@@ -217,6 +217,7 @@ private const val KEY_VIDEO_SOUND = "video_sound"
 private const val KEY_VIDEO_REPEAT = "video_repeat"
 private const val KEY_SLIDE_EFFECT = "slide_effect"
 private const val KEY_IMAGE_REPEAT = "image_repeat"
+private const val KEY_SLIDE_SECONDS = "slide_seconds"
 private const val KEY_POWER_MODE = "power_mode"
 private const val KEY_BLACK_TRANSPARENCY = "black_transparency"
 private const val KEY_AUTO_CLOSE = "auto_close"
@@ -382,6 +383,8 @@ data class ClockSettings(
     val slideEffect: SlideEffect = SlideEffect.Fade,
     /** 이미지 슬라이드쇼: true = 무한 반복, false = 한 번씩만 보여주고 마지막 사진에서 멈춤. */
     val imageRepeat: Boolean = true,
+    /** 이미지 슬라이드쇼: 사진 한 장이 보이는 시간 (초). [SLIDE_SECONDS] 중 하나. */
+    val slideSeconds: Int = 3,
     /** 고급 모드(기본) / 전원 절약 모드. */
     val powerMode: PowerMode = PowerMode.Saving, // 기본 = 1초 간격 (발열·배터리)
     /** 배경 투명도 (0 = 배경 그대로, 1 = 완전 투명 → 폰 배경화면이 보임). 모든 배경에 적용. 기본값 0 (헷갈리지 않게). */
@@ -519,6 +522,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         videoRepeat = p.getBoolean(KEY_VIDEO_REPEAT, d.videoRepeat),
         slideEffect = SlideEffect.entries.firstOrNull { it.name == p.getString(KEY_SLIDE_EFFECT, null) } ?: d.slideEffect,
         imageRepeat = p.getBoolean(KEY_IMAGE_REPEAT, d.imageRepeat),
+        slideSeconds = p.getInt(KEY_SLIDE_SECONDS, d.slideSeconds).takeIf { it in SLIDE_SECONDS } ?: d.slideSeconds,
         powerMode = PowerMode.entries.getOrElse(p.getInt(KEY_POWER_MODE, d.powerMode.ordinal)) { d.powerMode },
         blackTransparency = p.getFloat(KEY_BLACK_TRANSPARENCY, d.blackTransparency).coerceIn(0f, 1f),
         autoClose = AutoClose.entries.getOrElse(p.getInt(KEY_AUTO_CLOSE, d.autoClose.ordinal)) { d.autoClose },
@@ -564,6 +568,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putBoolean(KEY_VIDEO_REPEAT, s.videoRepeat)
         putString(KEY_SLIDE_EFFECT, s.slideEffect.name)
         putBoolean(KEY_IMAGE_REPEAT, s.imageRepeat)
+        putInt(KEY_SLIDE_SECONDS, s.slideSeconds)
         putInt(KEY_POWER_MODE, s.powerMode.ordinal)
         putFloat(KEY_BLACK_TRANSPARENCY, s.blackTransparency)
         putInt(KEY_AUTO_CLOSE, s.autoClose.ordinal)
@@ -700,6 +705,8 @@ fun ClockScreen(
     // 화면을 누를 때마다 버튼 보이기/숨기기 (회전해도 유지)
     // 앱은 항상 버튼 없이 시작 (화면을 누르면 버튼이 나타남)
     var controlsVisible by rememberSaveable { mutableStateOf(false) }
+    // 동영상 배경이 나오는 중이면 누를 때마다: 메뉴 없음 → 동영상 전용 메뉴 → 기존 전체 메뉴 → 메뉴 없음
+    var videoPanel by rememberSaveable { mutableStateOf(false) }
     // 전체화면: 상태바/내비게이션바 숨김. 앱은 항상 전체화면으로 시작하고,
     // 화면을 눌러 버튼을 다시 보이면 바도 돌아옴. 앱이 떠 있을 때 위젯을 누르면 다시 전체화면으로.
     // 유튜브 주소를 공유받으면 버튼이 숨겨져 있어도 유튜브 창이 보이도록 다시 표시
@@ -795,6 +802,24 @@ fun ClockScreen(
                 delay(remain.coerceAtMost(60_000L))
             }
         }
+    }
+
+    // 전용 상세 메뉴: 동영상 배경 → 동영상 메뉴, 사진 여러 장 배경 → 슬라이드쇼 메뉴, 아니면 음악 (곡 목록이 있을 때)
+    val slidesOn = !inPip && video?.shown != true && settings.backgroundVersion != 0L &&
+        settings.cameraBg == CameraBg.Off && normalizeWebUrl(settings.webUrl) == null && SlideshowUi.count > 1
+    val panelSource: MediaPanelSource? = when {
+        inPip || slidesOn -> null
+        video?.shown == true -> video
+        music != null && music.tracks.isNotEmpty() -> music
+        else -> null
+    }
+    val anyPanel = panelSource != null || slidesOn
+    // 재생기가 사라지면 닫고, 5분 동안 만지지 않으면 저절로 닫음
+    LaunchedEffect(anyPanel) { if (!anyPanel) videoPanel = false }
+    LaunchedEffect(videoPanel, touchCount) {
+        if (!videoPanel) return@LaunchedEffect
+        delay(CONTROLS_IDLE_HIDE_MS)
+        videoPanel = false
     }
 
     // 메뉴 설정 버튼: 보이는 상태에서 5분 동안 화면을 만지지 않으면 저절로 숨김 (만질 때마다 처음부터 다시 셈)
@@ -910,8 +935,20 @@ fun ClockScreen(
                 null
             },
         ) {
-            controlsVisible = !controlsVisible
-            if (controlsVisible) widgetFullscreen = false // 버튼을 다시 보이면 전체화면 해제
+            when {
+                // 메뉴 없음 → 동영상·음악 전용 메뉴
+                anyPanel && !controlsVisible && !videoPanel -> videoPanel = true
+                // 동영상 전용 메뉴 → 기존 전체 메뉴
+                videoPanel -> {
+                    videoPanel = false
+                    controlsVisible = true
+                    widgetFullscreen = false
+                }
+                else -> {
+                    controlsVisible = !controlsVisible
+                    if (controlsVisible) widgetFullscreen = false // 버튼을 다시 보이면 전체화면 해제
+                }
+            }
         },
     ) {
         if (digitalOnly) {
@@ -1083,6 +1120,8 @@ fun ClockScreen(
         }
 
         // CCTV 침입 탐지: 대기·작동 중 표시 (위쪽 가운데), 탐지 발견 → 화면 가득 큰 글씨 + [침입탐지 종료]
+        panelSource?.let { if (videoPanel) VideoControlPanel(it) }
+        if (videoPanel && slidesOn) SlideshowControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
         if (!inPip) CctvOverlay()
         // CCTV 화면 고정 (설정에서 켠 경우): 감시 중에는 시계 앱을 나가지 못하게
         CctvScreenPin()

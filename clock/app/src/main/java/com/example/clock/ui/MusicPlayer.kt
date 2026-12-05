@@ -43,15 +43,81 @@ import com.example.clock.R
  * 화면 회전에도 끊기지 않도록 ViewModel 에 둔다 (화면이 다시 만들어져도 재생기는 그대로).
  * 여러 곡이면 차례로 재생하고 끝나면 처음부터 반복, 한 곡이면 그 곡을 반복.
  */
-class MusicViewModel(app: Application) : AndroidViewModel(app) {
+class MusicViewModel(app: Application) : AndroidViewModel(app), MediaPanelSource {
     data class Track(val uri: Uri, val name: String)
 
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
     var index by mutableIntStateOf(0)
         private set
-    var isPlaying by mutableStateOf(false)
+    override var isPlaying by mutableStateOf(false)
         private set
+
+    // ───── 전용 상세 메뉴 (VideoControls.kt 의 MediaPanelSource) ─────
+    override val panelTitles: List<String> get() = tracks.map { it.name }
+    override val panelIndex: Int get() = index
+    override val canCapture: Boolean get() = false // 음악은 화면이 없음
+    override fun capture(): String? = null
+    /** 소리 속도 한계: 처음엔 8배, 폰이 거절하면 실제로 되는 속도로 낮춤 (곡의 샘플레이트에 따라 다름). */
+    private var speedLimit by androidx.compose.runtime.mutableFloatStateOf(8f)
+    override val maxSpeed: Float get() = speedLimit
+
+    /** 현재 곡만 무한 반복 (앱을 다시 켜면 꺼짐). */
+    override var repeatOne by mutableStateOf(false)
+        private set
+
+    override fun toggleRepeatOne() {
+        repeatOne = !repeatOne
+        if (prepared) player?.isLooping = tracks.size == 1 || repeatOne
+    }
+
+    /** 고속 전진(1) · 후진(-1) · 꺼짐(0). 0.2초마다 2초씩 (약 10배). */
+    override var scan by mutableIntStateOf(0)
+        private set
+    private var scanResume = false
+    private var scanPos = 0L
+    private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scanTick = object : Runnable {
+        override fun run() {
+            val mp = player
+            if (mp == null || !prepared) return stopScan(resume = false)
+            val d = durationMs()
+            var target = scanPos + scan * 2_000L
+            var end = false
+            if (target <= 0L) { target = 0L; end = true }
+            if (d > 0 && target >= d - 500L) { target = d - 500L; end = true }
+            scanPos = target
+            mp.seekTo(target, MediaPlayer.SEEK_CLOSEST_SYNC)
+            if (end) stopScan(resume = scan < 0 || scanResume) else scanHandler.postDelayed(this, 200L)
+        }
+    }
+
+    override fun toggleScan(dir: Int) {
+        val mp = player ?: return
+        if (!prepared) return
+        if (scan == dir) return stopScan(resume = scanResume)
+        if (scan == 0) {
+            scanResume = mp.isPlaying
+            scanPos = positionMs()
+        }
+        if (tuner.playing) tuner.togglePlay()
+        scan = dir
+        if (mp.isPlaying) {
+            mp.pause()
+            isPlaying = false
+        }
+        scanHandler.removeCallbacks(scanTick)
+        scanHandler.post(scanTick)
+    }
+
+    private fun stopScan(resume: Boolean) {
+        scanHandler.removeCallbacks(scanTick)
+        scan = 0
+        if (resume && prepared) {
+            player?.start()
+            isPlaying = true
+        }
+    }
 
     private var player: MediaPlayer? = null
     private var prepared = false
@@ -77,7 +143,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     private val context: Context get() = getApplication()
 
     /** 재생 속도 · 구간 반복. 속도는 다음 곡에도 그대로, 구간은 곡이 바뀌면 지움. */
-    val tuner = PlaybackTuner(
+    override val tuner = PlaybackTuner(
         position = ::positionMs,
         duration = ::durationMs,
         seek = ::seekTo,
@@ -90,7 +156,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun applySpeed(mp: MediaPlayer) {
         val wasPlaying = mp.isPlaying
-        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(tuner.speed).setPitch(1f) }
+        // 폰이 거절하면 (오류 또는 적용 안 됨) 0.5배씩 낮춰 다시 → 되는 속도를 한계로 기억
+        var s = tuner.speed.coerceAtMost(speedLimit)
+        while (true) {
+            val ok = runCatching {
+                mp.playbackParams = mp.playbackParams.setSpeed(s).setPitch(1f)
+                kotlin.math.abs(mp.playbackParams.speed - s) < 0.01f
+            }.getOrDefault(false)
+            if (ok || s <= 1f) break
+            s -= 0.5f
+        }
+        if (s < tuner.speed) {
+            android.util.Log.i("Music", "재생 속도 ${tuner.speed}배 안 됨 → ${s}배 (한계)")
+            if (s > 1f) speedLimit = s
+            tuner.settleSpeed(s)
+        }
         if (!wasPlaying && mp.isPlaying) mp.pause()
     }
 
@@ -103,9 +183,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         startAt(0, failures = 0)
     }
 
-    fun togglePause() {
+    override fun togglePause() {
         val mp = player ?: return
         if (!prepared) return
+        if (scan != 0) stopScan(resume = false)
         if (mp.isPlaying) {
             mp.pause()
             isPlaying = false
@@ -122,13 +203,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 현재 곡의 재생 위치 (밀리초, 준비 전이면 0). */
-    fun positionMs(): Long = if (prepared) player?.currentPosition?.toLong() ?: 0L else 0L
+    override fun positionMs(): Long = if (prepared) player?.currentPosition?.toLong() ?: 0L else 0L
 
     /** 현재 곡의 길이 (밀리초, 모르면 0). */
-    fun durationMs(): Long = if (prepared) player?.duration?.toLong()?.coerceAtLeast(0L) ?: 0L else 0L
+    override fun durationMs(): Long = if (prepared) player?.duration?.toLong()?.coerceAtLeast(0L) ?: 0L else 0L
 
     /** 현재 곡의 [ms] 위치로 이동. */
-    fun seekTo(ms: Long) {
+    override fun seekTo(ms: Long) {
         if (prepared) player?.seekTo(ms.toInt())
     }
 
@@ -179,7 +260,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                     .build(),
             )
             mp.setDataSource(context, tracks[i].uri)
-            mp.isLooping = tracks.size == 1
+            mp.isLooping = tracks.size == 1 || repeatOne
             mp.setOnPreparedListener {
                 prepared = true
                 it.setVolume(volumeFactor, volumeFactor)
@@ -199,6 +280,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun release() {
+        if (scan != 0) stopScan(resume = false)
         player?.release()
         player = null
         prepared = false

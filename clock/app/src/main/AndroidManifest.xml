@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 시스템 시계 앱의 알람 화면을 여는 데 필요 (일반 권한, 사용자 동의 창 없음) -->
+    <!-- 슬라이드쇼 메뉴 [화면 녹화]: 빠른 설정 판 펼치기 (시스템 화면 녹화 타일) -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- 인터넷 배경 (내장 WebView) -->
     <uses-permission android:name="android.permission.INTERNET" />

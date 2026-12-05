@@ -283,6 +283,7 @@ class MainActivity : ComponentActivity() {
                                 // 배경 사진: 1장이면 고정, 여러 장이면 슬라이드쇼
                                 BackgroundSlideshow(
                                     settings.backgroundVersion, settings.imageRepeat, settings.slideEffect,
+                                    settings.slideSeconds,
                                     Modifier.fillMaxSize(),
                                 )
                         }
