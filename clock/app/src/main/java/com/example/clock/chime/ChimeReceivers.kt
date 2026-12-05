@@ -60,6 +60,8 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
                 if (realBoot) com.example.clock.auto.CarStore.setConnected(context, false)
                 // 도난 방지: 새로 켜졌으면 블루투스 연결 상태를 실제에 맞춤 (모르면 "끊김, 지금부터")
                 if (realBoot) runCatching { com.example.clock.auto.BtGuard.refresh(context, boot = true) }
+                // CCTV: 침입탐지 중에 폰이 꺼졌다 켜졌으면 텔레그램·카카오톡으로 알림
+                if (realBoot) runCatching { com.example.clock.auto.Cctv.onBoot(context) }
                 // 부팅 때 시계 켜기 (자동 기능 스위치, 기본 꺼짐): 폰을 켜고 잠금을 푼 뒤 시계 화면
                 // (부팅 방송은 처음 잠금을 풀 때 오고, 여러 앱에 차례로 보내므로 잠금 해제 뒤 조금 늦게 올 수 있음)
                 if (realBoot && AutoStore.load(context).wakeOnBoot) {

@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Nfc
@@ -995,6 +998,8 @@ fun ClockScreen(
                 // [🏷 NFC칩 ▾] → 등록 / 사용 내역 조회 (NFC 스티커),  [💳 USIM ▾] → 같은 메뉴 (신용카드·교통카드)
                 if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Chip)
                 if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Card)
+                // [📹 CCTV ▾] → 설정 / 침입탐지 개시 / 침입탐지 종료 (묶음 B 맨 끝)
+                if (!inPip) CctvMenu()
             }
         }
 
@@ -1067,12 +1072,20 @@ fun ClockScreen(
                     text,
                     onDismiss = {
                         com.example.clock.auto.AutoUi.banner = null
-                        com.example.clock.auto.AlarmTone.stop()
+                        // CCTV 침입탐지 중의 경보음은 안내를 눌러도 멈추지 않음 ([침입탐지 종료] + 종료 암호로만)
+                        if (com.example.clock.auto.CctvUi.phase == com.example.clock.auto.CctvPhase.Idle) {
+                            com.example.clock.auto.AlarmTone.stop()
+                        }
                     },
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 110.dp),
                 )
             }
         }
+
+        // CCTV 침입 탐지: 대기·작동 중 표시 (위쪽 가운데), 탐지 발견 → 화면 가득 큰 글씨 + [침입탐지 종료]
+        if (!inPip) CctvOverlay()
+        // CCTV 화면 고정 (설정에서 켠 경우): 감시 중에는 시계 앱을 나가지 못하게
+        CctvScreenPin()
 
         // 배터리 안내 (충전 완료·충전기 빠짐·배터리 부족): 화면 위쪽 가운데, 누르거나 충전기 상태가 바뀌면 닫힘
         batteryAlert?.let { alert ->
@@ -1108,6 +1121,12 @@ fun ClockScreen(
         if (com.example.clock.auto.CarUi.find && !inPip) ParkingFindDialog(onDismiss = { com.example.clock.auto.CarUi.find = false })
         if (com.example.clock.auto.CarUi.share && !inPip) ParkingShareDialog(onDismiss = { com.example.clock.auto.CarUi.share = false })
         // NFC칩 창 ([🏷 NFC칩 ▾] → 등록 / 사용 내역 조회)
+        if (!inPip && com.example.clock.auto.CctvUi.settingsOpen) {
+            CctvSettingsDialog(onDismiss = { com.example.clock.auto.CctvUi.settingsOpen = false })
+        }
+        if (com.example.clock.auto.CctvUi.askStop) {
+            CctvStopDialog(onDismiss = { com.example.clock.auto.CctvUi.askStop = false })
+        }
         if (!inPip) com.example.clock.auto.NfcChipUi.register?.let { NfcChipRegisterDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.register = null }) }
         if (!inPip) com.example.clock.auto.NfcChipUi.history?.let { NfcChipHistoryDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.history = null }) }
         if (com.example.clock.auto.WifiLogUi.open && !inPip) WifiLogDialog(onDismiss = { com.example.clock.auto.WifiLogUi.open = false })
@@ -1606,6 +1625,69 @@ private fun CarMenu() {
  * [🏷 NFC칩 ▾] · [💳 USIM ▾] 버튼: 등록 (등록한 수) / 사용 내역 조회 (마지막으로 댄 시각).
  * 등록한 NFC칩(스티커) · 카드(신용카드·교통카드)에 폰을 대면 시각을 기록하고 정해 둔 앱을 엶 ([com.example.clock.auto.NfcChip]).
  */
+/** [📹 CCTV ▾] → 설정 / 침입탐지 개시 / 침입탐지 종료 ([com.example.clock.auto.Cctv]). */
+@Composable
+private fun CctvMenu() {
+    val context = LocalContext.current
+    val phase = com.example.clock.auto.CctvUi.phase
+    // [침입탐지 개시]: 카메라 권한이 없으면 먼저 묻고, 허용하면 바로 개시
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) com.example.clock.auto.Cctv.start(context)
+        else Toast.makeText(context, R.string.cctv_no_camera, Toast.LENGTH_LONG).show()
+    }
+    FlatMenuButton(
+        button = {
+            Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.cctv_menu), style = MaterialTheme.typography.labelMedium)
+        },
+    ) { close ->
+        val s = remember { com.example.clock.auto.Cctv.load(context) }
+        ValueMenuItem(R.string.cctv_settings, Icons.Filled.Tune, stringResource(R.string.cctv_settings_value, s.startDelay, s.alertDelay)) {
+            close()
+            // 감시 중에는 설정(종료 암호 포함)을 열 수 없음
+            if (phase != com.example.clock.auto.CctvPhase.Idle) {
+                Toast.makeText(context, R.string.cctv_settings_locked, Toast.LENGTH_LONG).show()
+            } else {
+                com.example.clock.auto.CctvUi.settingsOpen = true
+            }
+        }
+        ValueMenuItem(
+            R.string.cctv_start,
+            Icons.Filled.Videocam,
+            stringResource(
+                when (phase) {
+                    com.example.clock.auto.CctvPhase.Idle -> R.string.cctv_state_idle
+                    com.example.clock.auto.CctvPhase.Arming -> R.string.cctv_state_arming
+                    com.example.clock.auto.CctvPhase.Detected -> R.string.cctv_state_detected
+                    else -> R.string.cctv_state_watching
+                },
+            ),
+        ) {
+            close()
+            when {
+                phase != com.example.clock.auto.CctvPhase.Idle ->
+                    Toast.makeText(context, R.string.cctv_already, Toast.LENGTH_SHORT).show()
+                // 종료 암호가 없으면 개시할 수 없음 → 설정 창으로
+                !com.example.clock.auto.Cctv.hasPassword(context) -> {
+                    Toast.makeText(context, R.string.cctv_need_password, Toast.LENGTH_LONG).show()
+                    com.example.clock.auto.CctvUi.settingsOpen = true
+                }
+                hasCameraPermission(context) -> com.example.clock.auto.Cctv.start(context)
+                else -> cameraPermission.launch(android.Manifest.permission.CAMERA)
+            }
+        }
+        ValueMenuItem(R.string.cctv_stop, Icons.Filled.VideocamOff, "") {
+            close()
+            if (phase == com.example.clock.auto.CctvPhase.Idle) {
+                Toast.makeText(context, R.string.cctv_not_running, Toast.LENGTH_SHORT).show()
+            } else {
+                com.example.clock.auto.CctvUi.askStop = true // 종료 암호를 물음
+            }
+        }
+    }
+}
+
 @Composable
 private fun NfcChipMenu(kind: com.example.clock.auto.TagKind) {
     val context = LocalContext.current

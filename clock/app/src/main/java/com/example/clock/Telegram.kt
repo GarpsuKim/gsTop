@@ -90,6 +90,13 @@ object Telegram {
 
     /** 보내기. 대화방 번호가 비어 있으면 getUpdates 로 찾아 저장. 실패하면 읽을 수 있는 문구의 예외. */
     private fun send(context: Context, text: String) {
+        val (token, chat) = target(context)
+        val body = "chat_id=" + enc(chat) + "&text=" + enc(text.take(4000))
+        call(token, "sendMessage", body)
+    }
+
+    /** (봇 토큰, 대화방 번호). 대화방 번호가 비어 있으면 getUpdates 로 찾아 저장. */
+    private fun target(context: Context): Pair<String, String> {
         val s = load(context)
         val token = s.token
         require(token.isNotBlank()) { "봇 토큰이 없습니다" }
@@ -100,8 +107,52 @@ object Telegram {
             )
             prefs(context).edit { putString(KEY_CHAT, chat) }
         }
-        val body = "chat_id=" + enc(chat) + "&text=" + enc(text.take(4000))
-        call(token, "sendMessage", body)
+        return token to chat
+    }
+
+    /**
+     * 파일 보내기 (CCTV 침입 탐지의 사진·동영상): [method] = sendPhoto / sendVideo, [field] = photo / video.
+     * multipart 로 올림 (봇 API 한도: 사진 10MB, 동영상 50MB). 실패하면 읽을 수 있는 문구의 예외. 백그라운드에서.
+     */
+    fun sendFile(context: Context, method: String, field: String, file: java.io.File, mime: String, caption: String) {
+        val (token, chat) = target(context)
+        val boundary = "----clock" + System.currentTimeMillis()
+        val c = URL("https://api.telegram.org/bot$token/$method").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 20_000
+            c.readTimeout = 120_000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setChunkedStreamingMode(64 * 1024)
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            val crlf = "\r\n"
+            c.outputStream.use { out ->
+                fun text(name: String, value: String) {
+                    out.write("--$boundary${crlf}Content-Disposition: form-data; name=\"$name\"$crlf$crlf".toByteArray())
+                    out.write(value.toByteArray(Charsets.UTF_8))
+                    out.write(crlf.toByteArray())
+                }
+                text("chat_id", chat)
+                if (caption.isNotBlank()) text("caption", caption.take(1000))
+                out.write(
+                    ("--$boundary${crlf}Content-Disposition: form-data; name=\"$field\"; filename=\"${file.name}\"$crlf" +
+                        "Content-Type: $mime$crlf$crlf").toByteArray(),
+                )
+                file.inputStream().use { it.copyTo(out) }
+                out.write("$crlf--$boundary--$crlf".toByteArray())
+            }
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (code == 401 || code == 404) throw BadTokenException("봇 토큰이 틀렸습니다 (HTTP $code)")
+            if (json == null || !json.optBoolean("ok")) {
+                throw IllegalStateException("텔레그램 오류 (HTTP $code): " + (json?.optString("description") ?: body.take(200)))
+            }
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("인터넷 연결을 확인하세요 (${e.javaClass.simpleName})")
+        } finally {
+            c.disconnect()
+        }
     }
 
     // ─────────────── 설정 도우미 (사용자 등록 창): 토큰 확인 · 연결 링크 · 대화방 자동 등록 ───────────────

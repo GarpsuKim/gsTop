@@ -53,6 +53,7 @@ object SettingsBackup {
         "car" to "차량 연결 (내 차·연결되면·주차)",
         "wifi_log" to "Wi-Fi 기록 (켜기·공유기 소재지 이름)",
         "nfc_chip" to "NFC칩·USIM (등록한 칩·카드, 메모, 대면 실행할 앱)",
+        "cctv" to "CCTV 침입 탐지 (대기 시간·알람 통보 방법·카메라)",
         "naver_cal" to "네이버 일정표 (알림 방식·자동 동기화 …)",
         "google_cal" to "구글 일정표",
         "kakao_cal" to "카카오 일정표",
@@ -63,6 +64,7 @@ object SettingsBackup {
     private fun isCache(section: String, key: String): Boolean =
         (section.endsWith("_cal") && key in setOf("events", "syncedAt", "fmt", "autoMsg")) ||
         (section == "nfc_chip" && key == com.example.clock.auto.NfcChip.KEY_LOG) ||
+            (section == "cctv" && key == "active") || // 감시 중 기록 (복원하면 안 됨)
             (section == "car" && (key.startsWith("park_") || key.startsWith("state_"))) || // 마지막 주차 기록, 연결 상태
             (section == "wifi_log" && (key == "log" || key.startsWith("state_"))) || // Wi-Fi 접속 기록
             (section == "bt_guard" && key != "settings") || // 블루투스 연결 상태·도난 판정 기록
@@ -71,7 +73,8 @@ object SettingsBackup {
     /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
     private fun isSecret(section: String, key: String): Boolean =
         (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal") && key == "urls") ||
-            (section == "user_prefs" && key == Telegram.KEY_TOKEN)
+            (section == "user_prefs" && key == Telegram.KEY_TOKEN) ||
+            (section == "cctv" && key == com.example.clock.auto.Cctv.KEY_PASSWORD)
 
     // ─────────────────────────────── 백업 ───────────────────────────────
 

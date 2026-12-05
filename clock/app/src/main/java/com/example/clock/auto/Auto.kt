@@ -187,6 +187,8 @@ object AutoEvent {
     const val BT_ACTION = "bt_action"
     /** 도난 의심 ([BtGuard]): 경보음 + 위쪽 안내. */
     const val THEFT = "theft"
+    /** CCTV 침입 탐지 발견 ([CctvService]): 시계 화면에 크게 "침입 탐지 발견. 알람 준비중". */
+    const val CCTV = "cctv"
     /** 시간표 알림의 팝업창 (출근·퇴근·수업 몇 분 전). */
     const val SCHEDULE = "schedule"
     /** 약 먹을 시간 30분 지남: 메인 화면 팝업 ([확인] 을 눌러야 닫힘). 폰을 쓰는 중이어도 시계를 앞으로. */
@@ -314,6 +316,7 @@ object ClockWaker {
             AutoEvent.HOME -> R.string.auto_home_hello
             AutoEvent.BT_ACTION -> R.string.guard_bt_connected
             AutoEvent.THEFT -> R.string.guard_theft_title
+            AutoEvent.CCTV -> R.string.cctv_notif_detected
             AutoEvent.MEDICINE -> R.string.med_now_title
             AutoEvent.CHIME -> R.string.chime_title
             AutoEvent.MEDICINE_LATE -> R.string.med_late_title

@@ -253,8 +253,10 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 배경 우선순위: 카메라 > 인터넷 > 동영상 > 이미지 > 검정
                     // (카메라 권한을 나중에 거두면 카메라는 건너뜀)
+                    // CCTV 침입 탐지가 카메라를 쓰는 동안은 카메라 배경을 끔 (카메라는 한 곳만 쓸 수 있음)
                     val hasCamera = settings.cameraBg != com.example.clock.ui.CameraBg.Off &&
-                        com.example.clock.ui.hasCameraPermission(context)
+                        com.example.clock.ui.hasCameraPermission(context) &&
+                        com.example.clock.auto.CctvUi.phase == com.example.clock.auto.CctvPhase.Idle
                     val hasWeb = normalizeWebUrl(settings.webUrl) != null
                     val hasVideo = settings.videoUris.isNotEmpty()
                     val showVideo = hasVideo && !hasWeb && !hasCamera
@@ -589,7 +591,7 @@ class MainActivity : ComponentActivity() {
         // 분실 폰 찾기 알람, "시계 켜기" (충전·Wi-Fi·부팅) 는 큰 화면 그대로
         if (event != null) return event !in setOf(
             AutoEvent.THEFT, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
-            AutoEvent.CAR_OFF,
+            AutoEvent.CAR_OFF, AutoEvent.CCTV,
         )
         return intent.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) ||
             intent.getBooleanExtra(EXTRA_FROM_ALERT, false)
@@ -830,6 +832,12 @@ class MainActivity : ComponentActivity() {
 
     private fun receiveWidget(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_FROM_WIDGET, false) == true) widgetLaunch++
+        // CCTV 알림의 [침입탐지 종료] → 종료 암호 창
+        if (intent?.getBooleanExtra(com.example.clock.auto.CctvService.EXTRA_ASK_STOP, false) == true &&
+            com.example.clock.auto.CctvUi.phase != com.example.clock.auto.CctvPhase.Idle
+        ) {
+            com.example.clock.auto.CctvUi.askStop = true
+        }
         // 약 알림을 눌러 열린 경우 → 약 먹는 시간 창
         if (intent?.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) == true) {
             com.example.clock.ui.MedicineUi.open = true
