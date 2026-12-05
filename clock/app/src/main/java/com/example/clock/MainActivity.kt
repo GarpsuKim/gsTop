@@ -647,10 +647,12 @@ class MainActivity : ComponentActivity() {
         // 잠들기 타이머로 소리를 모두 끈 뒤 앱을 다시 열면 → 동영상·유튜브 소리를 원래대로
         // (음악·백색 소음은 멈춘 채로, 사용자가 다시 켤 때 나옴)
         SleepTimer.releaseSoundOff()
-        music.onAppShown()
+        // 폰을 뒤집어 일시 정지한 동안은 앱이 다시 보여도 저절로 재생하지 않음 ([▶ 다시 재생] 으로만)
+        val flipPaused = com.example.clock.ui.FlipPause.paused
+        if (!flipPaused) music.onAppShown()
         // 앱으로 돌아옴 → 메인 화면 밖 재생 알림 끄기 (소리는 그대로 이어짐)
         com.example.clock.ui.BackgroundSound.onAppShown(this)
-        videoBackground.onAppShown()
+        if (!flipPaused) videoBackground.onAppShown()
         WhiteNoise.onAppShown()
     }
 
@@ -833,6 +835,10 @@ class MainActivity : ComponentActivity() {
 
     private fun receiveWidget(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_FROM_WIDGET, false) == true) widgetLaunch++
+        // 디버그 빌드 시험용: adb 로 "뒤집힘" 흉내 (am start --ez debug_face_down true|false)
+        if (BuildConfig.DEBUG && intent?.hasExtra("debug_face_down") == true) {
+            com.example.clock.ui.FlipPause.faceDown = intent.getBooleanExtra("debug_face_down", false)
+        }
         // CCTV 알림의 [침입탐지 종료] → 종료 암호 창
         if (intent?.getBooleanExtra(com.example.clock.auto.CctvService.EXTRA_ASK_STOP, false) == true &&
             com.example.clock.auto.CctvUi.phase != com.example.clock.auto.CctvPhase.Idle

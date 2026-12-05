@@ -218,6 +218,7 @@ private const val KEY_VIDEO_REPEAT = "video_repeat"
 private const val KEY_SLIDE_EFFECT = "slide_effect"
 private const val KEY_IMAGE_REPEAT = "image_repeat"
 private const val KEY_SLIDE_SECONDS = "slide_seconds"
+private const val KEY_CAMERA_SOUND = "camera_sound"
 private const val KEY_POWER_MODE = "power_mode"
 private const val KEY_BLACK_TRANSPARENCY = "black_transparency"
 private const val KEY_AUTO_CLOSE = "auto_close"
@@ -385,6 +386,8 @@ data class ClockSettings(
     val imageRepeat: Boolean = true,
     /** 이미지 슬라이드쇼: 사진 한 장이 보이는 시간 (초). [SLIDE_SECONDS] 중 하나. */
     val slideSeconds: Int = 3,
+    /** 카메라 배경 전용 메뉴 [화면 녹화]: 소리 포함 (시스템 녹화 설정 창에서 고를 소리를 안내). */
+    val cameraSound: Boolean = true,
     /** 고급 모드(기본) / 전원 절약 모드. */
     val powerMode: PowerMode = PowerMode.Saving, // 기본 = 1초 간격 (발열·배터리)
     /** 배경 투명도 (0 = 배경 그대로, 1 = 완전 투명 → 폰 배경화면이 보임). 모든 배경에 적용. 기본값 0 (헷갈리지 않게). */
@@ -523,6 +526,7 @@ fun loadClockSettings(context: Context): ClockSettings {
         slideEffect = SlideEffect.entries.firstOrNull { it.name == p.getString(KEY_SLIDE_EFFECT, null) } ?: d.slideEffect,
         imageRepeat = p.getBoolean(KEY_IMAGE_REPEAT, d.imageRepeat),
         slideSeconds = p.getInt(KEY_SLIDE_SECONDS, d.slideSeconds).takeIf { it in SLIDE_SECONDS } ?: d.slideSeconds,
+        cameraSound = p.getBoolean(KEY_CAMERA_SOUND, d.cameraSound),
         powerMode = PowerMode.entries.getOrElse(p.getInt(KEY_POWER_MODE, d.powerMode.ordinal)) { d.powerMode },
         blackTransparency = p.getFloat(KEY_BLACK_TRANSPARENCY, d.blackTransparency).coerceIn(0f, 1f),
         autoClose = AutoClose.entries.getOrElse(p.getInt(KEY_AUTO_CLOSE, d.autoClose.ordinal)) { d.autoClose },
@@ -569,6 +573,7 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putString(KEY_SLIDE_EFFECT, s.slideEffect.name)
         putBoolean(KEY_IMAGE_REPEAT, s.imageRepeat)
         putInt(KEY_SLIDE_SECONDS, s.slideSeconds)
+        putBoolean(KEY_CAMERA_SOUND, s.cameraSound)
         putInt(KEY_POWER_MODE, s.powerMode.ordinal)
         putFloat(KEY_BLACK_TRANSPARENCY, s.blackTransparency)
         putInt(KEY_AUTO_CLOSE, s.autoClose.ordinal)
@@ -805,15 +810,21 @@ fun ClockScreen(
     }
 
     // 전용 상세 메뉴: 동영상 배경 → 동영상 메뉴, 사진 여러 장 배경 → 슬라이드쇼 메뉴, 아니면 음악 (곡 목록이 있을 때)
-    val slidesOn = !inPip && video?.shown != true && settings.backgroundVersion != 0L &&
+    // 카메라 배경은 다른 배경보다 우선 (MainActivity 와 같은 순서)
+    val cameraOn = !inPip && settings.cameraBg != CameraBg.Off && hasCameraPermission(appContext)
+    val slidesOn = !cameraOn && !inPip && video?.shown != true && settings.backgroundVersion != 0L &&
         settings.cameraBg == CameraBg.Off && normalizeWebUrl(settings.webUrl) == null && SlideshowUi.count > 1
     val panelSource: MediaPanelSource? = when {
-        inPip || slidesOn -> null
+        inPip || slidesOn || cameraOn -> null
         video?.shown == true -> video
         music != null && music.tracks.isNotEmpty() -> music
         else -> null
     }
-    val anyPanel = panelSource != null || slidesOn
+    val anyPanel = panelSource != null || slidesOn || cameraOn
+    // 폰을 뒤집으면 카메라 · 슬라이드쇼 · 동영상 · 음악 일시 정지 (가운데 [▶ 다시 재생])
+    FlipPauseEffect(video, music, slidesOn, cameraOn)
+    // 뒤집어서 멈추면 전용 메뉴를 닫음 → 가운데 [다시 재생] 상자가 메뉴를 가리지 않게
+    LaunchedEffect(FlipPause.paused) { if (FlipPause.paused) videoPanel = false }
     // 재생기가 사라지면 닫고, 5분 동안 만지지 않으면 저절로 닫음
     LaunchedEffect(anyPanel) { if (!anyPanel) videoPanel = false }
     LaunchedEffect(videoPanel, touchCount) {
@@ -1072,7 +1083,7 @@ fun ClockScreen(
         // 열린 목록 메뉴는 별도 창이 아니라 이 화면 맨 위에 그림 (터치가 뒤로 새지 않도록)
         // 배터리 표시 (오른쪽 위): 버튼이 숨겨진 깨끗한 시계 화면에서만. 버튼을 보이면 상태바가 돌아오므로 감춤
         val batteryNow = battery
-        val showBattery = batteryNow != null && !showControls && !inPip && when (settings.batteryDisplay) {
+        val showBattery = batteryNow != null && !showControls && !inPip && !(videoPanel && anyPanel) && when (settings.batteryDisplay) {
             BatteryDisplay.Off -> false
             BatteryDisplay.Charging -> batteryNow.plugged
             BatteryDisplay.Always -> true
@@ -1091,7 +1102,8 @@ fun ClockScreen(
         // 왼쪽 위 '업무중' / 'Home': 등록한 직장·집 Wi-Fi 에 연결돼 있는 동안 (버튼을 숨긴 시계 화면에서)
         val place = rememberCurrentPlace()
         // 그 밑에 시간표 상황: "근무 중 · 본사 (~18:00)" / "다음: 3교시 영어 11:00 (25분 후)"
-        if (!showControls && !inPip) {
+        // (카메라·슬라이드쇼·동영상·음악 전용 메뉴가 떠 있는 동안은 메뉴와 겹치지 않게 숨김)
+        if (!showControls && !inPip && !(videoPanel && anyPanel)) {
             Column(
                 Modifier.align(Alignment.TopStart).padding(top = 8.dp, start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1122,6 +1134,9 @@ fun ClockScreen(
         // CCTV 침입 탐지: 대기·작동 중 표시 (위쪽 가운데), 탐지 발견 → 화면 가득 큰 글씨 + [침입탐지 종료]
         panelSource?.let { if (videoPanel) VideoControlPanel(it) }
         if (videoPanel && slidesOn) SlideshowControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
+        if (videoPanel && cameraOn) CameraControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
+        // 멈춘 동안 전용 메뉴를 다시 열면 상자는 숨김 (메뉴의 ▶ 로 재생). 카메라 메뉴는 가운데가 비어 있어 그대로
+        if (FlipPause.paused && !inPip && (!videoPanel || cameraOn)) FlipPauseOverlay { FlipPause.resume(video, music) }
         if (!inPip) CctvOverlay()
         // CCTV 화면 고정 (설정에서 켠 경우): 감시 중에는 시계 앱을 나가지 못하게
         CctvScreenPin()

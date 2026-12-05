@@ -243,8 +243,11 @@ class MusicViewModel(app: Application) : AndroidViewModel(app), MediaPanelSource
     private fun startAt(i: Int, failures: Int) {
         release()
         if (tracks.isEmpty()) return
-        if (failures >= tracks.size) { // 모든 곡이 재생 실패
+        if (failures >= tracks.size) { // 모든 곡이 재생 실패 → 목록을 비워 메뉴에 남지 않게
             isPlaying = false
+            tuner.clearLoop()
+            tracks = emptyList()
+            pausedByApp = false
             Toast.makeText(context, R.string.music_failed, Toast.LENGTH_SHORT).show()
             return
         }

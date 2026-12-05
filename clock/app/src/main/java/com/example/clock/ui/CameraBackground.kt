@@ -20,7 +20,9 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +34,33 @@ import kotlin.math.max
 
 /** 카메라 배경: 끔 / 후면 카메라 (폰 기본 카메라) / 전면 카메라. 켜져 있으면 다른 배경보다 우선. */
 enum class CameraBg(val label: String) { Off("꺼짐"), Back("후면"), Front("전면") }
+
+/** 카메라 배경 전용 상세 메뉴 ↔ 카메라 미리보기 (확대 배율 · 캡쳐할 화면). */
+object CameraUi {
+    /** 확대 배율 (1 = 원래). 카메라를 바꾸면 1로. */
+    var zoom by androidx.compose.runtime.mutableFloatStateOf(1f)
+    /** 이 카메라의 최대 배율 (최대 10배로 제한). */
+    var maxZoom by androidx.compose.runtime.mutableFloatStateOf(1f)
+    /** 폰을 뒤집어 일시 정지 ([FlipPause]): 카메라를 끄고 마지막 화면만 남김. */
+    var paused by androidx.compose.runtime.mutableStateOf(false)
+    internal var view: TextureView? = null
+
+    /** 지금 카메라 화면을 사진 앱 Pictures/영원한시계 에 JPEG 로 저장 (시계 글자 없이). 파일 이름 또는 null. */
+    fun capture(context: Context): String? {
+        val bmp = view?.bitmap ?: return null
+        val name = "camera_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".jpg"
+        return runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/영원한시계")
+            }
+            val uri = context.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+            context.contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+            name
+        }.getOrNull().also { bmp.recycle() }
+    }
+}
 
 fun hasCameraPermission(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -47,10 +76,21 @@ fun CameraBackground(facing: CameraBg, modifier: Modifier = Modifier) {
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     key(facing) {
         val preview = remember { CameraPreview(context.applicationContext, front = facing == CameraBg.Front) }
+        DisposableEffect(preview) {
+            CameraUi.zoom = 1f
+            onDispose { CameraUi.view = null }
+        }
+        // 전용 메뉴에서 확대·축소하면 바로 반영
+        androidx.compose.runtime.LaunchedEffect(preview, CameraUi.zoom) { preview.applyZoom() }
+        // 뒤집어 일시 정지 → 카메라 끄기, 다시 재생 → 켜기 (앱이 보이는 동안만)
+        androidx.compose.runtime.LaunchedEffect(preview, CameraUi.paused) {
+            if (CameraUi.paused) preview.stop()
+            else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) preview.start()
+        }
         DisposableEffect(preview, lifecycle) {
             val observer = LifecycleEventObserver { _, e ->
                 when (e) {
-                    Lifecycle.Event.ON_START -> preview.start()
+                    Lifecycle.Event.ON_START -> if (!CameraUi.paused) preview.start()
                     Lifecycle.Event.ON_STOP -> preview.stop()
                     else -> {}
                 }
@@ -75,9 +115,14 @@ private class CameraPreview(private val context: Context, private val front: Boo
     private var session: CameraCaptureSession? = null
     private var previewSize: Size? = null
     private var fpsRange: android.util.Range<Int>? = null
+    private var builder: CaptureRequest.Builder? = null
+    /** 확대 방식: Android 11+ 는 CONTROL_ZOOM_RATIO, 그 전은 센서 영역 잘라내기. */
+    private var useRatio = false
+    private var activeArray: android.graphics.Rect? = null
 
     fun attach(v: TextureView) {
         view = v
+        CameraUi.view = v
         v.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = open()
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = transform()
@@ -120,6 +165,13 @@ private class CameraPreview(private val context: Context, private val front: Boo
             val ranges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
             fpsRange = ranges.filter { it.upper <= MAX_FPS }.maxWithOrNull(compareBy({ it.upper }, { it.lower }))
                 ?: ranges.minByOrNull { it.upper }
+            // 확대 한계 (최대 10배)
+            val ratioRange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) else null
+            useRatio = ratioRange != null
+            activeArray = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val maxZ = ratioRange?.upper ?: ch.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
+            CameraUi.maxZoom = maxZ.coerceIn(1f, MAX_ZOOM)
             opening = true
             cm.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(cam: CameraDevice) {
@@ -154,11 +206,14 @@ private class CameraPreview(private val context: Context, private val front: Boo
         try {
             st.setDefaultBufferSize(ps.width, ps.height)
             val surface = Surface(st)
-            val request = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(surface)
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
                 fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-            }.build()
+            }
+            builder = b
+            setZoomOn(b)
+            val request = b.build()
             cam.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
                     if (device !== cam) {
@@ -178,7 +233,30 @@ private class CameraPreview(private val context: Context, private val front: Boo
         }
     }
 
+    /** 확대 배율을 바꿔 미리보기를 다시 요청. */
+    fun applyZoom() {
+        val s = session ?: return
+        val b = builder ?: return
+        setZoomOn(b)
+        runCatching { s.setRepeatingRequest(b.build(), null, main) }
+    }
+
+    private fun setZoomOn(b: CaptureRequest.Builder) {
+        val z = CameraUi.zoom.coerceIn(1f, CameraUi.maxZoom)
+        if (useRatio && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            b.set(CaptureRequest.CONTROL_ZOOM_RATIO, z)
+        } else {
+            val a = activeArray ?: return
+            val w = (a.width() / z).toInt()
+            val h = (a.height() / z).toInt()
+            val l = a.left + (a.width() - w) / 2
+            val t = a.top + (a.height() - h) / 2
+            b.set(CaptureRequest.SCALER_CROP_REGION, android.graphics.Rect(l, t, l + w, t + h))
+        }
+    }
+
     private fun close() {
+        builder = null
         runCatching { session?.close() }
         session = null
         runCatching { device?.close() }
@@ -221,5 +299,6 @@ private class CameraPreview(private val context: Context, private val front: Boo
         private const val MAX_W = 1280
         private const val MAX_H = 720
         private const val MAX_FPS = 15
+        private const val MAX_ZOOM = 10f
     }
 }

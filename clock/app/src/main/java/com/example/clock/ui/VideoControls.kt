@@ -94,7 +94,7 @@ fun BoxScope.VideoControlPanel(vm: MediaPanelSource) {
         .padding(8.dp)
         .widthIn(max = if (landscape) 760.dp else 640.dp)
         .fillMaxWidth()
-        .background(Color(0xCC1E1E1E), RoundedCornerShape(16.dp))
+        .background(Color(0xF21E1E1E), RoundedCornerShape(16.dp))
         .pointerInput(Unit) { detectTapGestures { } }
         .padding(horizontal = 12.dp, vertical = 6.dp)
 
