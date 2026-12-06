@@ -219,6 +219,17 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- 일정표 [다운로드 데이터 확인 (공유)]: 받은 글 파일을 다른 앱에 잠깐 읽게 함 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- 위젯 글자색 설정 팝업: 위젯 추가할 때 + 위젯 길게 누르기 → 위젯 설정 (Android 12+) -->
         <activity
             android:name=".widget.WidgetColorActivity"

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Update
@@ -112,6 +113,10 @@ class CalSpec(
     val icalPlaceholder: String = "",
     val icalHelp: String = "",
     val settingsLink: Pair<String, String>? = null,
+    // 설명문을 모두 빼고 이 한 줄만 안내 ("iCal 주소 : https://…", 누르면 브라우저). null 이면 기존 설명문 (카카오만 씀)
+    val briefLink: Pair<String, String>? = null,
+    // briefLink 주소 뒤에 붙는 글 (예: " → 일정 → 공유 일정 → 일정 게시")
+    val briefTail: String = "",
 ) {
     val playUrl get() = "https://play.google.com/store/apps/details?id=$appPkg"
 }
@@ -129,6 +134,8 @@ val GoogleSpec = CalSpec(
         "주소 얻는 곳: 컴퓨터에서 calendar.google.com → 오른쪽 위 ⚙ [설정] → 왼쪽 [내 캘린더의 설정] 에서 캘린더 → " +
         "[캘린더 통합] → [iCal 형식의 비공개 주소] 복사. 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
     settingsLink = "구글 캘린더 설정 열기 (브라우저)" to "https://calendar.google.com/calendar/r/settings",
+    briefLink = "iCal 주소 :" to "https://calendar.google.com/calendar/u/0/r",
+    briefTail = "  -->  설정(우상단 톱니바퀴)  -->  내 캘린더 설정(좌중앙)  -->  캘린더통합(좌중앙)",
 )
 /** 폰 캘린더: 청록. 앱 = 폰의 기본 캘린더 앱 (패키지 대신 "캘린더 앱" 종류로 엶). */
 val PhoneSpec = CalSpec(
@@ -144,6 +151,8 @@ val KakaoSpec = CalSpec(
     icalHelp = "카카오 톡캘린더는 로그인 대신 [iCal 형식 주소] 로 일정을 받습니다.\n" +
         "주소 얻는 곳: 카카오톡 → 톡캘린더 → 오른쪽 위 ≡ → ⚙ [설정] → [캘린더 관리] → 캘린더 선택 → " +
         "[iCal 형식 주소 만들기] → 링크 복사 (PC 카카오톡에서도 같음). 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
+    settingsLink = "톡캘린더 설정 열기 (브라우저)" to "https://calendar.kakao.com/settings",
+    briefLink = "iCal 주소 :" to "https://calendar.kakao.com/settings",
 )
 /** MS 아웃룩: Outlook 파랑. 구글 일정표와 같은 구조 (Outlook 의 [일정 게시] ICS 링크로 받음). */
 val OutlookSpec = CalSpec(
@@ -156,6 +165,8 @@ val OutlookSpec = CalSpec(
         "[일정] → [공유 일정] → [일정 게시] 에서 캘린더 선택, 권한 [모든 세부 정보 보기] → [게시] → [ICS] 링크 복사. " +
         "회사·학교 계정은 관리자가 막아 두면 [일정 게시] 가 없습니다. 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
     settingsLink = "Outlook 일정 열기 (브라우저)" to "https://outlook.live.com/calendar/",
+    briefLink = "iCal 주소 :" to "https://outlook.live.com/calendar/options/calendar/SharedCalendars?ui=en-US&rs=US",
+    briefTail = "  -->  일정  -->  공유일정  -->  일정게시",
 )
 
 /** 열린 일정표 창: [spec] 의 "sync" / "alert" / "app" / "m-1" / "m0" / "m1" / "d-10" / "d10", null = 닫힘. */
@@ -279,8 +290,8 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
     val src = spec.src
     var saved by remember { mutableStateOf<String?>(null) }
     val busy = src.progress != null
-    // 진행 팝업을 [숨기기] 로 닫았는지 (다음 [동기화] 때 다시 보임)
-    var progressHidden by remember { mutableStateOf(false) }
+    // [동기화] 를 눌렀고 아직 동기화 팝업의 [확인] 을 안 누름 → 팝업을 계속 띄워 둠 (진행 → 결과)
+    var syncPopup by remember { mutableStateOf(false) }
     val count = remember(src.version) { src.events(context).size }
     val last = remember(src.version) { src.lastSync(context) }
 
@@ -310,7 +321,8 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 else "마지막 동기화: " + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREAN).format(Date(last)) + " · 일정 ${count}건",
                 fontSize = 14.sp, color = NInk,
             )
-            (saved ?: if (busy) null else src.lastMessage)?.let {
+            // 동기화 결과는 동기화 팝업에 나옴 → 네이버 창에는 "동기화 완료 …" 를 다시 쓰지 않음
+            (saved ?: if (busy) null else src.lastMessage?.takeUnless { (spec.login == CalLogin.IdPassword || spec.briefLink != null) && it.startsWith("동기화 완료") })?.let {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) NRed else spec.accent)
             }
             AutoSyncRow(spec)
@@ -321,7 +333,7 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     saved = null
-                    progressHidden = false
+                    syncPopup = true
                     // 끝나면 로그인 정보·일정 자동 저장
                     when (spec.login) {
                         CalLogin.IdPassword -> NaverCal.sync(context, id, pw)
@@ -334,12 +346,45 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 Text(if (busy) "동기화 중…" else "동기화", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+            // [다운로드 데이터 확인 (공유)]: 서버에서 받은 글을 분석하지 않고 그대로 다른 앱으로 (폰 캘린더는 서버가 없어서 없음)
+            if (spec.login != CalLogin.PhoneCalendar) {
+                OutlinedButton(
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { shareRaw(context, src) },
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("다운로드 데이터 확인 (공유)", fontSize = 15.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { Text("닫기", fontSize = 16.sp, maxLines = 1) }
         }
     }
 
-    // 동기화 진행 팝업: 받는 동안만 (끝나면 progress 가 null 이 되어 저절로 사라짐)
-    src.progress?.let { p -> if (!progressHidden) SyncProgressDialog(spec, p) { progressHidden = true } }
+    // 동기화 팝업: 받는 동안 진행 상황, 끝나면 같은 팝업에 결과 → [확인] 을 눌러야 닫힘
+    if (syncPopup) SyncProgressDialog(spec, src.progress, src.lastMessage) { syncPopup = false }
+}
+
+/**
+ * 마지막 동기화 때 서버에서 받은 글 ([CalSource.rawFile]) 을 그대로 다른 앱으로 공유.
+ * 파일로 보내고 (큰 일정표도 됨), 짧으면 글로도 함께 (메모·카카오톡 등 글만 받는 앱).
+ */
+private fun shareRaw(context: android.content.Context, src: CalSource) {
+    val f = src.rawFile(context)
+    if (!f.exists() || f.length() == 0L) {
+        android.widget.Toast.makeText(context, "받은 데이터가 없습니다. 먼저 [동기화] 를 누르세요", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
+    val title = "${src.menuTitle} 다운로드 데이터"
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (f.length() <= 100_000L) send.putExtra(android.content.Intent.EXTRA_TEXT, f.readText())
+    runCatching { context.startActivity(android.content.Intent.createChooser(send, title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 /** 네이버: [ID] [저장] / [비밀번호 👁] / 도움말. */
@@ -358,24 +403,29 @@ private fun NaverLogin(id: String, onId: (String) -> Unit, pw: String, onPw: (St
         )
         SaveButton(enabled = id.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) {
             NaverCal.saveLogin(context, id, pw)
-            onSaved("ID·비밀번호를 저장했습니다")
+            onSaved("ID·앱 비밀번호를 저장했습니다")
         }
     }
     OutlinedTextField(
         value = pw, onValueChange = onPw, singleLine = true,
-        label = { Text("비밀번호") }, modifier = Modifier.fillMaxWidth(),
+        label = { Text("앱 비밀번호") }, modifier = Modifier.fillMaxWidth(),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         // 📷: PC 화면에 띄운 앱 비밀번호를 카메라로 찍어 글자로 읽음 · 👁 보기
         trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
     )
-    if (scan) TextScanDialog("비밀번호", plain = true, onDismiss = { scan = false }) { onPw(it); show = true }
+    if (scan) TextScanDialog("앱 비밀번호", plain = true, onDismiss = { scan = false }) { onPw(it); show = true }
+    // 앱 비밀번호 확인 주소 (누르면 브라우저)
+    Text("앱 비밀번호 확인 주소 :", fontSize = 13.sp, color = NSub)
     Text(
-        "2단계 인증을 쓰면 네이버 [보안설정 → 애플리케이션 비밀번호] 에서 만든 앱 비밀번호를 넣으세요. " +
-            "[동기화] 가 끝나면 ID·비밀번호·일정이 저절로 저장됩니다 (이 폰 안에만).",
-        fontSize = 12.sp, color = NSub,
+        NAVER_APP_PW_URL, fontSize = 13.sp, color = Color(0xFF03A94D),
+        textDecoration = TextDecoration.Underline,
+        modifier = Modifier.clickable { openUrl(context, NAVER_APP_PW_URL) },
     )
 }
+
+/** 네이버 앱 비밀번호 (2단계 인증) 안내 페이지. */
+private const val NAVER_APP_PW_URL = "https://nid.naver.com/user2/help/2StepVerif"
 
 /** 구글·카카오: [iCal 주소 👁] (여러 개면 한 줄에 하나) / [붙여넣기] [저장] / 주소 얻는 법. */
 @Composable
@@ -398,8 +448,20 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
         trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
     )
     if (scan) TextScanDialog(spec.icalLabel, plain = true, onDismiss = { scan = false }) { onUrls(it); show = true }
+    // 짧은 안내만 (카카오): "iCal 주소 : https://…" 한 줄
+    spec.briefLink?.let { (label, url) ->
+        Text(
+            buildAnnotatedString {
+                append("$label ")
+                withStyle(SpanStyle(color = spec.accent, textDecoration = TextDecoration.Underline)) { append(url) }
+                append(spec.briefTail)
+            },
+            fontSize = 14.sp, color = NInk,
+            modifier = Modifier.clickable { openUrl(context, url) },
+        )
+    }
     // 안내: 직접 입력은 안 되고 복사/붙여넣기로만 (강조 색)
-    Text(
+    if (spec.briefLink == null) Text(
         buildAnnotatedString {
             append("주소는 직접 입력할 수 없습니다. 캘린더에서 주소를 ")
             withStyle(SpanStyle(color = PasteEmphasis, fontWeight = FontWeight.ExtraBold, background = PasteEmphasisBg)) {
@@ -410,7 +472,7 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
         fontSize = 15.sp, color = NInk,
     )
     // 주소 받는 순서 (빨간색 강조): 폰에서는 주소 발급이 어려우므로 PC 에서 만들어 이메일로 보내 폰에서 복사
-    Text(
+    if (spec.briefLink == null) Text(
         "1) PC에서 iCal 주소 발급 처리\n2) PC에서 이메일로 본인에게 전송\n3) 스마트폰에서 이메일 열어보기\n4) 복사/붙여넣기 방식으로 주소 등록",
         fontSize = 15.sp, color = IcalStepsRed, fontWeight = FontWeight.Bold, lineHeight = 22.sp,
     )
@@ -441,6 +503,7 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
             onSaved("주소를 저장했습니다")
         }
     }
+    if (spec.briefLink != null) return // 짧은 안내만: 아래 설명문·설정 링크 없음
     Text(
         spec.icalHelp + "\n이 주소를 아는 사람은 누구나 일정을 볼 수 있으니 남에게 보내지 마세요. " +
             "[동기화] 가 끝나면 주소·일정이 저절로 저장됩니다 (이 폰 안에만).",
@@ -707,7 +770,7 @@ private fun AutoSyncRow(spec: CalSpec) {
                 )
             }
         }
-        Text(
+        if (spec.briefLink == null) Text(
             if (minutes == 0) "끄면 [동기화] 를 누를 때만 받습니다."
             else "${intervalText(minutes)}마다 저장된 ${src.loginWhat}로 받습니다 (" +
                 (if (!src.needsNetwork) "인터넷 없이 폰 안에서" else "인터넷이 연결돼 있을 때") +
@@ -727,12 +790,13 @@ private val PasteEmphasisBg = Color(0xFFFFF3E0)
 private val IcalStepsRed = Color(0xFFD32F2F)
 
 /**
- * 동기화 진행 팝업: 돌아가는 원 + "일정 받는 중… 12 / 340". 동기화가 끝나면 저절로 닫힘.
- * [숨기기] = 팝업만 닫음 (동기화는 계속, 결과는 동기화 창에 나옴).
+ * 동기화 팝업 (하나): 받는 동안은 돌아가는 원 + "일정 받는 중… 12 / 340",
+ * 끝나면 같은 팝업에 결과 ("동기화 완료: 일정 120건" / 빨간 "동기화 실패: …") + [확인].
+ * 저절로 닫히지 않고 [확인] 으로만 닫힘 (바깥 누르기·뒤로 버튼으로도 안 닫힘). 받는 동안은 [확인] 없음.
  */
 @Composable
-private fun SyncProgressDialog(spec: CalSpec, progress: String, onHide: () -> Unit) {
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false)) {
+private fun SyncProgressDialog(spec: CalSpec, progress: String?, result: String?, onOk: () -> Unit) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)) {
         Surface(shape = RoundedCornerShape(20.dp), color = Color.White, contentColor = NInk) {
             Column(
                 Modifier.padding(24.dp).widthIn(min = 260.dp),
@@ -740,11 +804,18 @@ private fun SyncProgressDialog(spec: CalSpec, progress: String, onHide: () -> Un
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text("${spec.src.menuTitle} 동기화", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NInk)
-                androidx.compose.material3.CircularProgressIndicator(color = spec.accent, strokeWidth = 4.dp)
-                Text(progress, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = spec.accent)
-                Text("끝나면 이 창은 저절로 닫힙니다", fontSize = 12.sp, color = NSub)
-                // 흰 바탕 팝업이라 버튼 글자색을 직접 (기본 테마색은 흐려서 안 보임)
-                TextButton(onClick = onHide) { Text("숨기기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = spec.accent) }
+                if (progress != null) {
+                    androidx.compose.material3.CircularProgressIndicator(color = spec.accent, strokeWidth = 4.dp)
+                    Text(progress, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = spec.accent)
+                } else {
+                    val msg = result ?: "동기화가 끝났습니다"
+                    Text(msg, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (msg.startsWith("동기화 실패")) NRed else spec.accent)
+                    Button(
+                        onClick = onOk,
+                        colors = ButtonDefaults.buttonColors(containerColor = spec.fill, contentColor = spec.onFill),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("확인", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                }
             }
         }
     }

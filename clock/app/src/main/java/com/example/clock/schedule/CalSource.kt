@@ -230,6 +230,16 @@ abstract class CalSource(
      * [다운로드 동기화] 창의 [동기화] (화면을 닫아도 끝까지). 끝나면 [lastMessage].
      * [fetch] 로 받고, 성공하면 [onSuccess] (입력한 로그인 정보 저장) 뒤 일정 저장.
      */
+    // ── 받은 그대로의 글 (분석하기 전, [다운로드 데이터 확인 (공유)] 용) ──
+
+    /** 마지막으로 서버에서 받은 글을 그대로 저장한 파일 (앱 캐시, 동기화할 때마다 덮어씀). */
+    fun rawFile(context: Context): java.io.File = java.io.File(java.io.File(context.cacheDir, "cal_raw"), "$id.txt")
+
+    /** 받은 글을 그대로 저장 (실패해도 동기화에는 영향 없음). */
+    protected fun saveRaw(context: Context, text: CharSequence) {
+        runCatching { rawFile(context).apply { parentFile?.mkdirs() }.writeText(text.toString()) }
+    }
+
     protected fun runSync(context: Context, fetch: ((String) -> Unit) -> List<CalEvent>, onSuccess: (Context) -> Unit) {
         if (progress != null) return
         val app = context.applicationContext

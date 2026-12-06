@@ -39,20 +39,31 @@ abstract class IcalUrlCal(
 
     /** [다운로드 동기화] 창의 [동기화]: 끝나면 주소·일정 저장. */
     fun sync(context: Context, urls: String) =
-        runSync(context, { p -> download(parseUrls(urls), p) }) { saveUrls(it, urls) }
+        runSync(context, { p -> download(context, parseUrls(urls), p) }) { saveUrls(it, urls) }
 
     override fun fetchSaved(context: Context, onProgress: (String) -> Unit): List<CalEvent> =
-        download(parseUrls(savedUrls(context)), onProgress)
+        download(context, parseUrls(savedUrls(context)), onProgress)
 
-    /** 주소마다 .ics 를 받아 일정으로. 하나라도 실패하면 전체 실패 (일부만 저장하면 일정이 사라진 것처럼 보이므로). */
-    private fun download(urls: List<String>, onProgress: (String) -> Unit): List<CalEvent> {
+    /**
+     * 주소마다 .ics 를 받아 일정으로. 하나라도 실패하면 전체 실패 (일부만 저장하면 일정이 사라진 것처럼 보이므로).
+     * 받은 글은 실패해도 그대로 저장 ([rawFile], 주소는 비밀이라 넣지 않음).
+     */
+    private fun download(context: Context, urls: List<String>, onProgress: (String) -> Unit): List<CalEvent> {
         require(urls.isNotEmpty()) { "주소가 없습니다" }
         val out = mutableListOf<CalEvent>()
-        urls.forEachIndexed { i, u ->
-            onProgress(if (urls.size == 1) "일정 받는 중…" else "캘린더 받는 중… ${i + 1} / ${urls.size}")
-            val ics = get(u)
-            if (!ics.contains("BEGIN:VCALENDAR")) throw NotCalendarException()
-            out += Ics.parse(ics)
+        val raw = StringBuilder()
+        try {
+            urls.forEachIndexed { i, u ->
+                onProgress(if (urls.size == 1) "일정 받는 중…" else "캘린더 받는 중… ${i + 1} / ${urls.size}")
+                val ics = get(u)
+                if (urls.size > 1) raw.append("===== 캘린더 ${i + 1} / ${urls.size} =====\n")
+                raw.append(ics)
+                if (!ics.endsWith("\n")) raw.append('\n')
+                if (!ics.contains("BEGIN:VCALENDAR")) throw NotCalendarException()
+                out += Ics.parse(ics)
+            }
+        } finally {
+            if (raw.isNotEmpty()) saveRaw(context, raw)
         }
         return out
     }

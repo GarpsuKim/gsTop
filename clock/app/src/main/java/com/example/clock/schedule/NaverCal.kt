@@ -19,7 +19,7 @@ import javax.net.ssl.SSLSocketFactory
 object NaverCal : CalSource(id = "naver", prefsName = "naver_cal", label = "네이버 일정", menuTitle = "네이버 일정표", alertPrefix = "n") {
     private const val HOST = "https://caldav.calendar.naver.com"
 
-    override val loginWhat = "ID·비밀번호"
+    override val loginWhat = "ID·앱 비밀번호"
     override val authFailShort = "ID 또는 비밀번호가 맞지 않음"
     override val authFailText = "ID 또는 비밀번호가 맞지 않습니다 (2단계 인증을 쓰면 앱 비밀번호)"
     override val workName = "naver_auto_sync"
@@ -46,12 +46,12 @@ object NaverCal : CalSource(id = "naver", prefsName = "naver_cal", label = "네�
 
     /** [다운로드 동기화] 창의 [동기화]: 끝나면 ID·비밀번호·일정 저장. */
     fun sync(context: Context, id: String, pw: String) =
-        runSync(context, { p -> download(id.trim(), pw, p) }) { saveLogin(it, id, pw) }
+        runSync(context, { p -> download(context, id.trim(), pw, p) }) { saveLogin(it, id, pw) }
 
     override fun fetchSaved(context: Context, onProgress: (String) -> Unit): List<CalEvent> =
-        download(savedId(context), savedPw(context), onProgress)
+        download(context, savedId(context), savedPw(context), onProgress)
 
-    private fun download(id: String, pw: String, onProgress: (String) -> Unit): List<CalEvent> {
+    private fun download(context: Context, id: String, pw: String, onProgress: (String) -> Unit): List<CalEvent> {
         val auth = "Basic " + Base64.encodeToString("$id:$pw".toByteArray(), Base64.NO_WRAP)
         val ns = "<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop>%s</d:prop></d:propfind>"
 
@@ -74,11 +74,15 @@ object NaverCal : CalSource(id = "naver", prefsName = "naver_cal", label = "네�
         }.distinct()
 
         val out = mutableListOf<CalEvent>()
+        val raw = StringBuilder() // 받은 일정 파일들을 그대로 ([rawFile])
         files.forEachIndexed { i, f ->
             onProgress("일정 받는 중… ${i + 1} / ${files.size}")
             val ics = runCatching { req("GET", abs(f), null, "", auth) }.getOrNull() ?: return@forEachIndexed
+            raw.append("===== 파일 ${i + 1} / ${files.size}: ${f.substringAfterLast('/')} =====\n").append(ics)
+            if (!ics.endsWith("\n")) raw.append('\n')
             out += runCatching { Ics.parse(ics) }.getOrElse { emptyList() } // 파일 하나가 이상해도 나머지는 받음
         }
+        saveRaw(context, if (raw.isEmpty()) "(일정 파일 없음)\n" else raw)
         return out
     }
 
