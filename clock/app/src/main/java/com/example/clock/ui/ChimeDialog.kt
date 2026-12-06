@@ -79,12 +79,13 @@ import com.example.clock.chime.ChimeScheduler
 import com.example.clock.chime.ChimeService
 import com.example.clock.chime.ChimeSettings
 import com.example.clock.chime.ChimeStore
+import androidx.compose.material.icons.filled.Sync
 import java.time.format.DateTimeFormatter
 
 /**
  * [🔔 스케쥴 ▾] 버튼 (2단계 메뉴, [SectionedMenuButton]). 영역 목록:
  *  - 약 먹을 시간 · 시간표 · 기념일 → 바로 그 창
- *  - 폰 캘린더 · 네이버 · 구글 · 카카오 일정표 → 영역 팝업 (동기화·조회·알림 방식)
+ *  - 폰 캘린더 → 영역 팝업 (동기화·조회·알림 방식). 네이버·구글·카카오·아웃룩 일정표는 [일정관리 연동 ▾] ([CalLinkButton])
  *  - 시보 (켜짐/꺼짐) → 바로 시보 설정 창 (켜기/끄기, 음악 파일, 연주 시간 …)
  *  - 알람/스톱워치/타이머 → 시스템 시계 앱의 그 화면
  * (자동 기능 · 닫힘 은 [모드 ▾] 의 첫 번째 · 두 번째 항목으로 옮김)
@@ -97,13 +98,9 @@ fun ChimeAlarmButton() {
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
 
     SectionedMenuButton(
-        // 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (네이버 = 3번째, 구글 = 4번째, 카카오 = 5번째, 아웃룩 = 6번째 영역)
+        // 폰 캘린더 하위 창을 닫으면 그 목록으로 돌아옴 (3번째 영역). 네이버·구글·카카오·아웃룩은 [일정관리 연동 ▾]
         openSectionRequest = when (CalUi.backToMenu) {
             PhoneSpec -> 2
-            NaverSpec -> 3
-            GoogleSpec -> 4
-            KakaoSpec -> 5
-            OutlookSpec -> 6
             else -> null
         },
         onOpenSectionRequestHandled = { CalUi.backToMenu = null },
@@ -133,42 +130,6 @@ fun ChimeAlarmButton() {
                 active = { isOn(calValue(PhoneSpec)) },
             ) { close ->
                 CalMenuItems(PhoneSpec, close)
-            },
-            // 네이버 일정표: 다운로드 동기화 · 지난 달 / 이번 달 / 다음 달 조회 · 알림 방식 (창은 시계 화면이 띄움)
-            MenuSection(
-                title = R.string.naver_cal,
-                icon = Icons.Filled.EventNote,
-                value = { calValue(NaverSpec) },
-                active = { isOn(calValue(NaverSpec)) },
-            ) { close ->
-                CalMenuItems(NaverSpec, close)
-            },
-            // 구글 일정표: 네이버 일정표와 같은 구조 (받는 방법만 iCal 비공개 주소)
-            MenuSection(
-                title = R.string.google_cal,
-                icon = Icons.Filled.CalendarMonth,
-                value = { calValue(GoogleSpec) },
-                active = { isOn(calValue(GoogleSpec)) },
-            ) { close ->
-                CalMenuItems(GoogleSpec, close)
-            },
-            // 카카오 일정표: 같은 구조 (톡캘린더의 iCal 형식 주소로 받음)
-            MenuSection(
-                title = R.string.kakao_cal,
-                icon = Icons.Filled.Event,
-                value = { calValue(KakaoSpec) },
-                active = { isOn(calValue(KakaoSpec)) },
-            ) { close ->
-                CalMenuItems(KakaoSpec, close)
-            },
-            // MS 아웃룩 일정표: 같은 구조 (Outlook 의 [일정 게시] ICS 링크로 받음)
-            MenuSection(
-                title = R.string.outlook_cal,
-                icon = Icons.Filled.DateRange,
-                value = { calValue(OutlookSpec) },
-                active = { isOn(calValue(OutlookSpec)) },
-            ) { close ->
-                CalMenuItems(OutlookSpec, close)
             },
             // 기념일: 생일·첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
             MenuSection(
@@ -220,6 +181,66 @@ fun ChimeAlarmButton() {
             open = false
             enabled = ChimeStore.load(context).enabled
         })
+    }
+}
+
+/**
+ * [🔄 일정관리 연동 ▾] 버튼 (메뉴 1그룹 맨 끝, 2단계 메뉴): 구글 · 네이버 · 카카오 · MS 아웃룩 일정표.
+ * 영역마다 다운로드 동기화 · 조회 · 알림 방식 ([CalMenuItems]). 하위 창을 닫으면 그 일정표 목록으로 돌아옴.
+ */
+@Composable
+fun CalLinkButton() {
+    SectionedMenuButton(
+        openSectionRequest = when (CalUi.backToMenu) {
+            GoogleSpec -> 0
+            NaverSpec -> 1
+            KakaoSpec -> 2
+            OutlookSpec -> 3
+            else -> null
+        },
+        onOpenSectionRequestHandled = { CalUi.backToMenu = null },
+        sections = listOf(
+// 구글 일정표: 네이버 일정표와 같은 구조 (받는 방법만 iCal 비공개 주소)
+            MenuSection(
+                title = R.string.google_cal,
+                icon = Icons.Filled.CalendarMonth,
+                value = { calValue(GoogleSpec) },
+                active = { isOn(calValue(GoogleSpec)) },
+            ) { close ->
+                CalMenuItems(GoogleSpec, close)
+            },
+// 네이버 일정표: 다운로드 동기화 · 지난 달 / 이번 달 / 다음 달 조회 · 알림 방식 (창은 시계 화면이 띄움)
+            MenuSection(
+                title = R.string.naver_cal,
+                icon = Icons.Filled.EventNote,
+                value = { calValue(NaverSpec) },
+                active = { isOn(calValue(NaverSpec)) },
+            ) { close ->
+                CalMenuItems(NaverSpec, close)
+            },
+// 카카오 일정표: 같은 구조 (톡캘린더의 iCal 형식 주소로 받음)
+            MenuSection(
+                title = R.string.kakao_cal,
+                icon = Icons.Filled.Event,
+                value = { calValue(KakaoSpec) },
+                active = { isOn(calValue(KakaoSpec)) },
+            ) { close ->
+                CalMenuItems(KakaoSpec, close)
+            },
+// MS 아웃룩 일정표: 같은 구조 (Outlook 의 [일정 게시] ICS 링크로 받음)
+            MenuSection(
+                title = R.string.outlook_cal,
+                icon = Icons.Filled.DateRange,
+                value = { calValue(OutlookSpec) },
+                active = { isOn(calValue(OutlookSpec)) },
+            ) { close ->
+                CalMenuItems(OutlookSpec, close)
+            },
+        ),
+    ) {
+        Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(stringResource(R.string.cal_link_menu), style = MaterialTheme.typography.labelMedium)
     }
 }
 

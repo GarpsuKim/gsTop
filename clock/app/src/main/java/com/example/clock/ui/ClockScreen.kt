@@ -1043,6 +1043,8 @@ fun ClockScreen(
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
                 ChimeAlarmButton()
+                // [🔄 일정관리 연동 ▾] → 구글 · 네이버 · 카카오 · 아웃룩 일정표 (묶음 A 맨 끝)
+                CalLinkButton()
             }
         }
 
@@ -2593,10 +2595,16 @@ private enum class WebLink(@StringRes val label: Int, val icon: ImageVector, val
  * [달력...] 버튼: 누르면 달력 / 날씨 / 일출일몰 / 세계시 목록을 보여 주고,
  * 고른 페이지를 기본 브라우저로 연다. 브라우저가 없으면 안내 메시지만 띄운다.
  */
+/**
+ * [📅 달력...] 목록이 열려 있는지. 브라우저를 다녀오는 동안 시계 화면이 다시 그려져도 (작은 창 등) 잊지 않도록
+ * 화면 밖에 둠 → 브라우저에서 [뒤로] 로 돌아오면 목록이 그대로 열림.
+ */
+private var calendarMenuOpen by mutableStateOf(false)
+
 @Composable
 private fun CalendarButton() {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by ::calendarMenuOpen
     Box {
         TextButton(
             onClick = { expanded = true },
@@ -2612,7 +2620,8 @@ private fun CalendarButton() {
                     text = { Text(stringResource(link.label), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(link.icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     onClick = {
-                        expanded = false
+                        // 브라우저에서 [뒤로] 로 돌아오면 이 목록 (달력·날씨·일출일몰·세계시) 을 다시 엶 ([MenuReturn])
+                        MenuReturn.mark { expanded = true }
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {

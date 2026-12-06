@@ -193,6 +193,7 @@
     <string name="second_hand_tick">1초 간격 (보통 절전)</string>
     <string name="second_hand_smooth">부드럽게 (절전 없음)</string>
     <string name="chime_alarm">스케쥴</string>
+    <string name="cal_link_menu">일정관리 연동</string>
     <string name="chime_settings_item">시보 설정</string>
     <string name="chime_state_on">켜짐</string>
     <string name="chime_state_off">꺼짐</string>
