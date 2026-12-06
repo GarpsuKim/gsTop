@@ -25,6 +25,8 @@ object InfoNotice {
     const val ID_KAKAO_FAILED = 9409   // 카카오 일정 자동 동기화: 못 함 (주소)
     const val ID_PHONE_CHANGED = 9410  // 폰 캘린더 자동 동기화: 일정이 바뀜
     const val ID_PHONE_FAILED = 9411   // 폰 캘린더 자동 동기화: 못 함 (권한)
+    const val ID_OUTLOOK_CHANGED = 9412 // 아웃룩 일정 자동 동기화: 일정이 바뀜
+    const val ID_OUTLOOK_FAILED = 9413  // 아웃룩 일정 자동 동기화: 못 함 (주소)
 
     /** [timeoutMs] 가 지나면 저절로 사라짐 (null = 사용자가 지울 때까지). */
     fun post(context: Context, id: Int, title: String, text: String, timeoutMs: Long? = 10 * 60_000L) {

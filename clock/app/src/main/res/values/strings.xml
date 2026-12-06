@@ -369,6 +369,7 @@
     <string name="phone_cal">폰 캘린더</string>
     <string name="google_cal">구글 일정표</string>
     <string name="kakao_cal">카카오 일정표</string>
+    <string name="outlook_cal">MS 아웃룩 일정표</string>
     <string name="anniversary">기념일</string>
     <string name="med_section">약 먹을 시간</string>
     <string name="med_title">약 먹는 시간</string>

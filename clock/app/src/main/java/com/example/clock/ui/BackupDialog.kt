@@ -99,7 +99,7 @@ fun BackupDialog(onDismiss: () -> Unit) {
                 ) {
                     Checkbox(checked = includeSecrets, onCheckedChange = { includeSecrets = it })
                     Column {
-                        Text("네이버 비밀번호 · 구글·카카오 일정 주소 · 텔레그램 봇 토큰도 넣기", style = MaterialTheme.typography.bodyMedium)
+                        Text("네이버 비밀번호 · 구글·카카오·아웃룩 일정 주소 · 텔레그램 봇 토큰도 넣기", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "파일을 열면 그대로 보이니 남에게 보내지 마세요.",
                             style = MaterialTheme.typography.bodySmall,

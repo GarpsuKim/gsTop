@@ -122,3 +122,15 @@ object KakaoCal : IcalUrlCal(id = "kakao", prefsName = "kakao_cal", label = "카
     override val changedNoticeId get() = com.example.clock.InfoNotice.ID_KAKAO_CHANGED
     override val failedNoticeId get() = com.example.clock.InfoNotice.ID_KAKAO_FAILED
 }
+
+/**
+ * MS 아웃룩 일정표: Outlook 일정의 "게시한 일정" ICS 링크 (Outlook.com · Microsoft 365 공통).
+ * 주소 얻는 곳: 컴퓨터 브라우저에서 outlook.live.com (회사·학교 계정은 outlook.office.com) → ⚙ 설정 → 일정 → [공유 일정]
+ * → [일정 게시] 에서 캘린더와 "모든 세부 정보 보기" 선택 → [게시] → ICS 링크 복사.
+ */
+object OutlookCal : IcalUrlCal(id = "outlook", prefsName = "outlook_cal", label = "아웃룩 일정", menuTitle = "MS 아웃룩 일정표", alertPrefix = "o") {
+    override val authFailText = "주소가 맞지 않습니다 (Outlook 설정 → 일정 → 공유 일정 → [일정 게시] 에서 ICS 링크를 다시 복사하세요)"
+    override val workName = "outlook_auto_sync"
+    override val changedNoticeId get() = com.example.clock.InfoNotice.ID_OUTLOOK_CHANGED
+    override val failedNoticeId get() = com.example.clock.InfoNotice.ID_OUTLOOK_FAILED
+}

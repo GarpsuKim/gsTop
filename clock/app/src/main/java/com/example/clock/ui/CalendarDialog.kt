@@ -79,6 +79,7 @@ import com.example.clock.schedule.DAY_NAMES
 import com.example.clock.schedule.GoogleCal
 import com.example.clock.schedule.IcalUrlCal
 import com.example.clock.schedule.KakaoCal
+import com.example.clock.schedule.OutlookCal
 import com.example.clock.schedule.Ics
 import com.example.clock.schedule.NaverCal
 import com.example.clock.schedule.PhoneCal
@@ -143,6 +144,18 @@ val KakaoSpec = CalSpec(
     icalHelp = "카카오 톡캘린더는 로그인 대신 [iCal 형식 주소] 로 일정을 받습니다.\n" +
         "주소 얻는 곳: 카카오톡 → 톡캘린더 → 오른쪽 위 ≡ → ⚙ [설정] → [캘린더 관리] → 캘린더 선택 → " +
         "[iCal 형식 주소 만들기] → 링크 복사 (PC 카카오톡에서도 같음). 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
+)
+/** MS 아웃룩: Outlook 파랑. 구글 일정표와 같은 구조 (Outlook 의 [일정 게시] ICS 링크로 받음). */
+val OutlookSpec = CalSpec(
+    OutlookCal, accent = Color(0xFF0F6CBD), todayBg = Color(0xFFDEECF9), login = CalLogin.IcalUrl,
+    appName = "Microsoft Outlook 앱", appPkg = "com.microsoft.office.outlook",
+    icalLabel = "ICS 링크 (게시한 일정)",
+    icalPlaceholder = "https://outlook.live.com/owa/calendar/…/calendar.ics",
+    icalHelp = "Outlook 은 앱 비밀번호로 일정을 받는 방법이 없어서, 로그인 없이 받을 수 있는 [게시한 일정] 의 ICS 링크를 씁니다.\n" +
+        "주소 얻는 곳: 컴퓨터 브라우저에서 outlook.live.com (회사·학교 계정은 outlook.office.com) → 오른쪽 위 ⚙ [설정] → " +
+        "[일정] → [공유 일정] → [일정 게시] 에서 캘린더 선택, 권한 [모든 세부 정보 보기] → [게시] → [ICS] 링크 복사. " +
+        "회사·학교 계정은 관리자가 막아 두면 [일정 게시] 가 없습니다. 캘린더가 여러 개면 주소를 한 줄에 하나씩.",
+    settingsLink = "Outlook 일정 열기 (브라우저)" to "https://outlook.live.com/calendar/",
 )
 
 /** 열린 일정표 창: [spec] 의 "sync" / "alert" / "app" / "m-1" / "m0" / "m1" / "d-10" / "d10", null = 닫힘. */

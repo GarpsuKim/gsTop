@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
@@ -96,12 +97,13 @@ fun ChimeAlarmButton() {
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
 
     SectionedMenuButton(
-        // 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (네이버 = 3번째, 구글 = 4번째, 카카오 = 5번째 영역)
+        // 일정표 하위 창을 닫으면 그 목록으로 돌아옴 (네이버 = 3번째, 구글 = 4번째, 카카오 = 5번째, 아웃룩 = 6번째 영역)
         openSectionRequest = when (CalUi.backToMenu) {
             PhoneSpec -> 2
             NaverSpec -> 3
             GoogleSpec -> 4
             KakaoSpec -> 5
+            OutlookSpec -> 6
             else -> null
         },
         onOpenSectionRequestHandled = { CalUi.backToMenu = null },
@@ -158,6 +160,15 @@ fun ChimeAlarmButton() {
                 active = { isOn(calValue(KakaoSpec)) },
             ) { close ->
                 CalMenuItems(KakaoSpec, close)
+            },
+            // MS 아웃룩 일정표: 같은 구조 (Outlook 의 [일정 게시] ICS 링크로 받음)
+            MenuSection(
+                title = R.string.outlook_cal,
+                icon = Icons.Filled.DateRange,
+                value = { calValue(OutlookSpec) },
+                active = { isOn(calValue(OutlookSpec)) },
+            ) { close ->
+                CalMenuItems(OutlookSpec, close)
             },
             // 기념일: 생일·첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
             MenuSection(

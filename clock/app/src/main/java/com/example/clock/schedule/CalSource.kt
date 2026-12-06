@@ -26,7 +26,7 @@ import java.time.temporal.ChronoUnit
 /*
  * 일정표 공통 (네이버 · 구글 · 카카오 일정표):
  *  - [CalSource] : 받은 일정 저장, 조회 (달 / 10일), 알림, 자동 동기화 설정. 받아 오는 방법만 일정표마다 다름
- *                  ([NaverCal] = CalDAV + ID·비밀번호, [GoogleCal]·[KakaoCal] = iCal 주소)
+ *                  ([NaverCal] = CalDAV + ID·비밀번호, [GoogleCal]·[KakaoCal]·[OutlookCal] = iCal 주소)
  *  - [Ics]       : iCalendar(.ics) 해석과 날짜 펼치기
  *
  * 처리하는 것: 여러 날 일정 (DTEND/DURATION, 조회 전에 시작했어도 겹치면), 취소된 일정 (STATUS:CANCELLED) 제외,
@@ -75,7 +75,7 @@ data class CalItem(
 
 /** 앱에 있는 일정표들 (알림·자동 동기화가 모두 돌아봄). */
 object CalSources {
-    val all: List<CalSource> get() = listOf(PhoneCal, NaverCal, GoogleCal, KakaoCal)
+    val all: List<CalSource> get() = listOf(PhoneCal, NaverCal, GoogleCal, KakaoCal, OutlookCal)
     fun byId(id: String?): CalSource? = all.firstOrNull { it.id == id }
 }
 

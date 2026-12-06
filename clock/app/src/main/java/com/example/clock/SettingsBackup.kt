@@ -57,6 +57,7 @@ object SettingsBackup {
         "naver_cal" to "네이버 일정표 (알림 방식·자동 동기화 …)",
         "google_cal" to "구글 일정표",
         "kakao_cal" to "카카오 일정표",
+        "outlook_cal" to "MS 아웃룩 일정표",
         "phone_cal" to "폰 캘린더 (읽을 캘린더·알림·자동 동기화)",
     )
 
@@ -70,9 +71,9 @@ object SettingsBackup {
             (section == "bt_guard" && key != "settings") || // 블루투스 연결 상태·도난 판정 기록
             (section == "user_prefs" && key.startsWith("kakao_")) // 예전 카카오 키 입력 방식의 값 (지금은 SDK 로그인, 넣지 않음)
 
-    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
+    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오·아웃룩 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
     private fun isSecret(section: String, key: String): Boolean =
-        (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal") && key == "urls") ||
+        (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal", "outlook_cal") && key == "urls") ||
             (section == "user_prefs" && key == Telegram.KEY_TOKEN) ||
             (section == "cctv" && key == com.example.clock.auto.Cctv.KEY_PASSWORD)
 
@@ -86,7 +87,7 @@ object SettingsBackup {
         appendLine("# 복원: 시계 앱 [모드] → 설정 백업 · 복원 → [백업 파일에서 복원]")
         appendLine("# 한 줄에 설정 하나: 이름 = 종류:값  (s 글자, i 정수, l 긴 정수, f 소수, b 참/거짓, set 글자 묶음)")
         appendLine("# 글자 속 줄바꿈은 \\n, 역슬래시는 \\\\ 로 적습니다. # 로 시작하는 줄은 설명입니다.")
-        if (includeSecrets) appendLine("# ⚠ 네이버 비밀번호와 구글·카카오 일정 주소가 들어 있습니다. 남에게 보내지 마세요.")
+        if (includeSecrets) appendLine("# ⚠ 네이버 비밀번호와 구글·카카오·아웃룩 일정 주소가 들어 있습니다. 남에게 보내지 마세요.")
         appendLine("format = $FORMAT")
         appendLine("secrets = ${if (includeSecrets) "yes" else "no"}")
         for ((name, title) in SECTIONS) {
