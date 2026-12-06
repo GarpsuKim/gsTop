@@ -57,6 +57,9 @@ android {
         // 버전 번호 = yyMMddHH (예: 26112715). 업로드·배포마다 커져야 하므로 시 단위까지 (하루 여러 번 배포 가능)
         versionCode = buildNow.format(DateTimeFormatter.ofPattern("yyMMddHH")).toInt()
         versionName = buildNow.format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
+        // APK 에 넣을 CPU 종류: 요즘 폰 (arm64) 만. 글자 읽기(ML Kit) 엔진이 CPU 종류마다 약 7~12MB 라서,
+        // 4종류를 다 넣으면 70MB 가 넘어 텔레그램 봇 전송 한도 (50MB) 를 넘음. 32비트 옛 폰·PC 에뮬레이터(x86) 는 설치 안 됨.
+        ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
         buildConfigField("String", "BUILD_TIME", "\"${buildNow.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}\"")
         // 카카오 네이티브 앱 키 (카카오톡으로 로그인 · 나에게 보내기). 앱에 들어가도 되는 공개용 키 (REST 키·Client Secret 은 넣지 않음).
