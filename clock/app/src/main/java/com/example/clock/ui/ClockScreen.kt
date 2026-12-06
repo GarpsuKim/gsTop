@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
@@ -827,6 +826,24 @@ fun ClockScreen(
     LaunchedEffect(FlipPause.paused) { if (FlipPause.paused) videoPanel = false }
     // 재생기가 사라지면 닫고, 5분 동안 만지지 않으면 저절로 닫음
     LaunchedEffect(anyPanel) { if (!anyPanel) videoPanel = false }
+    // 전체 메뉴에서 카메라 · 슬라이드쇼 · 동영상 · 음악을 새로 켜면 바로 그 전용 메뉴
+    // (전체 메뉴 → 메뉴 없음 → 전용 메뉴 로 한 번 더 누르지 않게). 전체 메뉴가 열려 있을 때만:
+    // 앱 시작·회전으로 다시 그리거나 재생기가 늦게 준비될 때는 메뉴를 바꾸지 않음
+    val panelKind = when {
+        cameraOn -> "camera"
+        slidesOn -> "slides"
+        panelSource != null && panelSource === video -> "video"
+        panelSource != null -> "music"
+        else -> null
+    }
+    var prevPanelKind by remember { mutableStateOf(panelKind) }
+    LaunchedEffect(panelKind) {
+        if (panelKind != null && panelKind != prevPanelKind && controlsVisible && !FlipPause.paused) {
+            controlsVisible = false
+            videoPanel = true
+        }
+        prevPanelKind = panelKind
+    }
     LaunchedEffect(videoPanel, touchCount) {
         if (!videoPanel) return@LaunchedEffect
         delay(CONTROLS_IDLE_HIDE_MS)
@@ -1026,12 +1043,10 @@ fun ClockScreen(
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
                 ChimeAlarmButton()
-                // [📅 달력...] → 달력 · 날씨 · 일출일몰 · 세계시 (모든 모드 공통, 묶음 A 맨 끝)
-                CalendarButton()
             }
         }
 
-        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📶 Wi-Fi ▾] [🏷 NFC칩 ▾] [💳 USIM ▾]
+        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📹 CCTV ▾] [📅 달력...]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
@@ -1040,14 +1055,12 @@ fun ClockScreen(
                     incomingWeb = incomingWeb,
                     onIncomingWebConsumed = onIncomingWebConsumed,
                 )
-                // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기,  [📶 Wi-Fi ▾] → 접속 기록·소재지
+                // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
                 if (!inPip) CarMenu()
-                if (!inPip) WifiMenu()
-                // [🏷 NFC칩 ▾] → 등록 / 사용 내역 조회 (NFC 스티커),  [💳 USIM ▾] → 같은 메뉴 (신용카드·교통카드)
-                if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Chip)
-                if (!inPip) NfcChipMenu(com.example.clock.auto.TagKind.Card)
-                // [📹 CCTV ▾] → 설정 / 침입탐지 개시 / 침입탐지 종료 (묶음 B 맨 끝)
+                // [📹 CCTV ▾] → 설정 / 침입탐지 개시 / 침입탐지 종료
                 if (!inPip) CctvMenu()
+                // [📅 달력...] → 달력 · 날씨 · 일출일몰 · 세계시 (모든 모드 공통, 묶음 B 맨 끝)
+                CalendarButton()
             }
         }
 
@@ -1099,8 +1112,6 @@ fun ClockScreen(
         if (showSpeed && !showControls && !inPip) {
             SpeedIndicator(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
         }
-        // 왼쪽 위 '업무중' / 'Home': 등록한 직장·집 Wi-Fi 에 연결돼 있는 동안 (버튼을 숨긴 시계 화면에서)
-        val place = rememberCurrentPlace()
         // 그 밑에 시간표 상황: "근무 중 · 본사 (~18:00)" / "다음: 3교시 영어 11:00 (25분 후)"
         // (카메라·슬라이드쇼·동영상·음악 전용 메뉴가 떠 있는 동안은 메뉴와 겹치지 않게 숨김)
         if (!showControls && !inPip && !(videoPanel && anyPanel)) {
@@ -1108,7 +1119,6 @@ fun ClockScreen(
                 Modifier.align(Alignment.TopStart).padding(top = 8.dp, start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (place != null) PlaceBadge(place)
                 ScheduleStatusText()
             }
             // 왼쪽 아래: 기념일 (오늘인 것 · D-day · 경과 일수, 1시간마다 다시 계산)
@@ -1154,6 +1164,13 @@ fun ClockScreen(
         // 충전기를 꽂으면 삼성 배터리 화면을 열고 10초 뒤 시계로 복귀 (축소 화면에서는 안 함)
         if (!inPip) ChargerConnectedEffect(battery)
 
+        // 메뉴 항목이 연 창을 닫으면 그 메뉴로 돌아감 ([MenuReturn])
+        val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(windowFocused) { MenuReturn.onFocus(windowFocused, controlsVisible && !videoPanel) }
+        // [뒤로] 버튼: 전용 메뉴 → 숨김, 전체 메뉴 버튼 → 숨김 (메뉴 팝업이 열려 있으면 팝업이 먼저 받음)
+        BackHandler(enabled = !inPip && (videoPanel || controlsVisible)) {
+            if (videoPanel) videoPanel = false else controlsVisible = false
+        }
         InlineMenuLayer(menuHost)
 
         // 사용자 등록 창 (축소 화면에서는 띄우지 않음)
@@ -1174,21 +1191,12 @@ fun ClockScreen(
         if (AutoDialogUi.open && !inPip) AutoDialog(onDismiss = { AutoDialogUi.open = false })
         // 차량 연결 설정 창 ([🚗 차량 ▾] → 내 차 설정)
         if (com.example.clock.auto.CarUi.open && !inPip) CarDialog(onDismiss = { com.example.clock.auto.CarUi.open = false })
-        if (com.example.clock.auto.CarUi.find && !inPip) ParkingFindDialog(onDismiss = { com.example.clock.auto.CarUi.find = false })
         if (com.example.clock.auto.CarUi.share && !inPip) ParkingShareDialog(onDismiss = { com.example.clock.auto.CarUi.share = false })
-        // NFC칩 창 ([🏷 NFC칩 ▾] → 등록 / 사용 내역 조회)
         if (!inPip && com.example.clock.auto.CctvUi.settingsOpen) {
             CctvSettingsDialog(onDismiss = { com.example.clock.auto.CctvUi.settingsOpen = false })
         }
         if (com.example.clock.auto.CctvUi.askStop) {
             CctvStopDialog(onDismiss = { com.example.clock.auto.CctvUi.askStop = false })
-        }
-        if (!inPip) com.example.clock.auto.NfcChipUi.register?.let { NfcChipRegisterDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.register = null }) }
-        if (!inPip) com.example.clock.auto.NfcChipUi.history?.let { NfcChipHistoryDialog(it, onDismiss = { com.example.clock.auto.NfcChipUi.history = null }) }
-        if (com.example.clock.auto.WifiLogUi.open && !inPip) WifiLogDialog(onDismiss = { com.example.clock.auto.WifiLogUi.open = false })
-        if (com.example.clock.auto.WifiLogUi.nearby && !inPip) NearbyDialog(onDismiss = { com.example.clock.auto.WifiLogUi.nearby = false })
-        com.example.clock.auto.WifiLogUi.nameFor?.let { (bssid, ssid) ->
-            if (!inPip) WifiNameDialog(bssid, ssid, onDismiss = { com.example.clock.auto.WifiLogUi.nameFor = null })
         }
         // 시간표 창 ([시보·알람] → 시간표: 근무 · 학교 · 학원)
         if (TimetableUi.open && !inPip) TimetableDialog(onDismiss = { TimetableUi.open = false })
@@ -1436,14 +1444,22 @@ private fun BoxScope.FlatMenuPopup(
     back: MenuBack? = null,
     items: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
-    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
+    // [뒤로]: 윗 메뉴가 있으면 윗 메뉴로, 없으면 닫기
+    InlineDropdown(
+        expanded = open.value,
+        onDismissRequest = { open.value = false },
+        onBack = back?.let { b -> { open.value = false; b.onBack() } },
+    ) {
         if (back != null) {
             MenuBackHeader(back.title) {
                 open.value = false
                 back.onBack()
             }
         }
-        items { open.value = false }
+        items {
+            open.value = false
+            MenuReturn.mark { open.value = true } // 이 항목이 창을 열었으면, 창을 닫을 때 이 목록으로
+        }
     }
 }
 
@@ -1613,28 +1629,6 @@ private fun CarMenu() {
                 }
             },
         )
-        // 주차 위치 찾기: 지금 주변 Wi-Fi 와 주차 때 저장한 공유기 비교 (저장한 공유기가 있을 때만)
-        val savedWifi = parking?.wifi?.size ?: 0
-        val savedCells = parking?.cells?.size ?: 0
-        DropdownMenuItem(
-            text = {
-                Text(
-                    when {
-                        savedWifi > 0 && savedCells > 0 -> stringResource(R.string.car_find_menu_both, savedWifi, savedCells)
-                        savedWifi > 0 -> stringResource(R.string.car_find_menu_count, savedWifi)
-                        savedCells > 0 -> stringResource(R.string.car_find_menu_cells, savedCells)
-                        else -> stringResource(R.string.car_find_menu)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            enabled = savedWifi > 0 || savedCells > 0,
-            onClick = {
-                close()
-                com.example.clock.auto.CarUi.find = true
-            },
-        )
         // 주차 위치 공유: 주소·GPS 좌표를 보여 주고 [텍스트 공유] (위치가 있을 때만)
         DropdownMenuItem(
             text = { Text(stringResource(R.string.car_share_menu), style = MaterialTheme.typography.bodyMedium) },
@@ -1677,10 +1671,6 @@ private fun CarMenu() {
     }
 }
 
-/**
- * [🏷 NFC칩 ▾] · [💳 USIM ▾] 버튼: 등록 (등록한 수) / 사용 내역 조회 (마지막으로 댄 시각).
- * 등록한 NFC칩(스티커) · 카드(신용카드·교통카드)에 폰을 대면 시각을 기록하고 정해 둔 앱을 엶 ([com.example.clock.auto.NfcChip]).
- */
 /** [📹 CCTV ▾] → 설정 / 침입탐지 개시 / 침입탐지 종료 ([com.example.clock.auto.Cctv]). */
 @Composable
 private fun CctvMenu() {
@@ -1743,127 +1733,6 @@ private fun CctvMenu() {
         }
     }
 }
-
-@Composable
-private fun NfcChipMenu(kind: com.example.clock.auto.TagKind) {
-    val context = LocalContext.current
-    val v = com.example.clock.auto.NfcChip.version
-    FlatMenuButton(
-        button = {
-            Icon(
-                if (kind == com.example.clock.auto.TagKind.Card) Icons.Filled.CreditCard else Icons.Filled.Nfc,
-                contentDescription = null, modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                stringResource(if (kind == com.example.clock.auto.TagKind.Card) R.string.usim_menu else R.string.nfc_chip_menu),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        },
-    ) { close ->
-        val count = remember(v) { com.example.clock.auto.NfcChip.chips(context, kind).size }
-        val last = remember(v) { com.example.clock.auto.NfcChip.uses(context, kind).lastOrNull() }
-        ValueMenuItem(
-            R.string.nfc_chip_register,
-            Icons.Filled.Add,
-            if (count == 0) stringResource(R.string.nfc_chip_none) else stringResource(R.string.nfc_chip_count, count),
-        ) {
-            close()
-            com.example.clock.auto.NfcChipUi.register = kind
-        }
-        ValueMenuItem(
-            R.string.nfc_chip_history,
-            Icons.Filled.History,
-            last?.let { com.example.clock.auto.NfcChip.timeText(it.time, "M/d a h:mm") } ?: stringResource(R.string.nfc_chip_none),
-        ) {
-            close()
-            com.example.clock.auto.NfcChipUi.history = kind
-        }
-    }
-}
-
-/**
- * [📶 Wi-Fi ▾] 버튼: 지금 연결된 공유기 (소재지 이름·연결 시각, 누르면 이름 넣기) / Wi-Fi 기록 보기 / ☑ 기록 켜기.
- */
-@Composable
-private fun WifiMenu() {
-    val context = LocalContext.current
-    val v = com.example.clock.auto.WifiLog.version
-    FlatMenuButton(
-        button = {
-            Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.wifi_menu), style = MaterialTheme.typography.labelMedium)
-        },
-    ) { close ->
-        // 메뉴를 열 때 지금 상태로 기록을 맞춤 (앱이 꺼져 있던 사이의 변화)
-        LaunchedEffect(Unit) { com.example.clock.auto.WifiLog.check(context, exact = false) }
-        val current = remember(v) { com.example.clock.auto.WifiLog.sessions(context).lastOrNull { it.ongoing } }
-        val enabled = remember(v) { com.example.clock.auto.WifiLog.enabled(context) }
-        // 기록이 꺼져 있거나 아직 기록 전이면: 지금 실제로 연결된 공유기 (연결 시각은 모름)
-        val live = remember(v, current) {
-            if (current != null) null
-            else {
-                val b = com.example.clock.auto.WifiMonitor.currentBssid(context)
-                val ss = com.example.clock.auto.WifiMonitor.currentSsid(context)
-                if (b == null && ss == null) null else b to ss.orEmpty()
-            }
-        }
-        DropdownMenuItem(
-            text = {
-                Text(
-                    if (current == null) {
-                        if (live == null) stringResource(R.string.wifi_menu_none)
-                        else stringResource(
-                            R.string.wifi_menu_current_live,
-                            live.first?.let { com.example.clock.auto.WifiLog.labelOf(context, it) }.orEmpty()
-                                .ifBlank { live.second.ifBlank { live.first.orEmpty() } },
-                        )
-                    } else stringResource(
-                        R.string.wifi_menu_current,
-                        com.example.clock.auto.WifiLog.labelOf(context, current.bssid).ifBlank { current.ssid.ifBlank { current.bssid } },
-                        java.time.format.DateTimeFormatter.ofPattern("a h:mm", java.util.Locale.KOREAN)
-                            .format(java.time.Instant.ofEpochMilli(current.start).atZone(java.time.ZoneId.systemDefault())),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            enabled = current != null || live?.first != null,
-            onClick = {
-                close()
-                when {
-                    current != null -> com.example.clock.auto.WifiLogUi.nameFor = current.bssid to current.ssid
-                    live?.first != null -> com.example.clock.auto.WifiLogUi.nameFor = live.first!! to live.second
-                }
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.wifi_menu_nearby), style = MaterialTheme.typography.bodyMedium) },
-            onClick = {
-                close()
-                com.example.clock.auto.WifiLogUi.nearby = true
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.wifi_menu_log), style = MaterialTheme.typography.bodyMedium) },
-            onClick = {
-                close()
-                com.example.clock.auto.WifiLogUi.open = true
-            },
-        )
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.wifi_menu_enabled), style = MaterialTheme.typography.bodyMedium) },
-            trailingIcon = { if (enabled) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            onClick = {
-                close()
-                com.example.clock.auto.WifiLog.setEnabled(context, !enabled)
-            },
-        )
-    }
-}
-
 /**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
@@ -2893,9 +2762,15 @@ private fun BoxScope.DigitalTextPopup(
         )
     }
 
-    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
-        // 지금 보이는 목록: null = 처음 목록, 아니면 그 한 단계 아래 목록 (목록을 닫으면 처음으로)
-        var sub by remember { mutableStateOf<TextSub?>(null) }
+    // 지금 보이는 목록: null = 처음 목록, 아니면 그 한 단계 아래 목록 (목록을 닫으면 처음으로)
+    var sub by remember { mutableStateOf<TextSub?>(null) }
+    LaunchedEffect(open.value) { if (!open.value) sub = null }
+    // [뒤로]: 아래 목록 → 처음 목록 → 윗 메뉴 ([디지탈 시계 ▾])
+    InlineDropdown(
+        expanded = open.value,
+        onDismissRequest = { open.value = false },
+        onBack = { if (sub != null) sub = null else { open.value = false; back.onBack() } },
+    ) {
         when (val opened = sub) {
             null -> {
                 // 맨 위: [← 글자] → [디지탈 시계 ▾] 목록으로
@@ -2986,10 +2861,16 @@ private fun BoxScope.ScrollPopup(
     val checkIcon: @Composable () -> Unit = {
         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
     }
-    InlineDropdown(expanded = open.value, onDismissRequest = { open.value = false }) {
+    // false = 처음 목록, true = 3차원 높이 목록 (목록을 닫으면 처음으로)
+    var depthOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(open.value) { if (!open.value) depthOpen = false }
+    // [뒤로]: 3차원 높이 목록 → 처음 목록 → 윗 메뉴
+    InlineDropdown(
+        expanded = open.value,
+        onDismissRequest = { open.value = false },
+        onBack = { if (depthOpen) depthOpen = false else { open.value = false; back.onBack() } },
+    ) {
         val close = { open.value = false }
-        // false = 처음 목록, true = 3차원 높이 목록 (목록을 닫으면 처음으로)
-        var depthOpen by remember { mutableStateOf(false) }
         if (!depthOpen) {
             // 맨 위: [← 스크롤] → 윗 메뉴 ([아나로그 시계 ▾] / [디지탈 시계 ▾]) 로
             MenuBackHeader(back.title) {

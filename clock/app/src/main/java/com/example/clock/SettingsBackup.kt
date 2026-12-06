@@ -43,7 +43,6 @@ object SettingsBackup {
         "clock_prefs" to "시계 화면 (모드·글자·배경·배터리·수면등 …)",
         "chime_prefs" to "시보",
         "user_prefs" to "사용자 등록 (성명·긴급 연락처·텔레그램·카카오톡)",
-        "bt_guard" to "블루투스 기기·도난 방지 (기기 10개, 도난 기준 시간, 후속 처리)",
         "app_list" to "고정한 앱 목록",
         "widget_colors" to "홈 화면 위젯 색",
         "medicine" to "약 먹을 시간",
@@ -51,8 +50,6 @@ object SettingsBackup {
         "anniversary" to "기념일",
         "auto" to "자동 기능",
         "car" to "차량 연결 (내 차·연결되면·주차)",
-        "wifi_log" to "Wi-Fi 기록 (켜기·공유기 소재지 이름)",
-        "nfc_chip" to "NFC칩·USIM (등록한 칩·카드, 메모, 대면 실행할 앱)",
         "cctv" to "CCTV 침입 탐지 (대기 시간·알람 통보 방법·카메라)",
         "naver_cal" to "네이버 일정표 (알림 방식·자동 동기화 …)",
         "google_cal" to "구글 일정표",
@@ -64,11 +61,8 @@ object SettingsBackup {
     /** 백업하지 않는 값: 다시 받으면 되는 것·기록. 복원할 때도 지금 값을 그대로 둠. */
     private fun isCache(section: String, key: String): Boolean =
         (section.endsWith("_cal") && key in setOf("events", "syncedAt", "fmt", "autoMsg")) ||
-        (section == "nfc_chip" && key == com.example.clock.auto.NfcChip.KEY_LOG) ||
             (section == "cctv" && key == "active") || // 감시 중 기록 (복원하면 안 됨)
             (section == "car" && (key.startsWith("park_") || key.startsWith("state_"))) || // 마지막 주차 기록, 연결 상태
-            (section == "wifi_log" && (key == "log" || key.startsWith("state_"))) || // Wi-Fi 접속 기록
-            (section == "bt_guard" && key != "settings") || // 블루투스 연결 상태·도난 판정 기록
             (section == "user_prefs" && key.startsWith("kakao_")) // 예전 카카오 키 입력 방식의 값 (지금은 SDK 로그인, 넣지 않음)
 
     /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오·아웃룩 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */

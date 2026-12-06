@@ -12,7 +12,6 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
@@ -63,20 +62,13 @@ data class CarSettings(
     val registered get() = bt.isNotBlank()
 }
 
-/** 주차할 때 주변에 보인 Wi-Fi 공유기. [level] = 신호 세기 (dBm, 0 에 가까울수록 셈). */
-data class ParkingWifi(val ssid: String, val bssid: String, val level: Int)
-
 /**
  * 마지막 주차 기록 (끊긴 때). 위치를 못 얻으면 [lat]·[lon] 은 null. [accuracy] = 오차 반경 (m, 모르면 null).
- * [wifi] = 주변 Wi-Fi 공유기 중 신호가 센 것 최대 [CarLink.PARKING_WIFI_MAX] 개 (센 순).
- * [cells] = 주변 기지국 최대 [CellScan.MAX] 개 (연결된 것 먼저, 신호 센 순) — 지하처럼 Wi-Fi·GPS 가 없는 곳의 단서.
  * [address] = 좌표로 찾은 주소 (인터넷이 필요해서 저장 뒤에 덧붙임, 못 찾으면 null).
  * [memo] = 사용자가 [주차 위치 공유] 창에서 쓴 메모 ("지하 2층 B-12" 등, 새로 주차하면 비워짐).
  */
 data class ParkingRecord(
     val time: Long, val lat: Double?, val lon: Double?, val accuracy: Int? = null,
-    val wifi: List<ParkingWifi> = emptyList(),
-    val cells: List<ParkingCell> = emptyList(),
     val address: String? = null,
     val memo: String = "",
 ) {
@@ -93,8 +85,6 @@ object CarStore {
     private const val KEY_PARK_ACC = "park_acc"
     private const val KEY_PARK_ADDR = "park_addr"
     private const val KEY_PARK_MEMO = "park_memo"
-    private const val KEY_PARK_WIFI = "park_wifi"
-    private const val KEY_PARK_CELLS = "park_cells"
     /** 지금 내 차에 연결돼 있는지 (블루투스 연결·끊김 때 바뀜, 부팅하면 false). 백업 안 함 ("state_"). */
     private const val KEY_CONNECTED = "state_connected"
     /** 이번 운행에서 [속도 표시] 를 손으로 끔 → 다음 연결 때까지 저절로 켜지 않음. */
@@ -174,16 +164,9 @@ object CarStore {
         val lat = p.getString(KEY_PARK_LAT, null)?.toDoubleOrNull()
         val lon = p.getString(KEY_PARK_LON, null)?.toDoubleOrNull()
         val acc = p.getInt(KEY_PARK_ACC, -1).takeIf { it >= 0 }
-        val wifi = runCatching {
-            val a = JSONArray(p.getString(KEY_PARK_WIFI, null) ?: "[]")
-            List(a.length()) { i ->
-                a.getJSONObject(i).let { ParkingWifi(it.optString("ssid"), it.optString("bssid"), it.optInt("level")) }
-            }
-        }.getOrDefault(emptyList())
-        val cells = ParkingCell.listFromJson(p.getString(KEY_PARK_CELLS, null))
         val addr = p.getString(KEY_PARK_ADDR, null)?.takeIf { it.isNotBlank() }
         val memo = p.getString(KEY_PARK_MEMO, null).orEmpty()
-        return ParkingRecord(t, lat, lon, acc, wifi, cells, addr, memo)
+        return ParkingRecord(t, lat, lon, acc, addr, memo)
     }
 
     internal fun saveParking(context: Context, r: ParkingRecord) {
@@ -194,11 +177,7 @@ object CarStore {
             .putInt(KEY_PARK_ACC, r.accuracy ?: -1)
             .putString(KEY_PARK_ADDR, r.address)
             .putString(KEY_PARK_MEMO, r.memo)
-            .putString(
-                KEY_PARK_WIFI,
-                JSONArray(r.wifi.map { JSONObject().put("ssid", it.ssid).put("bssid", it.bssid).put("level", it.level) }).toString(),
-            )
-            .putString(KEY_PARK_CELLS, ParkingCell.listToJson(r.cells))
+            .remove("park_wifi").remove("park_cells") // 예전 버전의 주변 Wi-Fi·기지국 기록 지움
             .apply()
         version++
     }
@@ -222,12 +201,6 @@ object CarLink {
     private const val LAST_KNOWN_MAX_AGE_MS = 2 * 60_000L
     /** 이만큼 정확한(오차 m) 위치를 받으면 더 기다리지 않음. */
     private const val GOOD_ACCURACY_M = 15f
-    /** 주차 기록에 남길 주변 Wi-Fi 공유기 수 (신호 센 순). */
-    const val PARKING_WIFI_MAX = 5
-    /** Wi-Fi 검색 결과를 기다리는 최대 시간. 못 받으면 폰이 최근에 검색해 둔 결과. */
-    private const val WIFI_SCAN_TIMEOUT_MS = 8_000L
-    /** 이보다 오래된 검색 결과는 주차 자리 주변이 아닐 수 있어서 쓰지 않음. */
-    private const val WIFI_RESULT_MAX_AGE_MS = 2 * 60_000L
 
     /** 이 주소가 내 차인지. */
     fun isCar(context: Context, address: String): Boolean =
@@ -250,102 +223,19 @@ object CarLink {
         val app = context.applicationContext
         val time = System.currentTimeMillis()
         Log.i(TAG, "내 차 끊김 → 주차 기록")
-        // 먼저 시계 화면 + "주차 모드 입니다" 안내 (앱이 앞에 나오면 Wi-Fi 검색 제한도 느슨해짐)
+        // 먼저 시계 화면 + "주차 모드 입니다" 안내
         ClockWaker.bring(app, AutoEvent.CAR_OFF)
-        // 위치·주변 Wi-Fi·기지국을 함께 구하고, 모두 끝나면 저장 (콜백은 모두 메인 스레드)
-        var location: Location? = null
-        var wifi: List<ParkingWifi> = emptyList()
-        var cells: List<ParkingCell> = emptyList()
-        var waiting = 3
-        fun oneDone() {
-            if (--waiting > 0) return
-            val loc = location
+        // 위치를 구한 뒤 저장 (콜백은 메인 스레드)
+        currentLocation(app) { loc ->
             val r = ParkingRecord(
-                time, loc?.latitude, loc?.longitude, loc?.takeIf { it.hasAccuracy() }?.accuracy?.let { Math.round(it) }, wifi, cells,
+                time, loc?.latitude, loc?.longitude, loc?.takeIf { it.hasAccuracy() }?.accuracy?.let { Math.round(it) },
             )
-            Log.i(TAG, "주차 위치: ${loc?.provider} 오차=${r.accuracy}m, 주변 Wi-Fi ${wifi.size}개, 기지국 ${cells.size}개")
+            Log.i(TAG, "주차 위치: ${loc?.provider} 오차=${r.accuracy}m")
             CarStore.saveParking(app, r)
             notifyParking(app, r)
             fillAddress(app, r)
             done()
         }
-        currentLocation(app) { location = it; oneDone() }
-        scanWifi(app, PARKING_WIFI_MAX) { list, _ -> wifi = list; oneDone() }
-        CellScan.scan(app, CellScan.MAX) { list, _ -> cells = list; oneDone() }
-    }
-
-    /**
-     * 주변 Wi-Fi 공유기 검색 → 신호가 센 것 [limit] 개 (0 = 모두). 새로 검색을 요청하고 [WIFI_SCAN_TIMEOUT_MS] 까지
-     * 결과를 기다림 (안드로이드는 백그라운드 검색을 30분에 한 번 정도로 제한 → 요청이 거절되면 폰이 최근에 검색해 둔 결과,
-     * [WIFI_RESULT_MAX_AGE_MS] 안의 것만). 위치 권한·위치 켜기가 필요 (Wi-Fi 가 꺼져 있어도 "Wi-Fi 검색" 설정이 켜져 있으면 됨).
-     * [onResult] 는 메인 스레드에서 한 번: (공유기 목록, 새로 검색했는지).
-     */
-    @Suppress("MissingPermission", "DEPRECATION")
-    internal fun scanWifi(context: Context, limit: Int, onResult: (List<ParkingWifi>, Boolean) -> Unit) {
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
-        val wm = context.getSystemService(WifiManager::class.java)
-        if (wm == null || !hasLocationPermission(context)) {
-            handler.post { onResult(emptyList(), false) }
-            return
-        }
-        var started = false
-        var finished = false
-        lateinit var receiver: BroadcastReceiver
-        fun finish() {
-            if (finished) return
-            finished = true
-            runCatching { context.unregisterReceiver(receiver) }
-            val now = SystemClock.elapsedRealtime()
-            val list = runCatching { wm.scanResults }.getOrNull().orEmpty()
-                .filter { now - it.timestamp / 1000 < WIFI_RESULT_MAX_AGE_MS } // timestamp = 부팅 뒤 마이크로초
-                .sortedByDescending { it.level }
-                .distinctBy { it.BSSID }
-                .let { if (limit > 0) it.take(limit) else it }
-                .map { ParkingWifi(it.SSID.orEmpty().removeSurrounding("\""), it.BSSID.orEmpty(), it.level) }
-            onResult(list, started)
-        }
-        receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = finish()
-        }
-        ContextCompat.registerReceiver(
-            context, receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        started = runCatching { wm.startScan() }.getOrDefault(false)
-        Log.i(TAG, "Wi-Fi 검색 요청: ${if (started) "시작" else "거절 → 최근 결과"}")
-        if (started) handler.postDelayed({ finish() }, WIFI_SCAN_TIMEOUT_MS) else handler.post { finish() }
-    }
-
-    /**
-     * [주차 위치 찾기]: 지금 주변 Wi-Fi·기지국을 검색해서, 주차할 때 저장한 공유기들 (MAC 으로 비교) 과
-     * 기지국들 ([ParkingCell.key] 로 비교) 중 몇 개가 보이는지. [onResult] 는 메인 스레드에서 한 번 (둘 다 끝난 뒤).
-     */
-    fun findParking(context: Context, onResult: (ParkingFindResult) -> Unit) {
-        val record = CarStore.parking(context)
-        val saved = record?.wifi.orEmpty()
-        val savedCells = record?.cells.orEmpty()
-        val app = context.applicationContext
-        var wifiNow: List<ParkingWifi> = emptyList()
-        var wifiFresh = false
-        var cellsNow: List<ParkingCell> = emptyList()
-        var waiting = 2
-        fun oneDone() {
-            if (--waiting > 0) return
-            val byMac = wifiNow.associateBy { it.bssid.lowercase() }
-            val byKey = cellsNow.associateBy { it.key }
-            onResult(
-                ParkingFindResult(
-                    matches = saved.map { ParkingMatch(it, byMac[it.bssid.lowercase()]) },
-                    scanned = wifiNow.size,
-                    fresh = wifiFresh,
-                    permission = hasLocationPermission(app),
-                    cellMatches = savedCells.map { ParkingCellMatch(it, byKey[it.key]) },
-                    cellsScanned = cellsNow.size,
-                    servingSame = savedCells.firstOrNull { it.serving }?.key?.let { k -> cellsNow.firstOrNull { it.serving }?.key == k },
-                ),
-            )
-        }
-        scanWifi(app, 0) { now, fresh -> wifiNow = now; wifiFresh = fresh; oneDone() }
-        CellScan.scan(app, 0) { now, _ -> cellsNow = now; oneDone() }
     }
 
     private fun hasLocationPermission(context: Context) =
@@ -408,10 +298,39 @@ object CarLink {
     fun fillAddress(context: Context, r: ParkingRecord) {
         if (r.address != null || !r.hasLocation) return
         val app = context.applicationContext
-        WifiLog.lookupAddress(app, r.lat!!, r.lon!!) { addr ->
+        lookupAddress(app, r.lat!!, r.lon!!) { addr ->
             if (addr == null) return@lookupAddress
             val now = CarStore.parking(app) ?: return@lookupAddress
             if (now.time == r.time && now.address == null) CarStore.saveParking(app, now.copy(address = addr))
+        }
+    }
+
+    /**
+     * 좌표 → 주소 (안드로이드 Geocoder, 한국어, 인터넷 필요). [onResult] 는 메인 스레드에서 한 번 (못 찾으면 null).
+     * "대한민국 " 은 뺌. 안드로이드 13+ 는 비동기 API, 그 전은 백그라운드 스레드.
+     */
+    fun lookupAddress(context: Context, lat: Double, lon: Double, onResult: (String?) -> Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        fun done(list: List<android.location.Address>?) {
+            val line = list?.firstOrNull()?.let { a ->
+                a.getAddressLine(0) ?: listOfNotNull(a.adminArea, a.locality, a.subLocality, a.thoroughfare, a.featureName).joinToString(" ")
+            }?.removePrefix("대한민국")?.trim()?.takeIf { it.isNotBlank() }
+            main.post { onResult(line) }
+        }
+        if (!android.location.Geocoder.isPresent()) return done(null)
+        val geocoder = android.location.Geocoder(context.applicationContext, java.util.Locale.KOREA)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                geocoder.getFromLocation(lat, lon, 1, object : android.location.Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<android.location.Address>) = done(addresses)
+                    override fun onError(errorMessage: String?) = done(null)
+                })
+            }.onFailure { done(null) }
+        } else {
+            Thread {
+                @Suppress("DEPRECATION")
+                done(runCatching { geocoder.getFromLocation(lat, lon, 1) }.getOrNull())
+            }.start()
         }
     }
 
@@ -485,38 +404,9 @@ object CarLink {
     }
 }
 
-/** 주차할 때 저장한 공유기 하나와, 지금 검색에서 보인 같은 공유기 ([now] = 안 보이면 null). */
-data class ParkingMatch(val saved: ParkingWifi, val now: ParkingWifi?) {
-    val found get() = now != null
-}
-
-/** 주차할 때 저장한 기지국 하나와, 지금 보이는 같은 기지국 ([now] = 안 보이면 null). */
-data class ParkingCellMatch(val saved: ParkingCell, val now: ParkingCell?) {
-    val found get() = now != null
-}
-
-/**
- * [주차 위치 찾기] 결과. [scanned] = 지금 보인 공유기 수, [fresh] = 새로 검색했는지 (거절되면 최근 결과).
- * [cellMatches]·[cellsScanned] = 기지국, [servingSame] = 지금 연결된 기지국이 주차 때와 같은지 (모르면 null).
- */
-data class ParkingFindResult(
-    val matches: List<ParkingMatch>,
-    val scanned: Int,
-    val fresh: Boolean,
-    val permission: Boolean,
-    val cellMatches: List<ParkingCellMatch> = emptyList(),
-    val cellsScanned: Int = 0,
-    val servingSame: Boolean? = null,
-) {
-    val foundCount get() = matches.count { it.found }
-    val cellFoundCount get() = cellMatches.count { it.found }
-}
-
 /** 차량 메뉴의 창 열림 상태 (창은 시계 화면이 띄움). */
 object CarUi {
     var open by mutableStateOf(false)
-    /** [주차 위치 찾기] 창. */
-    var find by mutableStateOf(false)
     /** [주차 위치 공유] 창. */
     var share by mutableStateOf(false)
 }

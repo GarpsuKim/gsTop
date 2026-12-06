@@ -107,7 +107,12 @@ fun BoxScope.SectionedMenuPopup(
     }
     run {
         // 1단계: 영역 이름만
-        InlineDropdown(expanded = listOpen.value, onDismissRequest = { listOpen.value = false }) {
+        // [뒤로]: 윗 메뉴가 있으면 ([아나로그 시계 ▾] → [디자인 ›]) 윗 메뉴로, 없으면 닫기
+        InlineDropdown(
+            expanded = listOpen.value,
+            onDismissRequest = { listOpen.value = false },
+            onBack = back?.let { b -> { listOpen.value = false; b.onBack() } },
+        ) {
             if (back != null) {
                 MenuBackHeader(back.title) {
                     listOpen.value = false
@@ -152,14 +157,24 @@ fun BoxScope.SectionedMenuPopup(
                     onClick = {
                         listOpen.value = false
                         val action = s.action
-                        if (action != null) action() else openSection = i
+                        if (action != null) {
+                            MenuReturn.mark { listOpen.value = true } // 창을 닫으면 이 영역 목록으로
+                            action()
+                        } else {
+                            openSection = i
+                        }
                     },
                 )
             }
         }
 
         // 2단계: 고른 영역의 항목만
-        InlineDropdown(expanded = openSection >= 0, onDismissRequest = { openSection = -1 }) {
+        // [뒤로]: 영역 목록으로 돌아가기 (맨 위 [← 영역 이름] 과 같음)
+        InlineDropdown(
+            expanded = openSection >= 0,
+            onDismissRequest = { openSection = -1 },
+            onBack = { openSection = -1; listOpen.value = true },
+        ) {
             val s = sections.getOrNull(openSection) ?: return@InlineDropdown
             // 맨 위: [← 영역 이름] → 영역 목록으로 돌아가기
             DropdownMenuItem(
@@ -173,7 +188,41 @@ fun BoxScope.SectionedMenuPopup(
                 },
             )
             HorizontalDivider(Modifier.padding(bottom = 4.dp))
-            s.items { openSection = -1 }
+            val here = openSection
+            s.items {
+                openSection = -1
+                MenuReturn.mark { openSection = here } // 이 항목이 창을 열었으면, 창을 닫을 때 이 항목 목록으로
+            }
+        }
+    }
+}
+
+/**
+ * 메뉴 항목이 연 창을 닫으면 그 창을 열었던 메뉴로 돌아가기 (E → D).
+ * 항목을 누를 때 [mark] 로 "돌아갈 곳"을 적어 두고, 곧바로(1.5초 안) 창이 떠서 앱 화면이 포커스를 잃으면 기억.
+ * 창이 닫혀 포커스가 돌아오면 그 메뉴를 다시 엶. 창을 열지 않는 항목(켜기·끄기 등)은 1.5초 뒤 잊음.
+ */
+object MenuReturn {
+    private var pending: (() -> Unit)? = null
+    private var markedAt = 0L
+    private var armed = false
+
+    fun mark(reopen: () -> Unit) {
+        pending = reopen
+        markedAt = android.os.SystemClock.uptimeMillis()
+        armed = false
+    }
+
+    /** 앱 창의 포커스가 바뀔 때 (ClockScreen). [canReopen] = 메뉴 버튼이 보이는 중 (메뉴를 다시 열 수 있음). */
+    fun onFocus(focused: Boolean, canReopen: Boolean) {
+        if (!focused) {
+            armed = pending != null && android.os.SystemClock.uptimeMillis() - markedAt < 1500
+            if (!armed) pending = null
+        } else if (armed) {
+            val p = pending
+            armed = false
+            pending = null
+            if (canReopen) p?.invoke()
         }
     }
 }

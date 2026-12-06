@@ -85,7 +85,7 @@ object Telegram {
         e.message ?: e.toString()
     }
 
-    /** 글 보내기 (도난 알림 등). 실패하면 읽을 수 있는 문구의 예외. 백그라운드 스레드에서 부를 것. */
+    /** 글 보내기 (CCTV 알림 등). 실패하면 읽을 수 있는 문구의 예외. 백그라운드 스레드에서 부를 것. */
     fun sendText(context: Context, text: String) = send(context, text)
 
     /** 보내기. 대화방 번호가 비어 있으면 getUpdates 로 찾아 저장. 실패하면 읽을 수 있는 문구의 예외. */

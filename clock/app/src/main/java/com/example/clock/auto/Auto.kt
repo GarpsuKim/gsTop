@@ -22,7 +22,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -48,27 +47,12 @@ import java.time.temporal.ChronoUnit
  * 자동 기능 ([시보·알람] → 자동 기능)
  *  1) 뒤집으면 무음        : 폰을 엎으면 이 앱의 소리(시보·약 알림·음악·백색 소음·동영상·유튜브·인사 음악)를 끔
  *  2) 이벤트 때 화면 켜기   : 시보·약 먹을 시간 등이 오면 시계 화면을 켬 (그 뒤 화면 꺼짐은 시스템 설정대로)
- *  4) 출근 인사 / 5) 귀가 인사 : 등록한 Wi-Fi 공유기(MAC)에 연결되면 왼쪽 위 '업무중' / 'Home', 인사 음악, 앱 실행, 시계 화면
- *  (분실 폰 찾기 · relax 모드는 [모드] → 사용자 등록 → 블루투스 기기 · 도난 방지 ([BtGuard]) 로 바뀜)
  *  7) 자동 실행 (최대 5개)  : 매일 정한 시각에 인터넷 주소(기본 브라우저) 또는 앱을 엶
- *  8) Wi-Fi 연결 때 시계 켜기 : 아무 Wi-Fi 에나 연결되면 (앱이 꺼져 있어도) 시계 화면
  *  9) 충전 시작 때 시계 켜기  : 충전기를 꽂으면 시계 화면 ("충전 중일 때 실행" 예약 작업, 보통 수 초 ~ 1~2분 뒤 → [ChargeWatch])
  * 10) 부팅 때 시계 켜기      : 폰을 켜고 잠금을 풀면 시계 화면 (기본 꺼짐)
  */
 
 // ─────────────────────────────── 설정 ───────────────────────────────
-
-/** 출근·귀가 장소 하나: Wi-Fi 공유기 MAC 들(2.4/5GHz 따로일 수 있어 여러 개), 인사 음악, 실행할 앱. */
-data class PlaceSetting(
-    val bssids: Set<String> = emptySet(),
-    val ssid: String = "",
-    val musicUri: String = "",
-    val musicName: String = "",
-    val app: String = "",       // ComponentName.flattenToString()
-    val appLabel: String = "",
-) {
-    val registered get() = bssids.isNotEmpty()
-}
 
 /** 자동 실행 한 칸 (매일 [minutes] 에 인터넷 주소 또는 앱). */
 data class AutoRun(
@@ -87,18 +71,14 @@ const val AUTO_RUN_COUNT = 5
 data class AutoSettings(
     val flipMute: Boolean = false,
     val wakeOnEvent: Boolean = true,
-    val work: PlaceSetting = PlaceSetting(),
-    val home: PlaceSetting = PlaceSetting(),
     val runs: List<AutoRun> = List(AUTO_RUN_COUNT) { AutoRun() },
-    /** 아무 Wi-Fi 에나 연결되면 시계 화면 켜기 (앱이 꺼져 있어도). */
-    val wakeOnWifi: Boolean = false,
     /** 충전기를 꽂으면 시계 화면 켜기 (예약 작업, [ChargeWatch]). */
     val wakeOnCharge: Boolean = false,
     /** 폰을 켜면 (부팅 끝, 잠금 해제 뒤) 시계 화면 켜기. 기본 꺼짐. */
     val wakeOnBoot: Boolean = false,
 ) {
     /** "시계 켜기" 스위치가 하나라도 켜져 있음 (다른 앱 위에 표시·알림 권한이 필요). */
-    val wakesClock: Boolean get() = wakeOnEvent || wakeOnWifi || wakeOnCharge || wakeOnBoot
+    val wakesClock: Boolean get() = wakeOnEvent || wakeOnCharge || wakeOnBoot
 }
 
 /** 자동 기능 설정 저장 (SharedPreferences "auto", JSON 한 덩어리). */
@@ -116,34 +96,17 @@ object AutoStore {
         return runCatching { fromJson(JSONObject(raw)) }.getOrElse { AutoSettings() }
     }
 
-    /** 저장하고 Wi-Fi 감시·자동 실행 알람도 다시 맞춤. */
+    /** 저장하고 자동 실행 알람·대기 서비스도 다시 맞춤. */
     fun save(context: Context, s: AutoSettings) {
         prefs(context).edit().putString("json", toJson(s).toString()).apply()
         version++
-        WifiMonitor.register(context)
         AutoRunScheduler.update(context)
         ChargeWatch.update(context)
     }
 
-    private fun placeJson(p: PlaceSetting) = JSONObject()
-        .put("bssids", JSONArray(p.bssids.toList()))
-        .put("ssid", p.ssid).put("musicUri", p.musicUri).put("musicName", p.musicName)
-        .put("app", p.app).put("appLabel", p.appLabel)
-
-    private fun place(o: JSONObject?): PlaceSetting {
-        if (o == null) return PlaceSetting()
-        val arr = o.optJSONArray("bssids")
-        return PlaceSetting(
-            bssids = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.toSet(),
-            ssid = o.optString("ssid"), musicUri = o.optString("musicUri"), musicName = o.optString("musicName"),
-            app = o.optString("app"), appLabel = o.optString("appLabel"),
-        )
-    }
-
     private fun toJson(s: AutoSettings) = JSONObject()
         .put("flipMute", s.flipMute).put("wakeOnEvent", s.wakeOnEvent)
-        .put("wakeOnWifi", s.wakeOnWifi).put("wakeOnCharge", s.wakeOnCharge).put("wakeOnBoot", s.wakeOnBoot)
-        .put("work", placeJson(s.work)).put("home", placeJson(s.home))
+        .put("wakeOnCharge", s.wakeOnCharge).put("wakeOnBoot", s.wakeOnBoot)
         .put(
             "runs",
             JSONArray(
@@ -159,10 +122,8 @@ object AutoStore {
         return AutoSettings(
             flipMute = o.optBoolean("flipMute", false),
             wakeOnEvent = o.optBoolean("wakeOnEvent", true),
-            wakeOnWifi = o.optBoolean("wakeOnWifi", false),
             wakeOnCharge = o.optBoolean("wakeOnCharge", false),
             wakeOnBoot = o.optBoolean("wakeOnBoot", false),
-            work = place(o.optJSONObject("work")), home = place(o.optJSONObject("home")),
             runs = List(AUTO_RUN_COUNT) { i ->
                 val r = runs?.optJSONObject(i) ?: return@List AutoRun()
                 AutoRun(
@@ -181,20 +142,12 @@ object AutoEvent {
     const val EXTRA = "auto_event"
     const val CHIME = "chime"
     const val MEDICINE = "medicine"
-    const val WORK = "work"
-    const val HOME = "home"
-    /** 등록한 블루투스 기기 연결 → 그 기기에 정해 둔 음악·동영상 ([BtGuard]). */
-    const val BT_ACTION = "bt_action"
-    /** 도난 의심 ([BtGuard]): 경보음 + 위쪽 안내. */
-    const val THEFT = "theft"
     /** CCTV 침입 탐지 발견 ([CctvService]): 시계 화면에 크게 "침입 탐지 발견. 알람 준비중". */
     const val CCTV = "cctv"
     /** 시간표 알림의 팝업창 (출근·퇴근·수업 몇 분 전). */
     const val SCHEDULE = "schedule"
     /** 약 먹을 시간 30분 지남: 메인 화면 팝업 ([확인] 을 눌러야 닫힘). 폰을 쓰는 중이어도 시계를 앞으로. */
     const val MEDICINE_LATE = "medicine_late"
-    /** 아무 Wi-Fi 에나 연결됨. */
-    const val WIFI = "wifi"
     /** 충전기를 꽂음. */
     const val CHARGE = "charge"
     /** 폰이 켜짐 (부팅 끝). */
@@ -312,15 +265,10 @@ object ClockWaker {
 
     fun eventTitle(context: Context, event: String): String = context.getString(
         when (event) {
-            AutoEvent.WORK -> R.string.auto_work_hello
-            AutoEvent.HOME -> R.string.auto_home_hello
-            AutoEvent.BT_ACTION -> R.string.guard_bt_connected
-            AutoEvent.THEFT -> R.string.guard_theft_title
             AutoEvent.CCTV -> R.string.cctv_notif_detected
             AutoEvent.MEDICINE -> R.string.med_now_title
             AutoEvent.CHIME -> R.string.chime_title
             AutoEvent.MEDICINE_LATE -> R.string.med_late_title
-            AutoEvent.WIFI -> R.string.auto_wifi_hello
             AutoEvent.CHARGE -> R.string.auto_charge_hello
             AutoEvent.BOOT -> R.string.auto_boot_hello
             AutoEvent.CAR_ON -> R.string.car_connected
@@ -332,14 +280,14 @@ object ClockWaker {
 
 // ─────────────────────────────── 소리 ───────────────────────────────
 
-/** 경보음 (도난 의심): 알람 소리를 최대 음량으로 반복 ([seconds] 초까지, 화면을 만지거나 [stop] 하면 멈춤). */
+/** 경보음 (CCTV 침입 탐지): 알람 소리를 최대 음량으로 반복 ([seconds] 초까지, 화면을 만지거나 [stop] 하면 멈춤). */
 object AlarmTone {
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
 
     fun start(context: Context, seconds: Int = 60) {
         stop()
-        // 알람 음량을 최대로 (도난 경보가 들리게). 멈추면 원래 음량으로 되돌림
+        // 알람 음량을 최대로 (경보가 들리게). 멈추면 원래 음량으로 되돌림
         runCatching {
             val am = context.getSystemService(android.media.AudioManager::class.java) ?: return@runCatching
             audio = am
@@ -450,11 +398,10 @@ class FaceDownDetector(context: Context, private val onFaceDown: () -> Unit) : S
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 }
 
-// ─────────────────────────────── 블루투스 (내 차 · 등록한 기기 · 도난 방지) ───────────────────────────────
+// ─────────────────────────────── 블루투스 (내 차) ───────────────────────────────
 
 /**
- * 블루투스 기기 연결·끊김 (시스템 방송). 사용자 등록의 블루투스 기기 → 연결 상태 기록·도난 판정·연결 때 동작 ([BtGuard]),
- * 내 차 → 연결 때 음악·앱, 끊김 때 주차 기록.
+ * 블루투스 기기 연결·끊김 (시스템 방송). 내 차 → 연결 때 음악·앱, 끊김 때 주차 기록.
  * 같은 기기가 잠깐 끊겼다 붙는 경우가 많아 15초 안의 같은 알림은 한 번만.
  */
 class BtReceiver : BroadcastReceiver() {
@@ -485,8 +432,6 @@ class BtReceiver : BroadcastReceiver() {
             val device: BluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
             device.address ?: return
         }
-        // 사용자 등록의 블루투스 기기: 연결 상태 기록 (도난 판정) + 연결 때 정해 둔 동작
-        BtGuard.onAcl(context, address, connected)
         // 내 차 ([🚗 차량 ▾]): 연결 → 시계 화면·음악·앱, 끊김 → 주차 기록. 잠깐 끊겼다 붙는 것은 15초 안에 한 번만
         if (CarLink.isCar(context, address)) {
             val p = AutoStore.prefs(context)
@@ -508,114 +453,6 @@ class BtReceiver : BroadcastReceiver() {
 fun hasBluetoothPermission(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-
-// ─────────────────────────────── Wi-Fi (출근 · 귀가) ───────────────────────────────
-
-enum class Place { Work, Home }
-
-object WifiMonitor {
-    private fun pendingIntent(context: Context) = PendingIntent.getBroadcast(
-        context, 31, Intent(context, WifiReceiver::class.java),
-        // 시스템이 연결 정보를 덧붙이므로 바뀔 수 있어야 함
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-    )
-
-    /** 출근·귀가 Wi-Fi 를 하나라도 등록했거나 [Wi-Fi 연결 때 시계 켜기] 면 Wi-Fi 연결을 백그라운드로 감시 (앱이 꺼져 있어도). */
-    fun register(context: Context) {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
-        val pi = pendingIntent(context)
-        runCatching { cm.unregisterNetworkCallback(pi) }
-        // Wi-Fi 기록: 앱이 살아 있는 동안은 끊김도 바로, 그리고 지금 상태로 기록을 맞춤 (앱 열기·지킴이 때)
-        WifiLog.watchLive(context)
-        runCatching { WifiLog.check(context, exact = false) }
-        val s = AutoStore.load(context)
-        if (!s.work.registered && !s.home.registered && !s.wakeOnWifi && !WifiLog.enabled(context)) return
-        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
-        runCatching { cm.registerNetworkCallback(request, pi) }
-            .onFailure { Log.w("WifiMonitor", "등록 실패", it) }
-    }
-
-    /** 지금 연결된 Wi-Fi 공유기 MAC (소문자). 위치 권한·위치 켜짐이 필요, 모르면 null. */
-    @Suppress("DEPRECATION")
-    fun currentBssid(context: Context): String? {
-        val wm = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
-        val b = wm.connectionInfo?.bssid?.lowercase() ?: return null
-        return b.takeIf { it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" }
-    }
-
-    /** 지금 연결된 Wi-Fi 이름 (따옴표 없이). */
-    @Suppress("DEPRECATION")
-    fun currentSsid(context: Context): String? {
-        val wm = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
-        val s = wm.connectionInfo?.ssid?.trim('"') ?: return null
-        return s.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
-    }
-
-    fun placeOf(s: AutoSettings, bssid: String?): Place? = when {
-        bssid == null -> null
-        bssid in s.work.bssids -> Place.Work
-        bssid in s.home.bssids -> Place.Home
-        else -> null
-    }
-}
-
-/**
- * Wi-Fi 연결 알림 (시스템이 보냄). 등록한 장소에 들어오면 인사.
- * 같은 장소는 하루 한 번만 (Wi-Fi 가 끊겼다 붙어도 다시 인사하지 않게). 장소가 바뀌면 그날 다시.
- */
-class WifiReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        // Wi-Fi 기록: 접속 시작 (바로 그 순간). 앱이 꺼져 있었으면 끊김 감시도 다시 켬
-        runCatching { WifiLog.check(context, exact = true) }
-        WifiLog.watchLive(context)
-        val s = AutoStore.load(context)
-        val p = AutoStore.prefs(context)
-        // 같은 연결로 여러 번 오는 알림은 한 번만 (연결이 끊겼다 다시 붙으면 새 연결 → 다시)
-        @Suppress("DEPRECATION")
-        val net = intent.getParcelableExtra<android.net.Network>(ConnectivityManager.EXTRA_NETWORK)?.toString()
-        val now = System.currentTimeMillis()
-        val newConnection = if (net != null) p.getString(LAST_NET, null) != net
-        else now - p.getLong(LAST_NET_AT, 0L) > 60_000L
-        p.edit().putString(LAST_NET, net).putLong(LAST_NET_AT, now).apply()
-
-        val place = WifiMonitor.placeOf(s, WifiMonitor.currentBssid(context))
-        val today = LocalDate.now().toEpochDay()
-        if (place == null || (p.getString("last_place", null) == place.name && p.getLong("last_place_day", -1L) == today)) {
-            // 출근·귀가 인사가 없으면: [Wi-Fi 연결 때 시계 켜기] (시계가 이미 보이면 그대로)
-            if (s.wakeOnWifi && newConnection && !AutoUi.appVisible) ClockWaker.bring(context, AutoEvent.WIFI)
-            return
-        }
-        val event = if (place == Place.Work) AutoEvent.WORK else AutoEvent.HOME
-        // "인사할 것이 남아 있음" 표시: 시계가 화면에 나오면(바로 열리든, 나중에 사용자가 열든) 그날 한 번 인사
-        p.edit().putString("last_place", place.name).putLong("last_place_day", today)
-            .putString(GREET_PENDING, event).putLong(GREET_PENDING_DAY, today).apply()
-        ClockWaker.bring(context, event)
-    }
-
-    companion object {
-        private const val LAST_NET = "wifi_last_net"
-        private const val LAST_NET_AT = "wifi_last_net_at"
-        const val GREET_PENDING = "greet_pending"
-        const val GREET_PENDING_DAY = "greet_pending_day"
-
-        /**
-         * 남아 있는 출근·귀가 인사를 꺼냄 (오늘 것만, 꺼내면 지움).
-         * "다른 앱 위에 표시" 권한이 없어 시계가 바로 못 열린 경우에도, 사용자가 시계를 열면 그때 인사·앱 실행.
-         */
-        fun takePendingGreeting(context: Context): String? {
-            val p = AutoStore.prefs(context)
-            val event = p.getString(GREET_PENDING, null) ?: return null
-            val day = p.getLong(GREET_PENDING_DAY, -1L)
-            p.edit().remove(GREET_PENDING).remove(GREET_PENDING_DAY).apply()
-            return event.takeIf { day == LocalDate.now().toEpochDay() }
-        }
-
-        /** 인사를 처리했으면 남은 표시를 지움 (같은 인사를 두 번 하지 않게). */
-        fun clearPendingGreeting(context: Context) {
-            AutoStore.prefs(context).edit().remove(GREET_PENDING).remove(GREET_PENDING_DAY).apply()
-        }
-    }
-}
 
 // ─────────────────────────────── 자동 실행 (시각) ───────────────────────────────
 

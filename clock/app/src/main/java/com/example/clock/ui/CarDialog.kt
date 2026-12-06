@@ -212,38 +212,6 @@ fun CarDialog(onDismiss: () -> Unit) {
                                 )
                                 Text(stringResource(R.string.car_share_gps, CarLink.coordText(r).orEmpty()), fontSize = 14.sp)
                             }
-                            if (r != null) {
-                                // 주차할 때 주변 Wi-Fi (신호 센 순)
-                                Text(
-                                    if (r.wifi.isEmpty()) stringResource(R.string.car_parking_wifi_none)
-                                    else stringResource(R.string.car_parking_wifi_title, r.wifi.size),
-                                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                )
-                                r.wifi.forEach { w ->
-                                    Text(
-                                        "· ${w.ssid.ifBlank { stringResource(R.string.car_parking_wifi_hidden) }}  ${w.level}dBm  ${w.bssid}",
-                                        fontSize = 13.sp,
-                                    )
-                                }
-                                // 주차할 때 주변 기지국 (연결된 것 먼저)
-                                Text(
-                                    if (r.cells.isEmpty()) stringResource(R.string.car_parking_cells_none)
-                                    else stringResource(R.string.car_parking_cells_title, r.cells.size),
-                                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                )
-                                r.cells.forEach { c ->
-                                    Text(
-                                        "· ${c.describe()}  ${c.dbm}dBm" + if (c.serving) "  " + stringResource(R.string.car_cell_serving) else "",
-                                        fontSize = 13.sp,
-                                    )
-                                }
-                                if (r.wifi.isNotEmpty() || r.cells.isNotEmpty()) {
-                                    OutlinedButton(
-                                        onClick = { com.example.clock.auto.CarUi.find = true },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) { Text(stringResource(R.string.car_find_menu)) }
-                                }
-                            }
                             if (r != null && r.hasLocation) {
                                 OutlinedButton(
                                     onClick = {

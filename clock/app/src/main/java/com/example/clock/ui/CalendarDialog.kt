@@ -314,7 +314,6 @@ private fun SyncDialog(spec: CalSpec, onDismiss: () -> Unit) {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (it.startsWith("동기화 실패")) NRed else spec.accent)
             }
             AutoSyncRow(spec)
-            if (src.needsNetwork) WifiOnlyRow(spec) // 폰 캘린더는 인터넷을 쓰지 않음
             // [동기화] 는 가로 꽉 차게 (세로 화면·큰 글자에서도 버튼이 찌그러지지 않게), 그 아래 [닫기]
             Button(
                 enabled = !busy && ready,
@@ -693,7 +692,6 @@ private fun AutoSyncRow(spec: CalSpec) {
     val src = spec.src
     val minutes = remember(src.version) { src.autoMinutes(context) }
     val last = remember(src.version) { src.lastAutoMessage(context) }
-    val wifiOnly = remember(src.version) { src.wifiOnly(context) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("자동 동기화", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NInk)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -712,38 +710,13 @@ private fun AutoSyncRow(spec: CalSpec) {
         Text(
             if (minutes == 0) "끄면 [동기화] 를 누를 때만 받습니다."
             else "${intervalText(minutes)}마다 저장된 ${src.loginWhat}로 받습니다 (" +
-                (if (!src.needsNetwork) "인터넷 없이 폰 안에서" else if (wifiOnly) "Wi-Fi 에 연결돼 있을 때" else "인터넷이 연결돼 있을 때") +
+                (if (!src.needsNetwork) "인터넷 없이 폰 안에서" else "인터넷이 연결돼 있을 때") +
                 ", 앱이 꺼져 있어도). " +
                 "일정이 바뀌었거나 ${src.loginWhat}가 맞지 않을 때만 알림을 보냅니다. 실패하면 잠시 뒤 다시 시도합니다. " +
                 "시스템이 배터리를 아끼려고 몇 분 늦추거나, 화면이 꺼진 절전 중에는 더 늦출 수 있습니다.",
             fontSize = 12.sp, color = NSub,
         )
         last?.let { Text(it, fontSize = 13.sp, color = if ("실패" in it || "못 함" in it) NRed else spec.accent) }
-    }
-}
-
-/** [☐ Wi-Fi 연결일 때만 동기화] ([동기화] 버튼 바로 위). [동기화] 버튼과 자동 동기화 모두에 적용. */
-@Composable
-private fun WifiOnlyRow(spec: CalSpec) {
-    val context = LocalContext.current
-    val src = spec.src
-    val on = remember(src.version) { src.wifiOnly(context) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { src.setWifiOnly(context, !on) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        androidx.compose.material3.Checkbox(
-            checked = on,
-            onCheckedChange = { src.setWifiOnly(context, it) },
-            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = spec.fill, checkmarkColor = spec.onFill),
-        )
-        Column {
-            Text("Wi-Fi 연결일 때만 동기화", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NInk)
-            Text(
-                "모바일 데이터로는 받지 않습니다 ([동기화] 버튼과 자동 동기화 모두)",
-                fontSize = 12.sp, color = NSub,
-            )
-        }
     }
 }
 

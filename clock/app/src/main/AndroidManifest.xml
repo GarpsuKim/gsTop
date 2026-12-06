@@ -7,8 +7,6 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- 인터넷 배경 (내장 WebView) -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- NFC칩 ([🏷 NFC칩 ▾]): NFC 스티커·카드의 고유 번호 읽기 -->
-    <uses-permission android:name="android.permission.NFC" />
     <!-- 카메라 배경 ([배경 ▾] → 카메라): 카메라 영상을 화면에만 보여 줌 (저장·전송 안 함) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- 다른 앱에서 공유받은 동영상 배경: 복사하지 않고 원본(갤러리의 동영상)을 앱을 다시 켜도 읽기 위해.
@@ -36,13 +34,10 @@
     <!-- 시계 찾기·relax 모드: 등록한 블루투스 기기(손목시계·스피커)의 연결·끊김 알기, 페어링된 기기 목록 -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- 출근·귀가 인사: 연결된 Wi-Fi 공유기 MAC(BSSID)은 위치 권한이 있어야 보임. 앱이 꺼져 있어도 알려면 "항상 허용" -->
+    <!-- 위치: 주차 위치 기록, 도난 의심 때 현재 위치 보내기 (앱이 꺼져 있어도 알려면 "항상 허용") -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- 차량 연결: 주차할 때 주변 Wi-Fi 공유기 검색 (일반 권한, 묻지 않음) -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 폰 캘린더: 폰에 있는 캘린더 일정을 읽기만 함 (고르면 그때 물음) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -79,7 +74,6 @@
     <!-- 전화 기능이 없는 기기(태블릿)에도 설치 가능하도록 -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
-    <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -173,14 +167,6 @@
                 <data android:host="oauth" android:scheme="${kakaoScheme}" />
             </intent-filter>
         </activity>
-        <!-- 도난 방지: 도난 확인 알람 (우리 앱만 보냄) -->
-        <receiver
-            android:name=".auto.BtGuardReceiver"
-            android:exported="false" />
-        <!-- 자동 기능: Wi-Fi 연결 (시스템이 PendingIntent 로 보냄) → 출근·귀가 인사 -->
-        <receiver
-            android:name=".auto.WifiReceiver"
-            android:exported="false" />
         <!-- 자동 기능: 정한 시각 → 인터넷 주소·앱 자동 실행 -->
         <receiver
             android:name=".auto.AutoRunReceiver"
@@ -232,27 +218,6 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- NFC칩: 앱이 앞에 없을 때 NFC 태그를 받는 투명한 화면 (처리하고 바로 닫힘) -->
-        <activity
-            android:name=".auto.NfcChipTagActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.nfc.action.TECH_DISCOVERED" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.nfc.action.TAG_DISCOVERED" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <meta-data
-                android:name="android.nfc.action.TECH_DISCOVERED"
-                android:resource="@xml/nfc_chip_tech" />
-        </activity>
 
         <!-- 위젯 글자색 설정 팝업: 위젯 추가할 때 + 위젯 길게 누르기 → 위젯 설정 (Android 12+) -->
         <activity

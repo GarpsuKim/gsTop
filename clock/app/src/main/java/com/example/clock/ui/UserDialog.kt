@@ -127,12 +127,9 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     chat = tgChat, onChat = { tgChat = it },
                     debug = tgDebug, onDebug = { tgDebug = it },
                 )
-                // 카카오톡 나에게 보내기 (도난 알림 · 디버깅 정보)
+                // 카카오톡 나에게 보내기 (CCTV 알림 · 디버깅 정보)
                 SectionDivider(Color(0xFFFEE500))
                 KakaoSetup()
-                // 블루투스 기기 (최대 10개) · 도난 방지 · 도난 후속 처리
-                SectionDivider(Color(0xFF7E57C2))
-                GuardSetup()
             }
         },
         confirmButton = {
@@ -154,7 +151,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** 사용자 등록 창의 영역 (긴급 연락처 · 텔레그램 · 카카오톡 · 블루투스) 사이의 굵은 색 구분선. */
+/** 사용자 등록 창의 영역 (긴급 연락처 · 텔레그램 · 카카오톡) 사이의 굵은 색 구분선. */
 @Composable
 private fun SectionDivider(color: Color) {
     // 위아래로 빈 줄 하나씩 (본문 한 줄 높이만큼 더) + 굵은 선

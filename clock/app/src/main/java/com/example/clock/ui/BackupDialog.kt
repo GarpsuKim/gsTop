@@ -129,14 +129,14 @@ fun BackupDialog(onDismiss: () -> Unit) {
                 }
                 Text(
                     "모든 설정(시계 화면, 시보, 약 먹을 시간, 시간표, 기념일, 자동 기능, 일정표의 알림·자동 동기화, " +
-                        "사용자 등록, 블루투스 기기·도난 방지, 차량·Wi-Fi 기록 설정, NFC칩·USIM 등록, 고정한 앱, 위젯 색)을 " +
+                        "사용자 등록, 차량 설정, 고정한 앱, 위젯 색)을 " +
                         "일반 텍스트 파일 하나로 저장하고, 그 파일로 되돌립니다. " +
                         "폰을 바꾸거나 앱을 다시 설치할 때 쓰세요. 파일은 메모장으로 열어 볼 수 있습니다.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
                     "들어가지 않는 것: 배경 사진·동영상 파일, 받아 둔 일정 (복원한 뒤 다시 동기화하세요), " +
-                        "주차 기록·Wi-Fi 접속 기록·NFC칩/USIM 사용 내역, 카카오톡 로그인 (복원한 뒤 다시 로그인하세요).",
+                        "주차 기록, 카카오톡 로그인 (복원한 뒤 다시 로그인하세요).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

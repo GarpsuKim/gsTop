@@ -52,6 +52,8 @@ class InlineMenuHost {
         val token: Any,
         val anchor: Rect,
         val onDismiss: () -> Unit,
+        /** [뒤로] 버튼: 한 단계 위 메뉴로 (null = 메뉴 닫기). */
+        val onBack: (() -> Unit)?,
         val content: @Composable ColumnScope.() -> Unit,
     )
 
@@ -74,9 +76,12 @@ val LocalInlineMenuHost = staticCompositionLocalOf<InlineMenuHost?> { null }
 fun BoxScope.InlineDropdown(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    /** [뒤로] 버튼을 누르면: 한 단계 위 메뉴로 돌아가기. null = 메뉴만 닫기 (바깥 누르기와 같음). */
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val host = LocalInlineMenuHost.current ?: return
+    val latestBack by rememberUpdatedState(onBack)
     var anchor by remember { mutableStateOf(Rect.Zero) }
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     val latestContent by rememberUpdatedState(content)
@@ -84,12 +89,13 @@ fun BoxScope.InlineDropdown(
     // 메뉴 내용은 항상 최신 값(체크 표시 등)을 그리도록 State 를 읽는 고정 람다로 넘김
     val stableContent: @Composable ColumnScope.() -> Unit = remember { { latestContent() } }
     val stableDismiss: () -> Unit = remember { { latestDismiss() } }
+    val stableBack: () -> Unit = remember { { (latestBack ?: latestDismiss)() } }
 
     // 버튼 영역 측정용 (화면에는 아무것도 그리지 않음)
     Box(Modifier.matchParentSize().onGloballyPositioned { anchor = it.boundsInRoot() })
 
     if (expanded) {
-        SideEffect { host.show(InlineMenuHost.Entry(token, anchor, stableDismiss, stableContent)) }
+        SideEffect { host.show(InlineMenuHost.Entry(token, anchor, stableDismiss, stableBack, stableContent)) }
         DisposableEffect(Unit) { onDispose { host.hide(token) } }
     }
 }
@@ -103,8 +109,8 @@ fun InlineMenuLayer(host: InlineMenuHost, modifier: Modifier = Modifier) {
     val entry = host.current ?: return
     var origin by remember { mutableStateOf(Offset.Zero) }
 
-    // [뒤로] 버튼: 열린 메뉴만 닫음 (같은 화면 안에 그린 메뉴라, 이게 없으면 [뒤로] 가 앱을 닫아 버림)
-    BackHandler { entry.onDismiss() }
+    // [뒤로] 버튼: 한 단계 위 메뉴로 (윗 메뉴가 없으면 이 메뉴만 닫음). 앱이 닫히지 않게 여기서 받음
+    BackHandler { (entry.onBack ?: entry.onDismiss)() }
 
     Box(
         modifier

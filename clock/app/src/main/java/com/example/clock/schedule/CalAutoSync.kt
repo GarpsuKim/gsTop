@@ -30,13 +30,12 @@ object CalAutoSync {
         }
         val request = PeriodicWorkRequest.Builder(src.workerClass, minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES)
             .setInputData(workDataOf(CalSyncWorker.KEY_SOURCE to src.id))
-            // Wi-Fi 연결일 때만: 요금 없는 연결(Wi-Fi)에서만 실행. 아니면 아무 인터넷 연결
+            // 아무 인터넷 연결 (폰 캘린더는 인터넷 필요 없음)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(
                         when {
                             !src.needsNetwork -> NetworkType.NOT_REQUIRED // 폰 캘린더: 인터넷 없이 폰 안에서 읽음
-                            src.wifiOnly(context) -> NetworkType.UNMETERED
                             else -> NetworkType.CONNECTED
                         },
                     )

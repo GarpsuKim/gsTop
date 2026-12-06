@@ -95,9 +95,6 @@ import com.example.clock.auto.AUTO_RUN_COUNT
 import com.example.clock.auto.AutoRun
 import com.example.clock.auto.AutoSettings
 import com.example.clock.auto.AutoStore
-import com.example.clock.auto.Place
-import com.example.clock.auto.PlaceSetting
-import com.example.clock.auto.WifiMonitor
 import com.example.clock.auto.GreetingPlayer
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
@@ -111,9 +108,6 @@ import androidx.compose.material.icons.filled.Stop
 import com.example.clock.auto.hasBluetoothPermission
 import com.example.clock.chime.hour12
 
-/** 출근 인사: 직장 공유기(MAC)는 3개까지 등록. */
-private const val WORK_MAX_BSSIDS = 3
-
 /** 자동 기능 창이 열려 있는지 (창은 시계 화면이 띄움). */
 object AutoDialogUi {
     var open by mutableStateOf(false)
@@ -125,67 +119,12 @@ fun autoValue(): String {
     val context = LocalContext.current
     val s = remember(AutoStore.version) { AutoStore.load(context) }
     val n = listOf(
-        s.flipMute, s.work.registered, s.home.registered,
-        s.wakeOnWifi, s.wakeOnCharge, s.wakeOnBoot,
+        s.flipMute, s.wakeOnCharge, s.wakeOnBoot,
     ).count { it } + s.runs.count { it.ready }
     return if (n == 0) stringResource(R.string.chime_state_off) else stringResource(R.string.auto_count_on, n)
 }
 
-/**
- * 시계 화면 왼쪽 위 '업무중' / 'Home' (등록한 Wi-Fi 에 연결돼 있는 동안).
- * 앱이 떠 있는 동안 Wi-Fi 연결을 지켜봄 (위치 권한이 없으면 공유기를 알 수 없어 안 보임).
- */
-@Composable
-fun rememberCurrentPlace(): Place? {
-    val context = LocalContext.current
-    val s = remember(AutoStore.version) { AutoStore.load(context) }
-    var place by remember { mutableStateOf<Place?>(null) }
-    DisposableEffect(s) {
-        if (!s.work.registered && !s.home.registered) {
-            place = null
-            return@DisposableEffect onDispose { }
-        }
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        fun refresh() {
-            place = WifiMonitor.placeOf(s, WifiMonitor.currentBssid(context))
-        }
-        refresh()
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = refresh()
-            override fun onLost(network: Network) = refresh()
-            override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) = refresh()
-        }
-        runCatching {
-            cm?.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), cb)
-        }
-        onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
-    }
-    return place
-}
-
-/** 왼쪽 위 장소 표시. */
-@Composable
-fun PlaceBadge(place: Place, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x66000000))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (place == Place.Work) Icons.Filled.Work else Icons.Filled.Home,
-            contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            stringResource(if (place == Place.Work) R.string.auto_place_work else R.string.auto_place_home),
-            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-/** 화면 위쪽 안내 (분실 폰 찾기·출근·귀가 등). 누르면 닫힘. */
+/** 화면 위쪽 안내 (시보·차량·CCTV 등). 누르면 닫힘. */
 @Composable
 fun AutoBanner(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Text(
@@ -206,8 +145,7 @@ fun AutoBanner(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifie
 
 /**
  * 자동 기능 설정 창 (전체 화면). 바꾸는 즉시 저장되고 감시·알람도 다시 맞춤.
- *  권한 · 뒤집으면 무음 · 이벤트 때 화면 켜기 · 출근 인사 · 귀가 인사 · 자동 실행 1~5
- *  (분실 폰 찾기 · relax 모드는 사용자 등록의 블루투스 기기 · 도난 방지로 바뀜)
+ *  권한 · 뒤집으면 무음 · 이벤트 때 화면 켜기 · 자동 실행 1~5
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -239,21 +177,10 @@ fun AutoDialog(onDismiss: () -> Unit) {
     }
 
     // 고르기 창들
-    var appPickFor by remember { mutableStateOf<String?>(null) }     // "work" / "home" / "run0".."run4"
-    var musicFor by remember { mutableStateOf<String?>(null) }       // "work" / "home"
+    var appPickFor by remember { mutableStateOf<String?>(null) }     // "run0".."run4"
     // [들어보기] 로 틀던 음악은 설정 창을 닫으면 멈춤
     DisposableEffect(Unit) { onDispose { GreetingPlayer.stop() } }
 
-    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val f = musicFor ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        val name = queryDisplayName(context, uri)
-        when (f) {
-            "work" -> update(s.copy(work = s.work.copy(musicUri = uri.toString(), musicName = name)))
-            "home" -> update(s.copy(home = s.home.copy(musicUri = uri.toString(), musicName = name)))
-        }
-    }
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
 
@@ -270,29 +197,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
         }
     }
 
-    /** 지금 연결된 Wi-Fi 를 그 장소에 등록 (MAC 추가). */
-    fun registerWifi(place: Place) {
-        if (!hasFineLocation()) {
-            askLocation()
-            Toast.makeText(context, R.string.auto_need_location, Toast.LENGTH_LONG).show()
-            return
-        }
-        val bssid = WifiMonitor.currentBssid(context)
-        if (bssid == null) {
-            Toast.makeText(context, R.string.auto_no_wifi, Toast.LENGTH_LONG).show()
-            return
-        }
-        val ssid = WifiMonitor.currentSsid(context) ?: ""
-        // 직장 공유기는 3개까지 (이미 등록한 것을 다시 누르면 그대로)
-        if (place == Place.Work && bssid !in s.work.bssids && s.work.bssids.size >= WORK_MAX_BSSIDS) {
-            Toast.makeText(context, context.getString(R.string.auto_wifi_full, WORK_MAX_BSSIDS), Toast.LENGTH_LONG).show()
-            return
-        }
-        fun add(p: PlaceSetting) = p.copy(bssids = p.bssids + bssid, ssid = ssid.ifBlank { p.ssid })
-        update(if (place == Place.Work) s.copy(work = add(s.work)) else s.copy(home = add(s.home)))
-        Toast.makeText(context, context.getString(R.string.auto_wifi_added, ssid, bssid), Toast.LENGTH_SHORT).show()
-        if (!hasBgLocation()) askLocation()
-    }
 
     // 권한 안내 창: 빠진 것부터 설정 화면 열기 (다른 앱 위에 표시 → 알림)
     if (askPerm) {
@@ -348,7 +252,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
                     Section(Icons.Filled.FlipToBack, R.string.auto_basic_title) {
                         SwitchRow(R.string.auto_flip_mute, R.string.auto_flip_mute_desc, s.flipMute) { update(s.copy(flipMute = it)) }
                         SwitchRow(R.string.auto_wake_event, R.string.auto_wake_event_desc, s.wakeOnEvent) { updateWake(s.copy(wakeOnEvent = it), it) }
-                        SwitchRow(R.string.auto_wake_wifi, R.string.auto_wake_wifi_desc, s.wakeOnWifi) { updateWake(s.copy(wakeOnWifi = it), it) }
                         SwitchRow(R.string.auto_wake_charge, R.string.auto_wake_charge_desc, s.wakeOnCharge) { updateWake(s.copy(wakeOnCharge = it), it) }
                         SwitchRow(R.string.auto_wake_boot, R.string.auto_wake_boot_desc, s.wakeOnBoot) { updateWake(s.copy(wakeOnBoot = it), it) }
                         // 켜 둔 "시계 켜기" 가 있는데 권한이 없으면 빨간 안내 (설정에서 돌아오면 다시 확인)
@@ -361,23 +264,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
-
-                    // ── 4) 출근 인사 · 5) 귀가 인사 ──
-                    PlaceSection(
-                        icon = Icons.Filled.Work, title = R.string.auto_work_title, desc = R.string.auto_work_desc, p = s.work,
-                        maxBssids = WORK_MAX_BSSIDS,
-                        onRegisterWifi = { registerWifi(Place.Work) },
-                        onChange = { update(s.copy(work = it)) },
-                        onPickMusic = { musicFor = "work"; pickOne.launch(arrayOf("audio/*")) },
-                        onPickApp = { appPickFor = "work" },
-                    )
-                    PlaceSection(
-                        icon = Icons.Filled.Home, title = R.string.auto_home_title, desc = R.string.auto_home_desc, p = s.home,
-                        onRegisterWifi = { registerWifi(Place.Home) },
-                        onChange = { update(s.copy(home = it)) },
-                        onPickMusic = { musicFor = "home"; pickOne.launch(arrayOf("audio/*")) },
-                        onPickApp = { appPickFor = "home" },
-                    )
 
                     // ── 7) 자동 실행 ──
                     Section(Icons.Filled.Schedule, R.string.auto_run_title) {
@@ -402,8 +288,6 @@ fun AutoDialog(onDismiss: () -> Unit) {
         AppPicker(
             onPick = { component, label ->
                 when {
-                    target == "work" -> update(s.copy(work = s.work.copy(app = component, appLabel = label)))
-                    target == "home" -> update(s.copy(home = s.home.copy(app = component, appLabel = label)))
                     target.startsWith("run") -> {
                         val i = target.removePrefix("run").toInt()
                         update(s.copy(runs = s.runs.toMutableList().also { it[i] = it[i].copy(app = component, appLabel = label, isApp = true) }))
@@ -482,70 +366,6 @@ private fun ValueRow(
         }
         TextButton(onClick = onPick) { Text(stringResource(R.string.auto_pick)) }
         if (onClear != null) TextButton(onClick = onClear) { Text(stringResource(R.string.auto_clear)) }
-    }
-}
-
-@Composable
-private fun PlaceSection(
-    icon: ImageVector,
-    @StringRes title: Int,
-    @StringRes desc: Int,
-    p: PlaceSetting,
-    onRegisterWifi: () -> Unit,
-    onChange: (PlaceSetting) -> Unit,
-    onPickMusic: () -> Unit,
-    onPickApp: () -> Unit,
-    maxBssids: Int? = null,
-) {
-    Section(icon, title) {
-        Hint(desc)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.auto_wifi) + (maxBssids?.let { " (${p.bssids.size}/$it)" } ?: ""),
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    if (p.registered) stringResource(R.string.auto_wifi_value, p.ssid.ifBlank { "Wi-Fi" }, p.bssids.size)
-                    else stringResource(R.string.auto_none),
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                )
-            }
-            if (p.registered) TextButton(onClick = { onChange(p.copy(bssids = emptySet(), ssid = "")) }) {
-                Text(stringResource(R.string.auto_clear_all))
-            }
-        }
-        // 등록한 공유기 MAC 하나씩 (✕ 로 그것만 지우기)
-        p.bssids.sorted().forEach { b ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("· $b", fontSize = 14.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = {
-                    val left = p.bssids - b
-                    onChange(p.copy(bssids = left, ssid = if (left.isEmpty()) "" else p.ssid))
-                }) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.auto_clear), modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        val full = maxBssids != null && p.bssids.size >= maxBssids
-        OutlinedButton(onClick = onRegisterWifi, enabled = !full, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                if (full) stringResource(R.string.auto_wifi_full, maxBssids!!)
-                else stringResource(R.string.auto_wifi_register),
-            )
-        }
-        ValueRow(
-            R.string.auto_greeting_music, p.musicName.ifBlank { stringResource(R.string.auto_none) },
-            onPick = onPickMusic,
-            onClear = if (p.musicUri.isNotBlank()) ({ onChange(p.copy(musicUri = "", musicName = "")) }) else null,
-        )
-        MusicTestButton(p.musicUri)
-        ValueRow(
-            R.string.auto_open_app, p.appLabel.ifBlank { stringResource(R.string.auto_none) },
-            onPick = onPickApp,
-            onClear = if (p.app.isNotBlank()) ({ onChange(p.copy(app = "", appLabel = "")) }) else null,
-            icon = rememberAppIcon(p.app),
-        )
     }
 }
 

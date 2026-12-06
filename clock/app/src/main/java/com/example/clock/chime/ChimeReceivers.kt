@@ -52,14 +52,12 @@ class ChimeRescheduleReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             -> {
-                // 시보·약·시간표 알람, 자동 실행, Wi-Fi·충전 감시, 위젯을 모두 다시 맞춤 (지킴이와 같은 목록)
+                // 시보·약·시간표 알람, 자동 실행, 충전 감시, 위젯을 모두 다시 맞춤 (지킴이와 같은 목록)
                 Periodic.refreshAll(context)
                 // 진짜 부팅인지는 한 번만 판단 (판단하면서 "이번 부팅 처리함" 을 저장하므로 두 번 부르면 두 번째는 늘 false)
                 val realBoot = intent.action == Intent.ACTION_BOOT_COMPLETED && isRealBoot(context)
                 // 폰이 새로 켜졌으면 "내 차에 연결됨" 기록은 지움 (차에 다시 붙으면 연결 방송이 옴)
                 if (realBoot) com.example.clock.auto.CarStore.setConnected(context, false)
-                // 도난 방지: 새로 켜졌으면 블루투스 연결 상태를 실제에 맞춤 (모르면 "끊김, 지금부터")
-                if (realBoot) runCatching { com.example.clock.auto.BtGuard.refresh(context, boot = true) }
                 // CCTV: 침입탐지 중에 폰이 꺼졌다 켜졌으면 텔레그램·카카오톡으로 알림
                 if (realBoot) runCatching { com.example.clock.auto.Cctv.onBoot(context) }
                 // 부팅 때 시계 켜기 (자동 기능 스위치, 기본 꺼짐): 폰을 켜고 잠금을 푼 뒤 시계 화면

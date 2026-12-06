@@ -52,7 +52,6 @@ import com.example.clock.auto.AutoUi
 import com.example.clock.auto.ClockWaker
 import com.example.clock.auto.FaceDownDetector
 import com.example.clock.auto.GreetingPlayer
-import com.example.clock.auto.WifiMonitor
 import androidx.activity.viewModels
 import com.example.clock.ui.MusicViewModel
 import com.example.clock.ui.SleepTimer
@@ -114,20 +113,24 @@ class MainActivity : ComponentActivity() {
             updateHomeShortcut()
             receiveShared(intent) // 앱이 꺼져 있을 때 "공유 → 시계" 로 시작된 경우
             receiveWidget(intent) // 앱이 꺼져 있을 때 위젯을 눌러 시작된 경우
-            receiveEvent(intent) // 자동 기능 이벤트(시보·약·출근·귀가·블루투스 기기·도난)로 시작된 경우
+            receiveEvent(intent) // 자동 기능 이벤트(시보·약·차량·CCTV)로 시작된 경우
         }
-        // 자동 기능: 출근·귀가 Wi-Fi 감시와 자동 실행 알람을 다시 맞춤 (강제 중지 등으로 지워졌어도 복구)
-        WifiMonitor.register(this)
+        removeOldWifiData()
+        removeOldGuardNfcData()
+        // 자동 기능: 자동 실행 알람·대기 서비스를 다시 맞춤 (강제 중지 등으로 지워졌어도 복구)
         com.example.clock.auto.ChargeWatch.update(this) // 충전 시작 때 시계 켜기 (켜 두었으면 예약 작업)
         AutoRunScheduler.update(this)
         com.example.clock.schedule.ScheduleAlarm.update(this) // 시간표 알림
         Periodic.schedule(this) // 지킴이 (1시간마다 알람·감시 점검) + 새 버전 확인 (하루 1번)
         setContent {
-            // [뒤로] 버튼으로는 앱을 닫지 않음. 앱이 닫히는 경우는 두 가지뿐:
-            //  1) 한 손가락 스와이프 (분할 안 됨: 세로 ←→, 가로 ↑↓ / 분할 중: 시계 쪽으로)   2) [닫힘] 시간이 다 됨
-            // 메뉴가 열려 있으면 그 메뉴의 [뒤로] 처리(InlineMenuLayer)가 나중에 등록되어 먼저 받음 → 메뉴만 닫힘.
-            // 설정 창(AlertDialog 등)은 별도 창이라 창이 먼저 받음 → 창만 닫힘.
-            BackHandler { /* 아무것도 하지 않음 = 앱을 닫지 않음 */ }
+            // [뒤로] 버튼: 열린 것을 한 단계씩 닫고, 메인 화면(아무것도 안 열림)에서 누르면 앱 종료.
+            //  - 설정 창(AlertDialog 등)은 별도 창이라 창이 먼저 받음 → 창만 닫힘
+            //  - 메뉴 팝업(InlineMenuLayer) → 한 단계 위 메뉴로 (영역 항목 → 영역 목록 → 닫힘)
+            //  - 전용 메뉴·전체 메뉴 버튼 (ClockScreen) → 숨김
+            //  - 그다음 = 여기: 앱 종료. 단 침입탐지(CCTV) 중에는 종료하지 않음 (침입자가 [뒤로] 로 화면을 치우지 못하게)
+            BackHandler {
+                if (com.example.clock.auto.CctvUi.phase == com.example.clock.auto.CctvPhase.Idle) finish()
+            }
 
             var settings by remember { mutableStateOf(loadClockSettings(this)) }
 
@@ -188,7 +191,7 @@ class MainActivity : ComponentActivity() {
             // 잠들기 타이머 진행 (음악·동영상 소리를 서서히 줄이고, 끝나면 끔)
             SleepTimerEffect(music, videoBackground)
 
-            // 자동 기능 이벤트 처리 (출근/귀가 인사·블루투스 기기 음악·동영상·도난 경보·약 창)
+            // 자동 기능 이벤트 처리 (시보·약 창·차량·CCTV)
             LaunchedEffect(AutoUi.pending) {
                 val e = AutoUi.pending ?: return@LaunchedEffect
                 AutoUi.pending = null
@@ -390,14 +393,8 @@ class MainActivity : ComponentActivity() {
         // 설정 화면에서 돌아옴 → 권한 설정 창이 다시 점검
         com.example.clock.ui.PermissionGuide.tick++
         super.onResume()
-        // NFC칩: 시계 화면이 앞에 있는 동안 NFC 태그를 직접 받음 (앱 고르기 창 없이)
-        com.example.clock.auto.NfcChipDispatch.enable(this)
         inMultiWindow = isInMultiWindowMode && !isInPictureInPictureMode
         tryPipOnStart()
-        // 출근·귀가를 감지했는데 시계가 바로 못 열렸던 경우("다른 앱 위에 표시" 권한 없음 등) → 지금 인사·앱 실행
-        if (AutoUi.pending == null) {
-            com.example.clock.auto.WifiReceiver.takePendingGreeting(this)?.let { AutoUi.pending = it }
-        }
     }
 
     /**
@@ -586,12 +583,57 @@ class MainActivity : ComponentActivity() {
      */
     private var pipOnStart = false
 
+    /**
+     * Wi-Fi 기능 삭제 (2026-12) 뒤 한 번만: 예전 Wi-Fi 기록, 출근·귀가 공유기 등록, [Wi-Fi 연결 때 시계 켜기],
+     * 주차 때 저장한 주변 Wi-Fi·기지국을 지우고, 시스템에 걸어 둔 Wi-Fi 연결 감시도 풂.
+     */
+    private fun removeOldWifiData() {
+        val autoPrefs = getSharedPreferences("auto", MODE_PRIVATE)
+        if (autoPrefs.getBoolean("wifi_removed", false)) return
+        runCatching {
+            val pi = android.app.PendingIntent.getBroadcast(
+                this, 31, Intent().setClassName(packageName, "com.example.clock.auto.WifiReceiver"),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE,
+            )
+            getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(pi)
+            pi.cancel()
+        }
+        deleteSharedPreferences("wifi_log")
+        AutoStore.save(this, AutoStore.load(this)) // 출근·귀가·Wi-Fi 켜기 값이 빠진 채로 다시 저장
+        autoPrefs.edit()
+            .remove("last_place").remove("last_place_day").remove("greet_pending").remove("greet_pending_day")
+            .remove("wifi_last_net").remove("wifi_last_net_at")
+            .putBoolean("wifi_removed", true).apply()
+        getSharedPreferences("car", MODE_PRIVATE).edit().remove("park_wifi").remove("park_cells").apply()
+    }
+
+    /**
+     * 블루투스 기기·도난 방지, NFC칩·USIM 삭제 (2026-12) 뒤 한 번만: 저장된 기기·칩·카드·사용 내역을 지우고
+     * 걸려 있던 도난 확인 알람을 풂.
+     */
+    private fun removeOldGuardNfcData() {
+        val autoPrefs = getSharedPreferences("auto", MODE_PRIVATE)
+        if (autoPrefs.getBoolean("guard_nfc_removed", false)) return
+        runCatching {
+            val pi = android.app.PendingIntent.getBroadcast(
+                this, 71,
+                Intent("com.example.clock.action.BT_GUARD_CHECK").setClassName(packageName, "com.example.clock.auto.BtGuardReceiver"),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+            )
+            getSystemService(android.app.AlarmManager::class.java)?.cancel(pi)
+            pi.cancel()
+        }
+        deleteSharedPreferences("bt_guard")
+        deleteSharedPreferences("nfc_chip")
+        autoPrefs.edit().putBoolean("guard_nfc_removed", true).apply()
+    }
+
     private fun startedByAlert(intent: Intent?): Boolean {
         intent ?: return false
         val event = intent.getStringExtra(AutoEvent.EXTRA)
-        // 분실 폰 찾기 알람, "시계 켜기" (충전·Wi-Fi·부팅) 는 큰 화면 그대로
+        // CCTV, "시계 켜기" (충전·부팅) 는 큰 화면 그대로
         if (event != null) return event !in setOf(
-            AutoEvent.THEFT, AutoEvent.CHARGE, AutoEvent.WIFI, AutoEvent.BOOT, AutoEvent.CAR_ON,
+            AutoEvent.CHARGE, AutoEvent.BOOT, AutoEvent.CAR_ON,
             AutoEvent.CAR_OFF, AutoEvent.CCTV,
         )
         return intent.getBooleanExtra(com.example.clock.chime.MedScheduler.EXTRA_OPEN, false) ||
@@ -667,8 +709,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        // NFC칩: 시계 화면이 뒤로 가면 NFC 태그는 다시 안드로이드가 [NfcChipTagActivity] 로 보냄
-        com.example.clock.auto.NfcChipDispatch.disable(this)
         super.onPause()
     }
 
@@ -688,11 +728,6 @@ class MainActivity : ComponentActivity() {
     /** 앱이 떠 있을 때 "공유 → 시계" 로 돌아온 경우 (singleTask). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // NFC칩·USIM: NFC 태그·카드 (등록 창이 기다리는 중이면 그 창으로, 등록한 것이면 기록 + 앱 실행)
-        com.example.clock.auto.NfcChip.tagOf(intent)?.let {
-            com.example.clock.auto.NfcChip.onTag(this, it) {}
-            return
-        }
         receiveShared(intent)
         receiveWidget(intent)
         receiveEvent(intent)
@@ -702,7 +737,7 @@ class MainActivity : ComponentActivity() {
     private var widgetLaunch by mutableIntStateOf(0)
 
     /**
-     * 이벤트(시보·약·출근·귀가·블루투스 기기·도난)로 열린 상태.
+     * 이벤트(시보·약·차량·CCTV)로 열린 상태.
      * 이때는 화면 켜짐 유지를 끄고 시스템 화면 꺼짐 시간을 따름. 화면을 만지면 다시 평소처럼 켜짐 유지.
      */
     private var eventMode = false
@@ -790,15 +825,8 @@ class MainActivity : ComponentActivity() {
             AutoEvent.CHIME -> com.example.clock.ui.ChimePopup.show()
             // 30분 지남 팝업: 저장된 목록을 다시 읽어 메인 화면에 띄움
             AutoEvent.MEDICINE_LATE -> com.example.clock.chime.MedLatePopup.version++
-            AutoEvent.WORK, AutoEvent.HOME -> {
-                com.example.clock.auto.WifiReceiver.clearPendingGreeting(this) // 이 인사는 처리됨
-                val place = if (event == AutoEvent.WORK) auto.work else auto.home
-                AutoUi.banner = ClockWaker.eventTitle(this, event)
-                GreetingPlayer.play(this, place.musicUri)
-                ComponentName.unflattenFromString(place.app)?.let { launchInFront(it) }
-            }
-            // Wi-Fi 연결 / 충전 시작: 시계 화면 + 위쪽 안내
-            AutoEvent.WIFI, AutoEvent.CHARGE, AutoEvent.BOOT -> AutoUi.banner = ClockWaker.eventTitle(this, event)
+            // 충전 시작 / 부팅: 시계 화면 + 위쪽 안내
+            AutoEvent.CHARGE, AutoEvent.BOOT -> AutoUi.banner = ClockWaker.eventTitle(this, event)
             AutoEvent.SCHEDULE -> {
                 // 시간표 알림 팝업창: 위쪽 안내로 보여 줌
                 com.example.clock.schedule.ScheduleAlarm.takePopupText(this)?.let { AutoUi.banner = "⏰ $it" }
@@ -816,20 +844,6 @@ class MainActivity : ComponentActivity() {
                 AutoUi.banner = ClockWaker.eventTitle(this, event)
                 music.pauseIfPlaying()
             }
-            // 등록한 블루투스 기기 연결: 그 기기에 정해 둔 음악 또는 동영상 (배경)
-            AutoEvent.BT_ACTION -> {
-                val d = com.example.clock.auto.BtGuard.takePendingAction(this) ?: return
-                AutoUi.banner = getString(R.string.guard_bt_connected_name, d.name)
-                when (d.action) {
-                    com.example.clock.auto.ConnectAction.Music -> if (d.media.isNotEmpty()) music.play(d.media.map { Uri.parse(it) })
-                    com.example.clock.auto.ConnectAction.Video -> if (d.media.isNotEmpty()) {
-                        updateSettings(com.example.clock.ui.exclusiveBackground(settings, settings.copy(videoUris = d.media), this))
-                    }
-                    else -> Unit
-                }
-            }
-            // 도난 의심: 경보음 + 위쪽 안내 (경보음은 [BtGuard] 가 이미 울림)
-            AutoEvent.THEFT -> AutoUi.banner = getString(R.string.guard_theft_banner)
         }
     }
 
