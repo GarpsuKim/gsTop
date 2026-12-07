@@ -392,7 +392,6 @@ private fun shareRaw(context: android.content.Context, src: CalSource) {
 private fun NaverLogin(id: String, onId: (String) -> Unit, pw: String, onPw: (String) -> Unit, onSaved: (String) -> Unit) {
     val context = LocalContext.current
     var show by remember { mutableStateOf(false) }
-    var scan by remember { mutableStateOf(false) } // 📷 글자 읽기 창
 
     // [ID] 칸 바로 오른쪽에 [저장] (ID·비밀번호만 저장. 일정은 [동기화] 가 끝나면 저절로 함께 저장)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,10 +410,9 @@ private fun NaverLogin(id: String, onId: (String) -> Unit, pw: String, onPw: (St
         label = { Text("앱 비밀번호") }, modifier = Modifier.fillMaxWidth(),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        // 📷: PC 화면에 띄운 앱 비밀번호를 카메라로 찍어 글자로 읽음 · 👁 보기
-        trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
+        // 📷: 폰의 카메라 앱 열기 · 👁 보기
+        trailingIcon = { Row { CameraAppButton(); ShowToggle(show) { show = !show } } },
     )
-    if (scan) TextScanDialog("앱 비밀번호", plain = true, onDismiss = { scan = false }) { onPw(it); show = true }
     // 앱 비밀번호 확인 주소 (누르면 브라우저)
     Text("앱 비밀번호 확인 주소 :", fontSize = 13.sp, color = NSub)
     Text(
@@ -433,7 +431,6 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var show by remember { mutableStateOf(urls.isBlank()) }
-    var scan by remember { mutableStateOf(false) } // 📷 글자 읽기 창
     val n = IcalUrlCal.parseUrls(urls).size
 
     // 주소는 길고 복잡해서 손으로 칠 수 없음 → 읽기 전용 (눌러도 키보드가 뜨지 않음). 넣기는 [붙여넣기], 빼기는 [지우기]
@@ -444,10 +441,9 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
         modifier = Modifier.fillMaxWidth(), singleLine = !show, maxLines = 4,
         // 주소를 아는 사람은 누구나 일정을 볼 수 있으므로 비밀번호처럼 가림
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        // 📷: PC 화면의 주소를 카메라로 찍어 글자로 읽음 (길어서 틀리기 쉬우니 읽은 뒤 꼭 확인) · 👁 보기
-        trailingIcon = { Row { ScanButton { scan = true }; ShowToggle(show) { show = !show } } },
+        // 📷: 폰의 카메라 앱 열기 · 👁 보기
+        trailingIcon = { Row { CameraAppButton(); ShowToggle(show) { show = !show } } },
     )
-    if (scan) TextScanDialog(spec.icalLabel, plain = true, onDismiss = { scan = false }) { onUrls(it); show = true }
     // 짧은 안내만 (카카오): "iCal 주소 : https://…" 한 줄
     spec.briefLink?.let { (label, url) ->
         Text(
@@ -518,10 +514,26 @@ private fun IcalLogin(spec: CalSpec, urls: String, onUrls: (String) -> Unit, onS
     }
 }
 
-/** 📷 글자 읽기: 카메라로 PC 화면을 찍어 비밀번호·주소를 글자로 ([TextScanDialog]). */
+/** 📷: 폰의 기본 카메라 앱을 엶 (사진 모드). 못 열면 안내. */
 @Composable
-private fun ScanButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(Icons.Filled.PhotoCamera, contentDescription = "카메라로 글자 읽기") }
+private fun CameraAppButton() {
+    val context = LocalContext.current
+    IconButton(onClick = {
+        // 카메라 앱이 여러 개면 고르기 창이 뜨므로, 폰에 처음부터 있던 카메라(시스템 앱, 삼성은 삼성 카메라)를 골라 바로 엶
+        val still = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        val systemPkg = runCatching {
+            context.packageManager.queryIntentActivities(still, 0)
+                .firstOrNull { (it.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 }
+                ?.activityInfo?.packageName
+        }.getOrNull()
+        val ok = listOfNotNull(
+            systemPkg?.let { android.content.Intent(still).setPackage(it) },
+            systemPkg?.let { context.packageManager.getLaunchIntentForPackage(it) },
+            still, // 시스템 카메라를 못 찾으면 고르기 창
+            android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),
+        ).any { i -> runCatching { context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        if (!ok) android.widget.Toast.makeText(context, "카메라 앱을 열 수 없습니다", android.widget.Toast.LENGTH_SHORT).show()
+    }) { Icon(Icons.Filled.PhotoCamera, contentDescription = "카메라 앱 열기") }
 }
 
 @Composable

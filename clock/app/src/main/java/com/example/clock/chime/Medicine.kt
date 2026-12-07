@@ -398,6 +398,16 @@ object MedRemindTone {
             }.onFailure { android.util.Log.w("MedRemindTone", "소리 열기 실패", it) }.getOrNull()
         }
         handler.postDelayed({ stop() }, MAX_MS)
+        if (player != null) com.example.clock.auto.FlipStopGuard.watch(context) // 엎으면 소리 끔
+    }
+
+    /** 소리가 나는 중인지. */
+    val active get() = player != null
+
+    /** 폰을 엎음 → 소리만 끄고 [확인] 창(text)은 그대로. */
+    fun silence() {
+        handler.removeCallbacksAndMessages(null)
+        releasePlayer()
     }
 
     /** [확인] · 먹었다고 체크 · 5분 지남 → 소리를 멈추고 창을 닫음. */
@@ -410,6 +420,7 @@ object MedRemindTone {
     private fun releasePlayer() {
         player?.runCatching { stop(); release() }
         player = null
+        com.example.clock.auto.FlipStopGuard.release()
     }
 }
 

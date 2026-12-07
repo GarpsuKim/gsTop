@@ -53,6 +53,10 @@
     <uses-permission android:name="com.samsung.android.launcher.permission.READ_SETTINGS" />
     <!-- 자체 화면 분할의 빈 절반에 앱 목록을 보여 주려면 (Android 11+ 다른 앱 보기 제한) -->
     <queries>
+        <!-- 일정표 다운로드 동기화 칸의 📷: 폰에 처음부터 있던 카메라 앱 찾기 -->
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

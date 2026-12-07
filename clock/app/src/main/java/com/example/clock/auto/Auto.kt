@@ -306,7 +306,11 @@ object AlarmTone {
             }
         }.getOrNull()
         handler.postDelayed({ stop() }, seconds * 1_000L)
+        if (player != null) FlipStopGuard.watch(context)
     }
+
+    /** 울리는 중인지 ([FlipStopGuard] 가 봄). */
+    val active get() = player != null
 
     private var audio: android.media.AudioManager? = null
     private var savedVolume = -1
@@ -318,6 +322,7 @@ object AlarmTone {
         if (savedVolume >= 0) runCatching { audio?.setStreamVolume(android.media.AudioManager.STREAM_ALARM, savedVolume, 0) }
         savedVolume = -1
         audio = null
+        FlipStopGuard.release()
     }
 }
 
@@ -346,17 +351,61 @@ object GreetingPlayer {
                 prepareAsync()
             }
         }.getOrNull()
-        if (player == null) playingUri = null
+        if (player == null) playingUri = null else FlipStopGuard.watch(context)
     }
+
+    /** 나오는 중인지 ([FlipStopGuard] 가 봄). */
+    val active get() = player != null
 
     fun stop() {
         player?.runCatching { stop(); release() }
         player = null
         playingUri = null
+        FlipStopGuard.release()
     }
 }
 
 // ─────────────────────────────── 뒤집기 감지 ───────────────────────────────
+
+/**
+ * 알림 소리가 나는 동안 폰을 엎으면 소리를 끔 ([뒤집으면 무음] 을 켠 경우).
+ * 메인 화면이 떠 있지 않아도 (앱이 백그라운드여도) 동작: 소리가 시작될 때 감지를 켜고, 모든 소리가 끝나면 끔.
+ * 대상: 약 먹을 시간 미리 알림 소리 ([MedRemindTone]), 시간표 알림 소리 (출근·퇴근·수업·학원 시작·끝, [GreetingPlayer]),
+ *       출근·귀가 인사 음악 ([GreetingPlayer]), 경보음 ([AlarmTone]). 시보는 [com.example.clock.chime.ChimeService] 가 따로 감지.
+ */
+object FlipStopGuard {
+    private var detector: FaceDownDetector? = null
+
+    /** 소리가 시작됨 → (설정이 켜져 있고 아직 감지 중이 아니면) 뒤집기 감지 시작. */
+    fun watch(context: Context) {
+        if (detector != null) return
+        val app = context.applicationContext
+        if (!AutoStore.load(app).flipMute) return
+        detector = FaceDownDetector(app) {
+            Handler(Looper.getMainLooper()).post {
+                val wasPlaying = GreetingPlayer.active || com.example.clock.chime.MedRemindTone.active || AlarmTone.active
+                GreetingPlayer.stop()
+                AlarmTone.stop()
+                com.example.clock.chime.MedRemindTone.silence() // [확인] 창은 그대로 두고 소리만
+                if (wasPlaying) android.widget.Toast.makeText(app, R.string.auto_flip_muted, android.widget.Toast.LENGTH_SHORT).show()
+                stopDetector()
+            }
+        }.also { it.start() }
+    }
+
+    /** 소리 하나가 멈춤 → 남은 소리가 없으면 감지 끔 (배터리). */
+    fun release() {
+        if (!GreetingPlayer.active && !com.example.clock.chime.MedRemindTone.active && !AlarmTone.active) stopDetector()
+    }
+
+    /** 지금 뒤집기를 감지하는 중인지 (시험용 기록). */
+    val watching get() = detector != null
+
+    private fun stopDetector() {
+        detector?.stop()
+        detector = null
+    }
+}
 
 /**
  * 폰을 엎었는지 감지 (가속도 센서). 화면이 바닥을 향한 채 0.8초 → [onFaceDown] 한 번.
@@ -409,6 +458,23 @@ class BtReceiver : BroadcastReceiver() {
         // 디버그 빌드 전용 시험: adb 로 "이 주소가 연결/끊김" 을 흉내 (시스템 방송은 adb 로 보낼 수 없어서)
         //   adb shell am broadcast -n <앱>/com.example.clock.auto.BtReceiver -a com.example.clock.debug.BT_TEST --es address AA:BB:.. --ez connected true
         val testing = com.example.clock.BuildConfig.DEBUG && intent.action == DEBUG_ACTION
+        // 디버그 전용 소리 시험: --es sound med (약 알림 소리) / alert (시간표 알림 소리) / stop
+        if (testing && intent.getStringExtra("sound") != null) {
+            when (intent.getStringExtra("sound")) {
+                "med" -> com.example.clock.chime.MedRemindTone.start(context, "", "약 알림 소리 시험")
+                "alert" -> com.example.clock.schedule.ScheduleAlarm.fire(
+                    context,
+                    com.example.clock.schedule.AlertItem(
+                        "debug", System.currentTimeMillis(),
+                        com.example.clock.schedule.AlertSetting(enabled = true, notify = false, popup = false, sound = true),
+                        "시간표 알림 소리 시험",
+                    ),
+                )
+                else -> { com.example.clock.chime.MedRemindTone.stop(); GreetingPlayer.stop() }
+            }
+            Log.i("FlipStop", "소리 시험 ${intent.getStringExtra("sound")}: 뒤집기 감지=${FlipStopGuard.watching}")
+            return
+        }
         // 시험: --ei delay 초 → 앱이 그만큼 뒤에 스스로 같은 시험을 보냄 (그 사이 화면을 꺼서 "화면 켜기" 를 시험)
         if (testing && intent.getIntExtra("delay", 0) > 0) {
             val again = Intent(intent).setComponent(ComponentName(context, BtReceiver::class.java)).putExtra("delay", 0)

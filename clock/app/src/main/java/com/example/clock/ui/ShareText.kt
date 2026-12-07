@@ -199,16 +199,17 @@ private fun StringBuilder.classLines(t: ClassTable, rowName: String) {
 }
 
 /** 학교 수업 시간표 → 글자. */
-fun schoolShareText(t: ClassTable, alert: AlertSetting): String = buildString {
+fun schoolShareText(t: ClassTable, alert: AlertSetting, endAlert: AlertSetting = AlertSetting()): String = buildString {
     appendLine("🏫 학교 수업 시간표")
     memoLines(t.memo)
     if (!t.any) appendLine("(등록된 수업 없음)") else classLines(t, "강의실")
     appendLine()
-    append(alertText("수업 알림", alert))
+    appendLine(alertText("수업 시작 알림", alert))
+    append(alertText("수업 종료 알림", endAlert))
 }
 
 /** 학원 수업 시간표 (최대 3곳) → 글자. */
-fun academyShareText(list: List<ClassTable>, alert: AlertSetting): String = buildString {
+fun academyShareText(list: List<ClassTable>, alert: AlertSetting, endAlert: AlertSetting = AlertSetting()): String = buildString {
     appendLine("📚 학원 수업 시간표")
     if (list.none { it.any }) appendLine("(등록된 수업 없음)")
     list.forEachIndexed { i, t ->
@@ -219,7 +220,8 @@ fun academyShareText(list: List<ClassTable>, alert: AlertSetting): String = buil
         classLines(t, "학원명")
     }
     appendLine()
-    append(alertText("학원 알림", alert))
+    appendLine(alertText("학원 시작 알림", alert))
+    append(alertText("학원 종료 알림", endAlert))
 }
 
 /** 기념일 → 글자: 등록한 것 모두, 다음 회까지 가까운 순. */

@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
                     SleepTimer.muteNow()
                     GreetingPlayer.stop()
                     AlarmTone.stop()
+                    com.example.clock.chime.MedRemindTone.silence() // 약 먹을 시간 알림 소리 ([확인] 창은 그대로)
                     Toast.makeText(context, R.string.auto_flip_muted, Toast.LENGTH_SHORT).show()
                 }.also { it.start() } else null
                 onDispose { d?.stop() }

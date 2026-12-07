@@ -103,6 +103,9 @@ data class Timetables(
     val schoolAlert: AlertSetting = AlertSetting(minutesBefore = 5),
     val academies: List<ClassTable> = List(ACADEMY_COUNT) { defaultAcademy() },
     val academyAlert: AlertSetting = AlertSetting(minutesBefore = 10),
+    /** 수업 종료 알림 (학교 / 학원 따로): 수업이 끝나기 [AlertSetting.minutesBefore] 분 전 (0 = 끝나는 시각). */
+    val schoolEndAlert: AlertSetting = AlertSetting(minutesBefore = 0),
+    val academyEndAlert: AlertSetting = AlertSetting(minutesBefore = 0),
     /** 수업 녹음: 수업 시작 시각에 기본 녹음 앱을 엶 (학교 / 학원 따로). */
     val schoolRecord: Boolean = false,
     val academyRecord: Boolean = false,
@@ -227,6 +230,7 @@ object ScheduleStore {
         )
         .put("school", tableJson(t.school)).put("schoolAlert", alertJson(t.schoolAlert))
         .put("academies", JSONArray(t.academies.map { tableJson(it) })).put("academyAlert", alertJson(t.academyAlert))
+        .put("schoolEndAlert", alertJson(t.schoolEndAlert)).put("academyEndAlert", alertJson(t.academyEndAlert))
         .put("schoolRecord", t.schoolRecord).put("academyRecord", t.academyRecord)
         .put("workPaused", t.workPaused).put("schoolPaused", t.schoolPaused).put("academyPaused", t.academyPaused)
         .put("workPauseUntil", t.workPauseUntil).put("schoolPauseUntil", t.schoolPauseUntil).put("academyPauseUntil", t.academyPauseUntil)
@@ -252,6 +256,8 @@ object ScheduleStore {
             schoolAlert = alert(o.optJSONObject("schoolAlert"), d.schoolAlert),
             academies = List(ACADEMY_COUNT) { i -> table(ac?.optJSONObject(i), d.academies[i]) },
             academyAlert = alert(o.optJSONObject("academyAlert"), d.academyAlert),
+            schoolEndAlert = alert(o.optJSONObject("schoolEndAlert"), d.schoolEndAlert),
+            academyEndAlert = alert(o.optJSONObject("academyEndAlert"), d.academyEndAlert),
             schoolRecord = o.optBoolean("schoolRecord", false),
             academyRecord = o.optBoolean("academyRecord", false),
             workPaused = o.optBoolean("workPaused", false),
@@ -377,17 +383,30 @@ fun alertItems(t: Timetables, from: LocalDate, days: Int): List<AlertItem> {
                         "퇴근 ${a.minutesBefore}분 전 · ${hhmm(s.end.hour * 60 + s.end.minute)}")
                 }
             }
-            SlotKind.School -> t.schoolAlert.takeIf { it.enabled }?.let { a ->
-                out += AlertItem(s.key, s.start.minusMinutes(a.minutesBefore.toLong()).toInstant().toEpochMilli(), a,
-                    "수업 ${a.minutesBefore}분 전 · ${s.title} $time" + if (s.detail.isNotBlank()) " (${s.detail})" else "")
+            SlotKind.School -> {
+                t.schoolAlert.takeIf { it.enabled }?.let { a ->
+                    out += AlertItem(s.key, s.start.minusMinutes(a.minutesBefore.toLong()).toInstant().toEpochMilli(), a,
+                        "수업 ${a.minutesBefore}분 전 · ${s.title} $time" + if (s.detail.isNotBlank()) " (${s.detail})" else "")
+                }
+                t.schoolEndAlert.takeIf { it.enabled }?.let { a -> out += endItem(s, a, "수업") }
             }
-            SlotKind.Academy -> t.academyAlert.takeIf { it.enabled }?.let { a ->
-                out += AlertItem(s.key, s.start.minusMinutes(a.minutesBefore.toLong()).toInstant().toEpochMilli(), a,
-                    "학원 ${a.minutesBefore}분 전 · ${s.title} $time" + if (s.detail.isNotBlank()) " (${s.detail})" else "")
+            SlotKind.Academy -> {
+                t.academyAlert.takeIf { it.enabled }?.let { a ->
+                    out += AlertItem(s.key, s.start.minusMinutes(a.minutesBefore.toLong()).toInstant().toEpochMilli(), a,
+                        "학원 ${a.minutesBefore}분 전 · ${s.title} $time" + if (s.detail.isNotBlank()) " (${s.detail})" else "")
+                }
+                t.academyEndAlert.takeIf { it.enabled }?.let { a -> out += endItem(s, a, "학원") }
             }
         }
     }
     return out.filter { it.record || it.setting.notify || it.setting.popup || it.setting.sound }.sortedBy { it.atMs }
+}
+
+/** 수업·학원 종료 알림 하나: "수업 끝 5분 전 · 2교시 수학 ~10:50" (0분 = "수업 끝 · …"). */
+private fun endItem(s: Slot, a: AlertSetting, what: String): AlertItem {
+    val end = hhmm(s.end.hour * 60 + s.end.minute)
+    val head = if (a.minutesBefore == 0) "$what 끝" else "$what 끝 ${a.minutesBefore}분 전"
+    return AlertItem("${s.key}:e", s.end.minusMinutes(a.minutesBefore.toLong()).toInstant().toEpochMilli(), a, "$head · ${s.title} ~$end")
 }
 
 /** 수업 녹음 항목용 (알림·팝업·소리 없음). */

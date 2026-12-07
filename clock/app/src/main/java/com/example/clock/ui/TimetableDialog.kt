@@ -2,6 +2,7 @@ package com.example.clock.ui
 
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -184,8 +187,7 @@ fun TimetableDialog(onDismiss: () -> Unit) {
     var untilFor by remember { mutableStateOf<String?>(null) } // 보류 마감 시각 고르기 창
     var untilInfo by remember { mutableStateOf<Long?>(null) } // "이 시각 이후부터는 … 재적용" 안내 창
 
-    // 세로 화면으로만 (근무 요일 카드의 세로 슬라이더 배치에 맞춤)
-    LockPortrait()
+    // 세로·가로 화면 모두 (가로 화면에서는 근무 요일 카드를 두 칸씩 나란히)
 
     // 알림 소리 파일 고르기 (어느 알림의 것인지 기억해 둠)
     var soundFor by remember { mutableStateOf<String?>(null) }
@@ -200,6 +202,8 @@ fun TimetableDialog(onDismiss: () -> Unit) {
                 "ws" -> t.copy(work = t.work.copy(startAlert = t.work.startAlert.withSound()))
                 "we" -> t.copy(work = t.work.copy(endAlert = t.work.endAlert.withSound()))
                 "school" -> t.copy(schoolAlert = t.schoolAlert.withSound())
+                "schoolEnd" -> t.copy(schoolEndAlert = t.schoolEndAlert.withSound())
+                "academyEnd" -> t.copy(academyEndAlert = t.academyEndAlert.withSound())
                 else -> t.copy(academyAlert = t.academyAlert.withSound())
             },
         )
@@ -209,13 +213,14 @@ fun TimetableDialog(onDismiss: () -> Unit) {
         pickSound.launch(arrayOf("audio/*"))
     }
 
-    // 세로로 돌아간 뒤 창 크기가 가로 그대로 남지 않게: 화면 방향이 바뀌면 창을 새로 만듦 (내용 상태는 창 밖에 있어 그대로)
+    // 화면을 돌린 뒤 창 크기가 이전 방향 그대로 남지 않게: 화면 방향이 바뀌면 창을 새로 만듦 (내용 상태는 창 밖에 있어 그대로)
     androidx.compose.runtime.key(androidx.compose.ui.platform.LocalConfiguration.current.orientation) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
       // 이 창만 밝은 테마 (앱은 검은 테마라 흰 바탕에서 글자·버튼·칩이 흐리게 보이므로)
       MaterialTheme(colorScheme = TimetableColors) {
         Surface(Modifier.fillMaxSize(), color = Page, contentColor = Ink) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            // 가로 화면: 옆으로 간 내비게이션 바·카메라 구멍(노치)에 가리지 않게 displayCutoutPadding 도 줌
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding()) {
                 Row(Modifier.fillMaxWidth().background(CardBg).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = null, tint = Ink) }
                     Icon(Icons.Filled.CalendarViewWeek, contentDescription = null, tint = Teal)
@@ -260,10 +265,13 @@ fun TimetableDialog(onDismiss: () -> Unit) {
                                 RecordRow("수업 녹음", t.schoolRecord) { update(t.copy(schoolRecord = it)) }
                             }
                             Card {
-                                AlertRow("수업 알림", t.schoolAlert, onChange = { update(t.copy(schoolAlert = it)) }, onPickSound = { pickFor("school") })
+                                AlertRow("수업 시작 알림", t.schoolAlert, onChange = { update(t.copy(schoolAlert = it)) }, onPickSound = { pickFor("school") })
+                            }
+                            Card {
+                                AlertRow("수업 종료 알림", t.schoolEndAlert, onChange = { update(t.copy(schoolEndAlert = it)) }, onPickSound = { pickFor("schoolEnd") })
                             }
                             ResetButton("초기화") { resetAsk = "school" }
-                            ShareTextButton(Teal) { shareText(context, "학교 수업 시간표", schoolShareText(t.school, t.schoolAlert)) }
+                            ShareTextButton(Teal) { shareText(context, "학교 수업 시간표", schoolShareText(t.school, t.schoolAlert, t.schoolEndAlert)) }
                             PauseButton(t.schoolPaused, t.schoolPauseUntil, ask = { pauseAsk = "school" }, pickUntil = { untilFor = "school" }) { update(t.copy(schoolPaused = false, schoolPauseUntil = 0L)) }
                         }
                         else -> {
@@ -283,10 +291,13 @@ fun TimetableDialog(onDismiss: () -> Unit) {
                                 RecordRow("학원 수업 녹음", t.academyRecord) { update(t.copy(academyRecord = it)) }
                             }
                             Card {
-                                AlertRow("학원 알림", t.academyAlert, onChange = { update(t.copy(academyAlert = it)) }, onPickSound = { pickFor("academy") })
+                                AlertRow("학원 시작 알림", t.academyAlert, onChange = { update(t.copy(academyAlert = it)) }, onPickSound = { pickFor("academy") })
+                            }
+                            Card {
+                                AlertRow("학원 종료 알림", t.academyEndAlert, onChange = { update(t.copy(academyEndAlert = it)) }, onPickSound = { pickFor("academyEnd") })
                             }
                             repeat(ACADEMY_COUNT) { i -> ResetButton("학원${i + 1} 초기화") { resetAsk = "a$i" } }
-                            ShareTextButton(Teal) { shareText(context, "학원 수업 시간표", academyShareText(t.academies, t.academyAlert)) }
+                            ShareTextButton(Teal) { shareText(context, "학원 수업 시간표", academyShareText(t.academies, t.academyAlert, t.academyEndAlert)) }
                             PauseButton(t.academyPaused, t.academyPauseUntil, ask = { pauseAsk = "academy" }, pickUntil = { untilFor = "academy" }) { update(t.copy(academyPaused = false, academyPauseUntil = 0L)) }
                         }
                     }
@@ -362,7 +373,7 @@ fun TimetableDialog(onDismiss: () -> Unit) {
                         update(
                             when (k) {
                                 "work" -> t.copy(work = d.work)
-                                "school" -> t.copy(school = d.school, schoolAlert = d.schoolAlert, schoolRecord = d.schoolRecord)
+                                "school" -> t.copy(school = d.school, schoolAlert = d.schoolAlert, schoolEndAlert = d.schoolEndAlert, schoolRecord = d.schoolRecord)
                                 else -> { val i = k.drop(1).toInt(); t.copy(academies = t.academies.mapIndexed { j, a -> if (j == i) d.academies[i] else a }) }
                             },
                         )
@@ -632,7 +643,7 @@ private fun WorkTab(w: WorkSchedule, onChange: (WorkSchedule) -> Unit, onPickSou
         }
     }
     // 꺼진 토·일 카드는 숨김
-    visibleDays(w.sat, w.sun).forEach { i ->
+    val dayCard: @Composable (Int) -> Unit = { i ->
         val d = w.days[i]
         WorkDayCard(i, d) { nd ->
             val times = nd.start != d.start || nd.end != d.end
@@ -648,6 +659,18 @@ private fun WorkTab(w: WorkSchedule, onChange: (WorkSchedule) -> Unit, onPickSou
                 ),
             )
         }
+    }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    if (landscape) {
+        // 가로 화면: 요일 카드를 두 칸씩 나란히 (넓은 화면을 쓰고, 스크롤을 줄임). 홀수면 마지막 줄 오른쪽은 빈칸
+        visibleDays(w.sat, w.sun).chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { i -> Box(Modifier.weight(1f)) { dayCard(i) } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    } else {
+        visibleDays(w.sat, w.sun).forEach { i -> dayCard(i) }
     }
     Card {
         AlertRow("출근 알림", w.startAlert, onChange = { onChange(w.copy(startAlert = it)) }, onPickSound = { onPickSound("ws") })
@@ -725,7 +748,7 @@ private fun HeadCell(text: String, bg: Color, modifier: Modifier, small: Boolean
 }
 
 /**
- * 요일 하나 (세로 화면):
+ * 요일 하나 (세로 화면은 한 줄에 하나, 가로 화면은 두 개씩 나란히):
  *  [켜기] 일요일  [근무 장소 ____]
  *   ┃0시          출근  09:00      ← 시각을 누르면 시각 고르기
  *   ●             퇴근  18:00
