@@ -180,6 +180,7 @@
     <string name="couple_menu">커플룩</string>
     <string name="couple_receive">커플룩 받기</string>
     <string name="couple_send">커플룩 보내기</string>
+    <string name="couple_gallery">갤러리 저장</string>
     <string name="couple_tailscale">TailScale 설치</string>
     <string name="couple_send_nothing">보낼 배경이 없습니다. [play] 에서 사진 · 동영상 · 음악을 먼저 고르세요 (카메라 · 인터넷 배경은 보낼 수 없음)</string>
     <string name="analog_clock_menu">아나로그 시계</string>

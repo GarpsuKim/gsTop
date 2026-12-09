@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.LocalParking
@@ -1644,6 +1645,7 @@ private fun coupleLookKinds(context: Context, settings: ClockSettings, music: Mu
  * [💑 커플룩 ▾] 버튼 (오른쪽 아래 묶음 맨 앞):
  *  - 커플룩 받기 = [모드] → [커플룩 받기] 와 같은 창 (켜짐/꺼짐 표시)
  *  - 커플룩 보내기 = 지금 배경 설정 (사진·슬라이드쇼 또는 동영상 + 음악) 을 그대로 상대 폰으로 (전용 메뉴의 [보내기] 와 같은 전송)
+ *  - 갤러리 저장 = 마지막으로 받은 사진 · 동영상 (· 음악) 을 원본 그대로 폰의 공용 폴더로 (BgShareGalleryDialog)
  *  - TailScale 설치 = 안내 창 → [설치] 면 구글 플레이 스토어
  */
 @Composable
@@ -1652,6 +1654,7 @@ private fun CoupleLookMenu(settings: ClockSettings, music: MusicViewModel?) {
     var receiveOpen by remember { mutableStateOf(false) }
     var sendJobs by remember { mutableStateOf<List<BgShare.Kind>?>(null) }
     var tailscaleOpen by remember { mutableStateOf(false) }
+    var galleryOpen by remember { mutableStateOf(false) }
     FlatMenuButton(
         button = {
             Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1687,6 +1690,15 @@ private fun CoupleLookMenu(settings: ClockSettings, music: MusicViewModel?) {
                 }
             },
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.couple_gallery), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = !BgShare.saving,
+            onClick = {
+                close()
+                galleryOpen = true
+            },
+        )
         HorizontalDivider()
         DropdownMenuItem(
             text = { Text(stringResource(R.string.couple_tailscale), style = MaterialTheme.typography.bodyMedium) },
@@ -1706,6 +1718,7 @@ private fun CoupleLookMenu(settings: ClockSettings, music: MusicViewModel?) {
         )
     }
     if (tailscaleOpen) TailscaleInstallDialog(onDismiss = { tailscaleOpen = false })
+    if (galleryOpen) BgShareGalleryDialog(onDismiss = { galleryOpen = false })
 }
 
 /**
