@@ -106,9 +106,9 @@ object SettingsBackup {
         }
     }
 
-    /** 파일 이름 보기: 시계설정_20261130_2215.txt */
+    /** 파일 이름 보기: CoupleLook설정_20261130_2215.txt */
     fun suggestedFileName(): String =
-        "시계설정_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")) + ".txt"
+        "CoupleLook설정_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")) + ".txt"
 
     // ─────────────────────────────── 복원 ───────────────────────────────
 

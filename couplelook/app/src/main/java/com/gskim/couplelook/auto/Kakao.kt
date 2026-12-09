@@ -67,7 +67,7 @@ object Kakao {
     fun sendCode(context: Context): String {
         val code = "%06d".format(java.security.SecureRandom().nextInt(1_000_000))
         prefs(context).edit().putBoolean(KEY_VERIFIED, false).apply()
-        sendMemo(context, "🔐 CoupleLook 카카오 연결 확인 번호: $code\n시계 앱의 확인 칸에 이 6자리를 넣으세요.", verified = false)
+        sendMemo(context, "🔐 CoupleLook 카카오 연결 확인 번호: $code\nCoupleLook 앱의 확인 칸에 이 6자리를 넣으세요.", verified = false)
         return code
     }
 
