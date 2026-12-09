@@ -4,14 +4,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -26,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -331,6 +336,123 @@ object BgShare {
         return "$base.$ext"
     }
 
+    // ───── 받은 배경을 갤러리에 저장 ([💑 커플룩 ▾] → [갤러리 저장]) ─────
+
+    /** 갤러리(사진 앱)·음악 앱에 보일 폴더 이름: Pictures/…, Movies/…, Music/… */
+    const val GALLERY_DIR = "영원한시계"
+
+    /** 마지막으로 받아 둔 것 (종류마다 다음에 같은 종류를 받으면 바뀜). [received] = 받은 때 (가장 늦은 파일 시각). */
+    data class Inbox(val images: List<File>, val videos: List<File>, val music: List<File>, val received: Long) {
+        fun of(kind: Kind) = when (kind) {
+            Kind.Images -> images
+            Kind.Video -> videos
+            Kind.Music -> music
+        }
+        val isEmpty get() = images.isEmpty() && videos.isEmpty() && music.isEmpty()
+    }
+
+    private fun mimeOf(f: File): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()).orEmpty()
+
+    /** 받은 파일들 (보낸 순서대로). 사진·동영상 폴더는 한 종류만 들어 있음 (받을 때 기록, 기록이 없으면 확장자로). */
+    fun inbox(context: Context): Inbox {
+        fun files(dir: String) = File(context.filesDir, dir).walkTopDown().filter { it.isFile }
+            .sortedBy { it.parentFile?.name?.toIntOrNull() ?: Int.MAX_VALUE }.toList()
+        val media = files(INBOX)
+        val music = files(MUSIC)
+        val (images, videos) = when (Kind.of(prefs(context).getString("inbox_kind", "").orEmpty())) {
+            Kind.Images -> media to emptyList()
+            Kind.Video -> emptyList<File>() to media
+            else -> media.filter { mimeOf(it).startsWith("image/") } to media.filter { mimeOf(it).startsWith("video/") }
+        }
+        val all = images + videos + music
+        return Inbox(images, videos, music, all.maxOfOrNull { it.lastModified() } ?: 0L)
+    }
+
+    /** 같은 파일들인지 알아보는 표시 (개수 + 가장 늦은 파일 시각). */
+    private fun signature(files: List<File>) = "${files.size}:${files.maxOfOrNull { it.lastModified() } ?: 0}"
+
+    /** [files] 를 이미 갤러리에 저장했으면 true (같은 것을 두 번 저장하지 않게 창에서 표시). */
+    fun isSaved(context: Context, kind: Kind, files: List<File>) =
+        files.isNotEmpty() && prefs(context).getString("gallery_saved_${kind.wire}", null) == signature(files)
+
+    /** 갤러리 저장은 Android 10 이상만 (저장소 권한 없이 공용 폴더에 쓸 수 있는 버전). */
+    val canSaveToGallery get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+    /** 저장하는 중이면 true (같은 때 두 번 저장하지 않게). */
+    var saving by mutableStateOf(false)
+        private set
+
+    /**
+     * 받은 [kinds] 를 폰의 공용 폴더로 복사 (원본 그대로): 사진 → Pictures/영원한시계, 동영상 → Movies/영원한시계,
+     * 음악 → Music/영원한시계. 갤러리·음악 앱에 바로 보임. 화면과 따로 끝까지 돌고 결과는 토스트로.
+     * 같은 이름이 이미 있으면 시스템이 이름 뒤에 (1) 을 붙임.
+     */
+    fun saveToGallery(context: Context, kinds: List<Kind>) {
+        val app = context.applicationContext
+        if (saving || kinds.isEmpty() || !canSaveToGallery) return
+        saving = true
+        work.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { saveBlocking(app, kinds) } }
+            saving = false
+            result.onSuccess { done ->
+                val ok = done.filter { it.second > 0 }.joinToString(" · ") { (k, n) -> "${k.label} $n" + unit(k) }
+                val failed = done.sumOf { it.third }
+                toast(
+                    app,
+                    (if (ok.isEmpty()) "저장하지 못했습니다" else "갤러리에 저장했습니다: $ok (폴더 $GALLERY_DIR)") +
+                        (if (failed > 0) " · 실패 ${failed}개" else ""),
+                )
+            }.onFailure {
+                Log.w(TAG, "갤러리 저장 실패", it)
+                toast(app, "저장하지 못했습니다: ${it.message ?: it.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun unit(kind: Kind) = when (kind) {
+        Kind.Images -> "장"
+        Kind.Video -> "개"
+        Kind.Music -> "곡"
+    }
+
+    /** (종류, 저장한 수, 실패한 수) 목록. 받기와 같은 자물쇠 → 저장하는 동안 새로 받아 파일이 바뀌지 않음. */
+    @Synchronized
+    private fun saveBlocking(context: Context, kinds: List<Kind>): List<Triple<Kind, Int, Int>> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+        val box = inbox(context)
+        val cr = context.contentResolver
+        return kinds.map { kind ->
+            val files = box.of(kind)
+            val (collection, dir, fallbackMime) = when (kind) {
+                Kind.Images -> Triple(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_PICTURES, "image/jpeg")
+                Kind.Video -> Triple(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_MOVIES, "video/mp4")
+                Kind.Music -> Triple(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_MUSIC, "audio/mpeg")
+            }
+            var ok = 0
+            files.forEach { f ->
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(f).ifBlank { fallbackMime })
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/$GALLERY_DIR")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1) // 다 쓰기 전에는 갤러리에 안 보이게
+                }
+                val uri = runCatching { cr.insert(collection, values) }.getOrNull() ?: return@forEach
+                val written = runCatching {
+                    cr.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out, 64 * 1024) } }
+                    cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                }
+                if (written.isSuccess) ok++ else {
+                    Log.w(TAG, "갤러리 저장 실패: ${f.name}", written.exceptionOrNull())
+                    runCatching { cr.delete(uri, null, null) }
+                }
+            }
+            if (ok > 0 && ok == files.size) prefs(context).edit().putString("gallery_saved_${kind.wire}", signature(files)).apply()
+            Log.i(TAG, "갤러리 저장: ${kind.label} $ok/${files.size} → $dir/$GALLERY_DIR")
+            Triple(kind, ok, files.size - ok)
+        }
+    }
+
     // ───── 받기 (BgShareService 의 스레드에서) ─────
 
     /** 받은 것을 바로 틀 곳 (MainActivity 가 떠 있는 동안 등록). 없으면 [pending] 으로 두고 알림. */
@@ -387,6 +509,8 @@ object BgShare {
                 dest.deleteRecursively()
                 if (!stage.renameTo(dest)) error("저장하지 못함")
                 val placed = files.map { File(dest, it.relativeTo(stage).path) }
+                // 받은 사진·동영상 폴더에 지금 든 것이 사진인지 동영상인지 ([갤러리 저장] 이 씀)
+                if (kind != Kind.Music) prefs(context).edit().putString("inbox_kind", kind.wire).apply()
                 out.writeUTF("OK")
                 out.flush()
                 Log.i(TAG, "받음: ${kind.label} ${placed.size}개 ← $sender ($from)")
@@ -638,6 +762,80 @@ fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Un
             }) { Text("보내기") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
+/**
+ * [커플룩] → [갤러리 저장] 창: 마지막으로 받은 사진 · 동영상 · 음악을 골라 폰의 공용 폴더로 저장.
+ * 사진 · 동영상은 기본으로 고름 (이미 저장한 것은 빼고), 음악은 갤러리에 안 보이므로 기본은 안 고름.
+ */
+@Composable
+fun BgShareGalleryDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val box by produceState<BgShare.Inbox?>(null) { value = withContext(Dispatchers.IO) { BgShare.inbox(context) } }
+    val picked = remember { mutableStateMapOf<BgShare.Kind, Boolean>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("갤러리 저장") },
+        text = {
+            val b = box
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    !BgShare.canSaveToGallery -> Text("Android 10 이상에서만 저장할 수 있습니다.")
+                    b == null -> Text("받은 배경을 찾는 중…")
+                    b.isEmpty -> Text(
+                        "받은 배경이 없습니다. [커플룩 받기] 를 켜 두고 상대가 [커플룩 보내기] 로 보내면, " +
+                            "받은 사진 · 동영상 · 음악을 여기서 저장할 수 있습니다.",
+                    )
+                    else -> {
+                        // 가로 화면에서도 고르는 칸이 가려지지 않게 설명은 한 줄로
+                        Text(
+                            "받은 배경 (" +
+                                java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.KOREA).format(java.util.Date(b.received)) +
+                                ") · 원본 그대로",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        BgShare.Kind.entries.forEach { kind ->
+                            val files = b.of(kind)
+                            if (files.isEmpty()) return@forEach
+                            val saved = BgShare.isSaved(context, kind, files)
+                            val on = picked[kind] ?: (kind != BgShare.Kind.Music && !saved)
+                            val (count, where) = when (kind) {
+                                BgShare.Kind.Images -> "사진 ${files.size}장" to "갤러리 · Pictures/${BgShare.GALLERY_DIR}"
+                                BgShare.Kind.Video -> "동영상 ${files.size}개" to "갤러리 · Movies/${BgShare.GALLERY_DIR}"
+                                BgShare.Kind.Music -> "음악 ${files.size}곡" to "음악 앱 · Music/${BgShare.GALLERY_DIR}"
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = on, onCheckedChange = { picked[kind] = it }, enabled = !BgShare.saving)
+                                Column {
+                                    Text(count + if (saved) "  (이미 저장함)" else "", style = MaterialTheme.typography.bodyMedium)
+                                    Text(where, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (BgShare.saving) Text("저장하는 중…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val b = box
+            val kinds = if (b == null) emptyList() else BgShare.Kind.entries.filter { k ->
+                b.of(k).isNotEmpty() && (picked[k] ?: (k != BgShare.Kind.Music && !BgShare.isSaved(context, k, b.of(k))))
+            }
+            if (BgShare.canSaveToGallery && b != null && !b.isEmpty) {
+                TextButton(enabled = kinds.isNotEmpty() && !BgShare.saving, onClick = {
+                    BgShare.saveToGallery(context, kinds)
+                    onDismiss()
+                }) { Text("저장") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("닫기") }
+            }
+        },
+        dismissButton = {
+            if (BgShare.canSaveToGallery && box?.isEmpty == false) TextButton(onClick = onDismiss) { Text("취소") }
+        },
     )
 }
 
