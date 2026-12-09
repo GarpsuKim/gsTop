@@ -1,0 +1,5 @@
+# Windows 배치 파일은 CRLF 줄 끝이어야 cmd 가 한글 줄을 제대로 읽음 (LF 면 줄이 깨져 실행 안 됨)
+*.bat text eol=crlf
+*.BAT text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

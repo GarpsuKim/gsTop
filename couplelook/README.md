@@ -516,7 +516,6 @@ Android Studio 없이 명령줄로 빌드합니다. (Android SDK: `C:\Android\sd
 | `_BUILD_WIFI.BAT` | 와이파이 설치용 디버그 APK 빌드 (앱 이름 = 이 파일의 `set "AppIcon=..."`) → `app\build\outputs\apk\debug\app-debug.apk` |
 | `_BUILD_Telegram.BAT` | 텔레그램 전송용 디버그 APK 빌드 (앱 이름 = 이 파일의 `set "AppIcon=..."`) |
 | `_RUN_TELEGRAM.BAT` | 봇 토큰 확인 (형식 + 텔레그램 getMe, 틀리면 빌드하지 않고 멈춤, 봇 이름·받는 곳 표시) → `_BUILD_Telegram.BAT` 로 빌드 → 텔레그램 봇으로 폰에 전송 (최대 10분, 실패하면 이유 표시, 끝나면 받은 곳 표시) (`telegram_config.bat`에 `BOT_TOKEN`, `CHAT_ID` 필요) |
-| `runTelegram2.bat` | `_RUN_TELEGRAM.BAT` 와 같지만 **빌드 없이** 이미 만든 APK 만 전송 (먼저 `_BUILD_Telegram.BAT`, APK 만든 시각 표시) |
 | `_RUN_WIFI.BAT` | `_BUILD_WIFI.BAT` 로 빌드 → adb 무선 디버깅으로 폰에 설치·실행 (IP/포트 입력, 마지막 주소는 `adb_addr.txt`에 기억) |
 | `_BUILD_RELEASE.BAT` | **배포용 릴리스 빌드** (앱 이름 "CoupleLook", 릴리스 키로 서명, 코드 축소). 서명 키 비밀번호를 매번 물음 (저장 안 함) → `app\build\outputs\apk\release\app-release.apk`. `_BUILD_RELEASE.BAT aab` 이면 Play 스토어용 `app-release.aab` 도 |
 | `_DUMP_PREFS.BAT` | 폰에서 지금 쓰는 설정 파일(`clock_prefs.xml`, `chime_prefs.xml`)을 꺼내 `prefs_dump` 폴더에 저장 (와이파이 adb, 디버그 빌드) |
