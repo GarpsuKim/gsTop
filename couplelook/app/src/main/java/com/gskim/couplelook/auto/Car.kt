@@ -389,7 +389,7 @@ object CarLink {
             PendingIntent.getActivity(context, 71, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(context.getString(R.string.car_parking_title, recordText(r)))
             .setContentText(
                 context.getString(if (r.hasLocation) R.string.car_parking_text else R.string.car_parking_no_location),

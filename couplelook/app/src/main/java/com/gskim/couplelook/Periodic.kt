@@ -120,7 +120,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         )
         val text = "새 버전 $name 이 나왔습니다. 누르면 내려받습니다 (설치하면 설정은 그대로)."
         val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("CoupleLook 새 버전")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

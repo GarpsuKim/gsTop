@@ -299,7 +299,7 @@ object MedScheduler {
             t.monthValue, t.dayOfMonth, context.getString(slot.label), hour12(t.hour), t.minute,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(context.getString(R.string.med_late_title))
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

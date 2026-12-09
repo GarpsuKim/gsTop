@@ -269,7 +269,7 @@ class ChimeService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(getString(R.string.chime_playing))
             .setContentText(
                 ChimeStore.load(this).let { if (it.isBuiltinBell) getString(R.string.chime_bell) else it.fileName },

@@ -532,7 +532,7 @@ object ScheduleAlarm {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(item.text.substringBefore(" · "))
             .setContentText(item.text.substringAfter(" · ", item.text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

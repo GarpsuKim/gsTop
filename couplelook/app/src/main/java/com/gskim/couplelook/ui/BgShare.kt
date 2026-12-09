@@ -444,7 +444,7 @@ object BgShare {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("배경화면을 받았습니다")
             .setContentText("${r.from} 에게서 ${r.kind.label} ${r.files.size}개 · 누르면 바로 틀기")
             .setAutoCancel(true)
@@ -511,7 +511,7 @@ class BgShareService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("커플룩 받기 대기 중")
             .setContentText("포트 ${BgShare.PORT} · 끄기: [커플룩] → [커플룩 받기]")
             .setPriority(NotificationCompat.PRIORITY_MIN)
