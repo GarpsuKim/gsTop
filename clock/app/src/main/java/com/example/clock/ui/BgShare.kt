@@ -1,0 +1,620 @@
+package com.example.clock.ui
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.util.Log
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.example.clock.MainActivity
+import com.example.clock.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+
+// ─────────────────────────── 배경화면 주고받기 ───────────────────────────
+// 이 앱을 쓰는 두 사람이 지금 틀어 둔 배경 (사진 슬라이드쇼 · 동영상 · 음악) 을 파일째 서로 보냄.
+//  - 받는 쪽: [모드] → [배경화면 자동 수신] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
+//    (앱을 닫아도). 받으면 바로 배경으로 틈 (앱이 떠 있지 않으면 다음에 앱을 열 때, 알림을 누르면 바로).
+//  - 보내는 쪽: 슬라이드쇼 · 동영상 · 음악 전용 메뉴의 [보내기] → 상대 IP 주소 (Tailscale 100.x.x.x 또는 같은 와이파이 192.168.x.x)
+//  - 암호 없음. 받는 쪽이 미리 등록한 보내는 쪽 IP 주소에서 온 것만 받음 (등록 안 된 주소 · 인터넷 주소는 끊음).
+// 주고받는 형식 (TCP, DataOutputStream): "CLOCKBG1", 종류, 보낸 기기, 파일 수, [이름, 크기, 내용] × 파일 수 → 답 "OK" / "ERR …"
+
+object BgShare {
+    const val PORT = 47321
+    private const val MAGIC = "CLOCKBG1"
+    private const val TAG = "BgShare"
+    private const val MAX_FILES = 1000
+    private const val INBOX = "bg_inbox" // 받은 사진 · 동영상 (배경으로 복사한 뒤엔 다음에 받을 때 지움)
+    private const val MUSIC = "bg_music" // 받은 음악 (그 파일을 바로 재생하므로 다음 음악을 받을 때까지 둠)
+
+    enum class Kind(val wire: String, val label: String) {
+        Images("images", "사진"), Video("video", "동영상"), Music("music", "음악");
+
+        companion object {
+            fun of(wire: String) = entries.firstOrNull { it.wire == wire }
+        }
+    }
+
+    /** 보낼 파일 하나: 읽을 주소 + 상대에게 보일 이름 (확장자 포함). */
+    data class Item(val uri: Uri, val name: String)
+
+    /** 받은 것: 종류 · 보낸 기기 · 파일들 (순서대로). */
+    data class Received(val kind: Kind, val from: String, val files: List<File>)
+
+    // ───── 설정 (자동 수신 켬/끔, 마지막에 보낸 주소) ─────
+    private fun prefs(context: Context) = context.getSharedPreferences("bg_share", Context.MODE_PRIVATE)
+
+    var enabledState by mutableStateOf<Boolean?>(null) // 메뉴 표시용 (null = 아직 안 읽음)
+        private set
+
+    fun isEnabled(context: Context): Boolean =
+        enabledState ?: prefs(context).getBoolean("auto", false).also { enabledState = it }
+
+    fun setEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("auto", on).apply()
+        enabledState = on
+        update(context)
+    }
+
+    /** 받는 쪽: 미리 등록한 보내는 쪽 주소들 (여기서 온 것만 받음). 비어 있으면 아무것도 받지 않음. */
+    var allowedState by mutableStateOf<List<String>?>(null) // 창 표시용
+        private set
+
+    fun allowed(context: Context): List<String> =
+        allowedState ?: prefs(context).getString("allowed", "").orEmpty().lines().filter { it.isNotBlank() }.also { allowedState = it }
+
+    private fun saveAllowed(context: Context, list: List<String>) {
+        prefs(context).edit().putString("allowed", list.joinToString("\n")).apply()
+        allowedState = list
+    }
+
+    /** 주소 등록 (같은 주소는 한 번만). 잘못된 형식이면 false. */
+    fun addAllowed(context: Context, ip: String): Boolean {
+        val a = normalize(ip) ?: return false
+        val now = allowed(context)
+        if (a !in now) saveAllowed(context, now + a)
+        return true
+    }
+
+    fun removeAllowed(context: Context, ip: String) = saveAllowed(context, allowed(context) - ip)
+
+    /** 비교용 주소 글자: IPv4 "100.64.1.2", IPv6 는 표준 표기 (구역 표시 % 뒤는 버림). 형식이 틀리면 null. */
+    private fun normalize(ip: String): String? {
+        val t = ip.trim().substringBefore('%').removePrefix("[").removeSuffix("]")
+        if (t.isEmpty()) return null
+        val v4 = t.split('.')
+        if (v4.size == 4) return if (v4.all { p -> p.toIntOrNull()?.let { it in 0..255 } == true }) v4.joinToString(".") { it.toInt().toString() } else null
+        if (!t.contains(':') || !t.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) return null
+        // 숫자 · 콜론만 있는 IPv6 글자는 이름 조회 없이 그대로 주소로 바뀜
+        return runCatching { InetAddress.getByName(t).hostAddress?.substringBefore('%') }.getOrNull()
+    }
+
+    private fun normalize(a: InetAddress): String {
+        // IPv6 안에 넣은 IPv4 (::ffff:1.2.3.4) 는 IPv4 로
+        val b = a.address
+        if (a is Inet6Address && b.size == 16 && b.take(10).all { it.toInt() == 0 } && b[10].toInt() == -1 && b[11].toInt() == -1) {
+            return b.takeLast(4).joinToString(".") { (it.toInt() and 0xFF).toString() }
+        }
+        return a.hostAddress.orEmpty().substringBefore('%')
+    }
+
+    fun lastAddress(context: Context): String = prefs(context).getString("last_ip", "").orEmpty()
+    private fun saveLastAddress(context: Context, ip: String) = prefs(context).edit().putString("last_ip", ip).apply()
+
+    /** 켜져 있으면 수신 서비스를 띄우고, 꺼져 있으면 내림 (앱 시작 · 부팅 · 지킴이에서 부름). */
+    fun update(context: Context) {
+        if (isEnabled(context)) {
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, BgShareService::class.java)) }
+                .onFailure { Log.w(TAG, "수신 서비스를 띄울 수 없음", it) }
+        } else {
+            runCatching { context.stopService(Intent(context, BgShareService::class.java)) }
+        }
+    }
+
+    /** 이 폰의 주소들 (상대에게 알려 줄 것). Tailscale 주소 먼저. */
+    fun myAddresses(): List<String> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { ni -> ni.inetAddresses.toList().filterIsInstance<Inet4Address>().map { ni.name to it.hostAddress.orEmpty() } }
+            .filter { (_, ip) -> ip.isNotBlank() }
+            .sortedBy { (_, ip) -> if (isTailscale(ip)) 0 else 1 }
+            .map { (name, ip) -> if (isTailscale(ip)) "$ip  (Tailscale)" else "$ip  ($name)" }
+    }.getOrDefault(emptyList())
+
+    private fun isTailscale(ip: String): Boolean {
+        val p = ip.split('.').mapNotNull { it.toIntOrNull() }
+        return p.size == 4 && p[0] == 100 && p[1] in 64..127
+    }
+
+    /** 같은 와이파이 · Tailscale 같은 사설 주소인지 (여기서 온 연결만 받음). */
+    private fun isPrivate(a: InetAddress): Boolean {
+        if (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress) return true
+        if (a is Inet4Address) {
+            val b = a.address
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            return b0 == 100 && b1 in 64..127 // Tailscale (CGNAT 대역)
+        }
+        if (a is Inet6Address) return (a.address[0].toInt() and 0xFE) == 0xFC // fc00::/7 (Tailscale fd7a:…)
+        return false
+    }
+
+    // ───── 보내기 ─────
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** 보내기 중이면 true (같은 때 두 번 보내지 않게). */
+    var sending by mutableStateOf(false)
+        private set
+
+    /**
+     * [kind] 의 파일들 ([items] 가 만들어 줌) 을 [address] 로 보냄. 화면과 따로 끝까지 돌고 결과는 토스트로.
+     * [address]: "100.64.1.2" 또는 "100.64.1.2:47321".
+     */
+    fun send(context: Context, address: String, kind: Kind, items: suspend (Context) -> List<Item>) {
+        val app = context.applicationContext
+        val target = address.trim()
+        saveLastAddress(app, target)
+        if (sending) {
+            toast(app, "이미 보내는 중입니다")
+            return
+        }
+        sending = true
+        work.launch {
+            val result = runCatching {
+                val list = items(app)
+                if (list.isEmpty()) error("보낼 ${kind.label} 파일이 없습니다")
+                toast(app, "${kind.label} ${list.size}개를 $target 로 보내는 중…")
+                withContext(Dispatchers.IO) { sendBlocking(app, target, kind, list) }
+                list.size
+            }
+            sending = false
+            result.onSuccess { toast(app, "보냄: ${kind.label} ${it}개 → $target") }
+                .onFailure {
+                    Log.w(TAG, "보내기 실패", it)
+                    toast(app, "보내지 못했습니다: ${friendly(it)}")
+                }
+        }
+    }
+
+    private fun friendly(e: Throwable): String = when (e) {
+        is java.net.ConnectException -> "상대 폰에 연결할 수 없음 (주소 · 자동 수신 켜짐 · Tailscale/와이파이 확인)"
+        is java.net.SocketTimeoutException -> "응답 없음 (상대 폰 주소 · 네트워크 확인)"
+        is java.net.UnknownHostException -> "주소가 잘못됨"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    private fun sendBlocking(context: Context, address: String, kind: Kind, items: List<Item>) {
+        // "주소" 또는 "주소:포트" (IPv6 주소처럼 ':' 가 여럿이면 포트 없이 주소 전체)
+        val oneColon = address.count { it == ':' } == 1
+        val host = if (oneColon) address.substringBefore(':') else address
+        val port = (if (oneColon) address.substringAfter(':').toIntOrNull() else null) ?: PORT
+        // 크기를 먼저 알아야 함: 모르면 앱 캐시에 복사해서 잼
+        val tmp = File(context.cacheDir, "bg_send").apply { deleteRecursively(); mkdirs() }
+        try {
+            val sized = items.mapIndexed { i, item ->
+                val size = sizeOf(context, item.uri)
+                if (size >= 0) {
+                    Triple(item, item.uri, size)
+                } else {
+                    val f = File(tmp, i.toString())
+                    open(context, item.uri).use { input -> f.outputStream().use { o -> input.copyTo(o) } }
+                    Triple(item, Uri.fromFile(f), f.length())
+                }
+            }
+            Socket().use { s ->
+                s.connect(InetSocketAddress(host, port), 10_000)
+                s.soTimeout = 120_000
+                val out = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 64 * 1024))
+                out.writeUTF(MAGIC)
+                out.writeUTF(kind.wire)
+                out.writeUTF(Build.MODEL.orEmpty())
+                out.writeInt(sized.size)
+                for ((item, uri, size) in sized) {
+                    out.writeUTF(item.name)
+                    out.writeLong(size)
+                    open(context, uri).use { input -> copyExactly(input, out, size) }
+                }
+                out.flush()
+                val reply = DataInputStream(s.getInputStream()).readUTF()
+                if (reply != "OK") error(reply.removePrefix("ERR ").ifBlank { "상대 폰이 받지 않았습니다" })
+            }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    private fun open(context: Context, uri: Uri): InputStream =
+        if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri)!!
+
+    /** 파일 크기 (모르면 -1). */
+    private fun sizeOf(context: Context, uri: Uri): Long {
+        if (uri.scheme == "file") return File(uri.path!!).takeIf { it.exists() }?.length() ?: -1
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) return it.getLong(0)
+            }
+        }
+        return runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1
+    }
+
+    /** 내용 그대로 [size] 바이트 (중간에 파일이 바뀌어 짧으면 오류). */
+    private fun copyExactly(input: InputStream, out: java.io.OutputStream, size: Long) {
+        val buf = ByteArray(64 * 1024)
+        var left = size
+        while (left > 0) {
+            val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) error("파일을 끝까지 읽지 못했습니다")
+            out.write(buf, 0, n)
+            left -= n
+        }
+    }
+
+    /** 보낼 때 쓸 이름: 표시 이름 + 확장자 (파일 종류로). */
+    fun nameFor(context: Context, uri: Uri, display: String, fallbackExt: String): String {
+        val ext = if (uri.scheme == "file") {
+            uri.lastPathSegment?.substringAfterLast('.', "")?.ifBlank { null }
+        } else {
+            runCatching { MimeTypeMap.getSingleton().getExtensionFromMimeType(context.contentResolver.getType(uri)) }.getOrNull()
+        } ?: fallbackExt
+        val base = display.ifBlank { "file" }.substringBeforeLast(".$ext")
+        return "$base.$ext"
+    }
+
+    // ───── 받기 (BgShareService 의 스레드에서) ─────
+
+    /** 받은 것을 바로 틀 곳 (MainActivity 가 떠 있는 동안 등록). 없으면 [pending] 으로 두고 알림. */
+    @Volatile
+    var listener: ((Received) -> Unit)? = null
+
+    private val main = Handler(Looper.getMainLooper())
+
+    internal fun serve(context: Context, server: ServerSocket) {
+        while (!server.isClosed) {
+            val s = runCatching { server.accept() }.getOrNull() ?: continue
+            Thread({ handle(context, s) }, "bg-share-recv").start()
+        }
+    }
+
+    @Synchronized // 한 번에 하나씩 받음 (받는 폴더를 같이 씀)
+    private fun handle(context: Context, s: Socket) {
+        s.use { sock ->
+            val remote = sock.inetAddress
+            if (!isPrivate(remote)) {
+                Log.w(TAG, "사설 주소가 아님 → 끊음: $remote")
+                return
+            }
+            sock.soTimeout = 120_000
+            val out = DataOutputStream(sock.getOutputStream())
+            // 미리 등록한 보내는 쪽 주소에서 온 것만 받음
+            val from = normalize(remote)
+            // (수신 스레드라 화면 상태 대신 저장된 값을 바로 읽음)
+            val registered = prefs(context).getString("allowed", "").orEmpty().lines().filter { it.isNotBlank() }
+            if (from !in registered) {
+                Log.w(TAG, "등록되지 않은 주소 → 거절: $from")
+                runCatching { out.writeUTF("ERR 받는 폰에 이 폰의 주소($from)가 등록되어 있지 않습니다"); out.flush() }
+                return
+            }
+            val stage = File(context.filesDir, "bg_recv_tmp").apply { deleteRecursively(); mkdirs() }
+            try {
+                val input = DataInputStream(BufferedInputStream(sock.getInputStream(), 64 * 1024))
+                if (input.readUTF() != MAGIC) error("형식이 다름")
+                val kind = Kind.of(input.readUTF()) ?: error("모르는 종류")
+                val sender = input.readUTF().take(60).ifBlank { from }
+                val n = input.readInt()
+                if (n !in 1..MAX_FILES) error("파일 수가 잘못됨")
+                val files = mutableListOf<File>()
+                repeat(n) { i ->
+                    val name = input.readUTF().replace(Regex("[\\\\/:*?\"<>|\n\r]"), "_").take(120).ifBlank { "file" }
+                    val size = input.readLong()
+                    if (size < 0 || size > stage.usableSpace - 200L * 1024 * 1024) error("저장 공간 부족")
+                    val f = File(stage, "$i/$name").apply { parentFile?.mkdirs() }
+                    f.outputStream().buffered(64 * 1024).use { o -> copyExactly(input, o, size) }
+                    files += f
+                }
+                // 다 받았으면 제자리로 (음악은 따로 둠: 그 파일을 바로 재생)
+                val dest = File(context.filesDir, if (kind == Kind.Music) MUSIC else INBOX)
+                dest.deleteRecursively()
+                if (!stage.renameTo(dest)) error("저장하지 못함")
+                val placed = files.map { File(dest, it.relativeTo(stage).path) }
+                out.writeUTF("OK")
+                out.flush()
+                Log.i(TAG, "받음: ${kind.label} ${placed.size}개 ← $sender ($from)")
+                deliver(context, Received(kind, sender, placed))
+            } catch (e: Exception) {
+                Log.w(TAG, "받기 실패 ($remote)", e)
+                stage.deleteRecursively()
+                runCatching { out.writeUTF("ERR ${e.message ?: "받기 실패"}"); out.flush() }
+            }
+        }
+    }
+
+    // 앱이 떠 있지 않을 때 받은 것 (다음에 앱을 열면 틈). 프로세스가 살아 있는 동안만 기억하면 부족하므로 파일로도 남김.
+    private fun pendingFile(context: Context) = File(context.filesDir, "bg_pending.txt")
+
+    private fun deliver(context: Context, r: Received) {
+        main.post {
+            val l = listener
+            if (l != null) {
+                l(r)
+                toast(context, "${r.from} 에게서 ${r.kind.label} ${r.files.size}개를 받았습니다")
+            } else {
+                runCatching {
+                    pendingFile(context).writeText(
+                        (listOf(r.kind.wire, r.from) + r.files.map { it.path }).joinToString("\n"),
+                    )
+                }
+                notifyReceived(context, r)
+            }
+        }
+    }
+
+    /** 앱을 열 때: 앱이 꺼져 있는 동안 받은 것이 있으면 꺼내 줌 (한 번만). */
+    fun takePending(context: Context): Received? {
+        val f = pendingFile(context)
+        if (!f.exists()) return null
+        val lines = runCatching { f.readLines() }.getOrDefault(emptyList())
+        f.delete()
+        val kind = Kind.of(lines.getOrNull(0).orEmpty()) ?: return null
+        val files = lines.drop(2).map(::File).filter { it.exists() }
+        if (files.isEmpty()) return null
+        context.getSystemService(NotificationManager::class.java)?.cancel(RECEIVED_ID)
+        return Received(kind, lines.getOrNull(1).orEmpty(), files)
+    }
+
+    private const val RECEIVED_CHANNEL = "bg_share_received"
+    private const val RECEIVED_ID = 9312
+
+    private fun notifyReceived(context: Context, r: Received) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(RECEIVED_CHANNEL, "받은 배경화면", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            context, 61,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("배경화면을 받았습니다")
+            .setContentText("${r.from} 에게서 ${r.kind.label} ${r.files.size}개 · 누르면 바로 틀기")
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { nm.notify(RECEIVED_ID, n) }
+    }
+
+    private fun toast(context: Context, text: String) {
+        main.post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+    }
+}
+
+/** 배경화면 자동 수신: 상시 알림을 띄운 채 [BgShare.PORT] 에서 기다림 (앱을 닫아도). */
+class BgShareService : Service() {
+    private var server: ServerSocket? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!BgShare.isEnabled(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val ok = runCatching {
+            ServiceCompat.startForeground(
+                this, NOTIFICATION_ID, notification(),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
+            )
+        }.onFailure { Log.w("BgShare", "수신 서비스 시작 실패", it) }.isSuccess
+        if (!ok) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (server == null) {
+            runCatching {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(BgShare.PORT))
+                }
+            }.onSuccess { ss ->
+                server = ss
+                Thread({ BgShare.serve(applicationContext, ss) }, "bg-share-server").start()
+                Log.i("BgShare", "수신 대기: 포트 ${BgShare.PORT}")
+            }.onFailure { Log.w("BgShare", "포트 ${BgShare.PORT} 를 열 수 없음", it) }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { server?.close() }
+        server = null
+        super.onDestroy()
+    }
+
+    private fun notification(): android.app.Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "배경화면 자동 수신", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+        )
+        val open = PendingIntent.getActivity(
+            this, 62,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("배경화면 자동 수신 대기 중")
+            .setContentText("포트 ${BgShare.PORT} · 끄기: [모드] → [배경화면 자동 수신]")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setContentIntent(open)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "bg_share"
+        private const val NOTIFICATION_ID = 9311
+    }
+}
+
+// ───── 화면 ─────
+
+/** [모드] → [배경화면 자동 수신] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
+@Composable
+fun BgShareReceiveDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(BgShare.isEnabled(context)) }
+    val allowed = BgShare.allowedState ?: BgShare.allowed(context)
+    var input by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    val addresses by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { BgShare.myAddresses() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("배경화면 자동 수신") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("자동 수신", modifier = Modifier.weight(1f))
+                    Switch(checked = on, onCheckedChange = {
+                        on = it
+                        BgShare.setEnabled(context, it)
+                    })
+                }
+                Text(
+                    "켜 두면 앱을 닫아도, 아래에 등록한 주소에서 보낸 사진 슬라이드쇼 · 동영상 · 음악만 받아 바로 배경으로 틉니다 " +
+                        "(상시 알림이 떠 있음). 등록하지 않은 주소에서 온 것은 받지 않습니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+
+                Text("받을 주소 (보내는 폰의 IP)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                if (allowed.isEmpty()) {
+                    Text(
+                        "등록된 주소가 없어 지금은 아무것도 받지 않습니다",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                allowed.forEach { ip ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(ip, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { BgShare.removeAllowed(context, ip) }) { Text("삭제") }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it; bad = false },
+                        placeholder = { Text("100.x.x.x") },
+                        singleLine = true,
+                        isError = bad,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(enabled = input.isNotBlank(), onClick = {
+                        if (BgShare.addAllowed(context, input)) input = "" else bad = true
+                    }) { Text("등록") }
+                }
+                if (bad) Text("IP 주소 형식이 아닙니다 (예: 100.101.102.103)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    "Tailscale 주소 (100.x.x.x) 는 바뀌지 않습니다. 같은 와이파이 주소 (192.168.x.x) 는 공유기가 바꿀 수 있습니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                )
+
+                Text("상대에게 알려 줄 이 폰의 주소", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                if (addresses.isEmpty()) Text("네트워크 연결 없음", style = MaterialTheme.typography.bodySmall)
+                addresses.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Text("포트 ${BgShare.PORT} (보낼 때 따로 넣지 않아도 됨)", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
+    )
+}
+
+/** 전용 메뉴의 [보내기] 창: 상대 IP 주소를 넣고 보냄. [what]: "사진 12장" 처럼 보낼 것. */
+@Composable
+fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context) -> List<BgShare.Item>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var address by remember { mutableStateOf(BgShare.lastAddress(context)) }
+    val valid = address.trim().let { it.isNotEmpty() && !it.contains(' ') }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("배경화면 전송") },
+        text = {
+            Column {
+                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [모드] → [배경화면 자동 수신] 이 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("상대 IP 주소") },
+                    placeholder = { Text("100.x.x.x 또는 192.168.x.x") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid && !BgShare.sending, onClick = {
+                onDismiss()
+                BgShare.send(context, address, kind, items)
+            }) { Text("보내기") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}

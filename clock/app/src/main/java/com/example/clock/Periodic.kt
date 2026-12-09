@@ -51,6 +51,7 @@ object Periodic {
         runCatching { com.example.clock.schedule.ScheduleAlarm.update(context) }         // 시간표·네이버 일정 알림
         runCatching { com.example.clock.auto.AutoRunScheduler.update(context) }          // 자동 실행
         runCatching { com.example.clock.auto.ChargeWatch.update(context) }               // 충전 시작 감지
+        runCatching { com.example.clock.ui.BgShare.update(context) }                     // 배경화면 자동 수신
         runCatching { com.example.clock.widget.ClockWidgetProvider.updateAll(context) }  // 홈 화면 위젯
     }
 }

@@ -199,14 +199,19 @@ class ChimeService : Service() {
         }
     }
 
-    /** 뒤집으면 무음: 시보가 울리는 동안만 폰 방향을 지켜봄 (엎어 두면 바로 멈춤). */
+    /**
+     * 시보가 울리는 동안만 폰 방향을 지켜봄: 폰을 뒤집으면 시보를 끝냄 (설정과 상관없이 항상).
+     * [뒤집으면 무음] 을 켰으면 엎어 둔 채로 울려도 바로 멈춤, 껐으면 울리는 도중 뒤집을 때만 멈춤.
+     */
     private var faceDown: com.example.clock.auto.FaceDownDetector? = null
 
     private fun watchFaceDown() {
         faceDown?.stop()
         faceDown = null
-        if (!com.example.clock.auto.AutoStore.load(this).flipMute) return
-        faceDown = com.example.clock.auto.FaceDownDetector(this) { handler.post { stopAll() } }.also { it.start() }
+        val flipMute = com.example.clock.auto.AutoStore.load(this).flipMute
+        faceDown = com.example.clock.auto.FaceDownDetector(this, needFaceUpFirst = !flipMute) {
+            handler.post { stopAll() }
+        }.also { it.start() }
     }
 
     private fun stopAll() {

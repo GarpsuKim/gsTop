@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
@@ -820,10 +821,10 @@ fun ClockScreen(
         else -> null
     }
     val anyPanel = panelSource != null || slidesOn || cameraOn
-    // 폰을 뒤집으면 카메라 · 슬라이드쇼 · 동영상 · 음악 일시 정지 (가운데 [▶ 다시 재생])
-    FlipPauseEffect(video, music, slidesOn, cameraOn)
-    // 뒤집어서 멈추면 전용 메뉴를 닫음 → 가운데 [다시 재생] 상자가 메뉴를 가리지 않게
-    LaunchedEffect(FlipPause.paused) { if (FlipPause.paused) videoPanel = false }
+    // 폰을 뒤집으면 음악·백색 소음을 끄고 앱을 백그라운드로 보냄 (동영상·카메라는 앱을 나갈 때처럼 멈춤)
+    FlipPauseEffect()
+    // 폰을 세게 흔들면 손전등 켜기 (메뉴에 없는 숨은 기능, 끄기는 메뉴의 손전등으로)
+    ShakeFlashEffect()
     // 재생기가 사라지면 닫고, 5분 동안 만지지 않으면 저절로 닫음
     LaunchedEffect(anyPanel) { if (!anyPanel) videoPanel = false }
     // 전체 메뉴에서 카메라 · 슬라이드쇼 · 동영상 · 음악을 새로 켜면 바로 그 전용 메뉴
@@ -838,7 +839,7 @@ fun ClockScreen(
     }
     var prevPanelKind by remember { mutableStateOf(panelKind) }
     LaunchedEffect(panelKind) {
-        if (panelKind != null && panelKind != prevPanelKind && controlsVisible && !FlipPause.paused) {
+        if (panelKind != null && panelKind != prevPanelKind && controlsVisible) {
             controlsVisible = false
             videoPanel = true
         }
@@ -1144,11 +1145,46 @@ fun ClockScreen(
         }
 
         // CCTV 침입 탐지: 대기·작동 중 표시 (위쪽 가운데), 탐지 발견 → 화면 가득 큰 글씨 + [침입탐지 종료]
-        panelSource?.let { if (videoPanel) VideoControlPanel(it) }
-        if (videoPanel && slidesOn) SlideshowControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
+        // [보내기] (배경화면 전송): 지금 동영상 · 음악 · 슬라이드쇼 파일들을 상대 폰으로 (BgShare.kt)
+        var sendKind by remember { mutableStateOf<BgShare.Kind?>(null) }
+        panelSource?.let { src ->
+            if (videoPanel) VideoControlPanel(src, onSend = { sendKind = if (src === video) BgShare.Kind.Video else BgShare.Kind.Music })
+        }
+        if (videoPanel && slidesOn) SlideshowControlPanel(
+            settings, onSettingsChange, onClose = { videoPanel = false },
+            onSend = { sendKind = BgShare.Kind.Images },
+        )
+        sendKind?.let { kind ->
+            val videoUris = settings.videoUris
+            val tracks = music?.tracks.orEmpty()
+            val what = when (kind) {
+                BgShare.Kind.Images -> "사진 ${SlideshowUi.count}장 (슬라이드쇼)"
+                BgShare.Kind.Video -> "동영상 ${videoUris.size}개"
+                BgShare.Kind.Music -> "음악 ${tracks.size}곡"
+            }
+            BgShareSendDialog(
+                kind = kind,
+                what = what,
+                items = { ctx ->
+                    when (kind) {
+                        BgShare.Kind.Images -> {
+                            val files = BackgroundStore.files(ctx)
+                            val names = BackgroundStore.names(ctx)
+                            files.mapIndexed { i, f ->
+                                BgShare.Item(android.net.Uri.fromFile(f), "${names.getOrNull(i)?.ifBlank { null } ?: f.nameWithoutExtension}.jpg")
+                            }
+                        }
+                        BgShare.Kind.Video -> videoUris.map { u ->
+                            val uri = android.net.Uri.parse(u)
+                            BgShare.Item(uri, BgShare.nameFor(ctx, uri, queryDisplayName(ctx, uri), "mp4"))
+                        }
+                        BgShare.Kind.Music -> tracks.map { t -> BgShare.Item(t.uri, BgShare.nameFor(ctx, t.uri, t.name, "mp3")) }
+                    }
+                },
+                onDismiss = { sendKind = null },
+            )
+        }
         if (videoPanel && cameraOn) CameraControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
-        // 멈춘 동안 전용 메뉴를 다시 열면 상자는 숨김 (메뉴의 ▶ 로 재생). 카메라 메뉴는 가운데가 비어 있어 그대로
-        if (FlipPause.paused && !inPip && (!videoPanel || cameraOn)) FlipPauseOverlay { FlipPause.resume(video, music) }
         if (!inPip) CctvOverlay()
         // CCTV 화면 고정 (설정에서 켠 경우): 감시 중에는 시계 앱을 나가지 못하게
         CctvScreenPin()
@@ -1776,6 +1812,7 @@ private fun ModeMenu(
     var confirming by remember { mutableStateOf(false) }
     var autoCloseOpen by remember { mutableStateOf(false) }
     var batteryOpen by remember { mutableStateOf(false) }
+    var bgShareOpen by remember { mutableStateOf(false) }
     val hide = settings.hideClock
     val hideTransparency = settings.hideTransparency
 
@@ -1835,6 +1872,15 @@ private fun ModeMenu(
             close()
             autoCloseOpen = true
         }
+        // 배경화면 자동 수신 (상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 틈, BgShare.kt)
+        ValueMenuItem(
+            R.string.bg_share_auto,
+            Icons.Filled.Download,
+            stringResource(if (BgShare.isEnabled(context)) R.string.chime_state_on else R.string.chime_state_off),
+        ) {
+            close()
+            bgShareOpen = true
+        }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         MenuItem(R.string.reset, Icons.Filled.RestartAlt) {
             close()
@@ -1871,6 +1917,7 @@ private fun ModeMenu(
     if (hasScreen) ScreenPopup(screenOpen, MenuBack(R.string.screen_menu) { list.value = true }, screen)
     }
 
+    if (bgShareOpen) BgShareReceiveDialog(onDismiss = { bgShareOpen = false })
     if (autoCloseOpen) {
         AutoCloseDialog(
             current = settings.autoClose,
@@ -2118,6 +2165,8 @@ private fun BackgroundButton(
         latestRawOnChange(exclusiveBackground(latestRawSettings, new, context))
     }
     val webDialog = remember { WebDialogState() }
+    // 슬라이드 목록 (저장 · 선택 · 탐색) 창: [이미지] 메뉴에서 열고, 메뉴가 닫혀도 남도록 여기서 그림
+    val slideListDialog = remember { SlideListDialogState() }
     val onWebChange: (String) -> Unit = { url ->
         onSettingsChange(settings.copy(webUrl = url))
     }
@@ -2132,6 +2181,16 @@ private fun BackgroundButton(
     // 사진을 복사하는 동안 설정이 바뀌어도 최신 값에 반영되도록
     val latestSettings by rememberUpdatedState(settings)
     val latestOnChange by rememberUpdatedState(onSettingsChange)
+    // 보관한 슬라이드 목록을 고르면: 사진을 지금 배경으로 복사한 뒤, 사진을 새로 고른 것처럼 다시 읽게 함
+    SlideListDialogHost(slideListDialog) {
+        latestOnChange(
+            latestSettings.copy(
+                backgroundVersion = System.currentTimeMillis(),
+                videoUris = emptyList(),
+                webUrl = "",
+            ),
+        )
+    }
 
     // 1장 이상 선택: 1장 = 고정 배경, 여러 장 = 슬라이드쇼
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -2259,6 +2318,8 @@ private fun BackgroundButton(
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                 )
+                // 사진 선택 바로 밑: 슬라이드 목록 저장 · 선택 · 탐색 (창은 SlideListDialogHost)
+                SlideListItems(hasImage = hasImage, dialog = slideListDialog, close = close)
                 // 슬라이드쇼 무한 반복 On/Off (사진을 고르기 전에도 정할 수 있게 항상 표시)
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.image_repeat), style = MaterialTheme.typography.bodyMedium) },

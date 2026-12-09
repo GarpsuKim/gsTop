@@ -206,6 +206,16 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
 
+        <!-- 배경화면 자동 수신: 다른 폰(이 앱)이 보낸 사진 슬라이드쇼·동영상·음악을 받음 (상시 알림, 포트 47321) -->
+        <service
+            android:name=".ui.BgShareService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled setting: waits on the local network / user's VPN for another phone running this app to send background slideshow photos, videos or music, and applies them as the clock background. Ongoing notification." />
+        </service>
+
         <!-- 메인 화면을 나가도 음악·백색 소음 계속 재생 (알림 [정지]) -->
         <service
             android:name=".ui.BackgroundSoundService"

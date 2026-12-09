@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
@@ -80,7 +81,7 @@ interface MediaPanelSource {
  * 두 판 사이의 빈 화면을 누르면 (ClockScreen 에서) 이 메뉴를 닫고 기존 전체 메뉴로.
  */
 @Composable
-fun BoxScope.VideoControlPanel(vm: MediaPanelSource) {
+fun BoxScope.VideoControlPanel(vm: MediaPanelSource, onSend: (() -> Unit)? = null) {
     val SPEED_MAX = vm.maxSpeed
     val context = LocalContext.current
     val t = vm.tuner
@@ -116,6 +117,10 @@ fun BoxScope.VideoControlPanel(vm: MediaPanelSource) {
             vm.toggleRepeatOne()
             toast(if (vm.repeatOne) R.string.vc_repeat_one_on else R.string.vc_repeat_one_off)
         }) { Icon(Icons.Filled.RepeatOne, contentDescription = stringResource(R.string.vc_repeat_one)) }
+        // 배경화면 전송: 지금 동영상 · 음악 파일들을 상대 폰으로 (창은 ClockScreen 이 띄움)
+        if (onSend != null) IconButton(onClick = onSend) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "배경화면 전송", tint = Color.White)
+        }
     }
     // 재생 속도 0.5 ~ 10배
     val speedRow: @Composable (Modifier) -> Unit = { m ->

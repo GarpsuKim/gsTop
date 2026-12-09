@@ -122,6 +122,11 @@ class MainActivity : ComponentActivity() {
         AutoRunScheduler.update(this)
         com.example.clock.schedule.ScheduleAlarm.update(this) // 시간표 알림
         Periodic.schedule(this) // 지킴이 (1시간마다 알람·감시 점검) + 새 버전 확인 (하루 1번)
+        // 배경화면 자동 수신 (켜 두었으면 수신 서비스). 받은 것은 화면이 있는 동안 바로 틀고,
+        // 앱이 꺼져 있는 동안 받은 것은 지금 틂
+        com.example.clock.ui.BgShare.update(this)
+        com.example.clock.ui.BgShare.listener = bgShareListener
+        com.example.clock.ui.BgShare.takePending(this)?.let(::applyReceivedBg)
         setContent {
             // [뒤로] 버튼: 열린 것을 한 단계씩 닫고, 메인 화면(아무것도 안 열림)에서 누르면 앱 종료.
             //  - 설정 창(AlertDialog 등)은 별도 창이라 창이 먼저 받음 → 창만 닫힘
@@ -214,8 +219,7 @@ class MainActivity : ComponentActivity() {
                     com.example.clock.chime.ChimeService.stop(context)
                     SleepTimer.muteNow()
                     GreetingPlayer.stop()
-                    AlarmTone.stop()
-                    com.example.clock.chime.MedRemindTone.silence() // 약 먹을 시간 알림 소리 ([확인] 창은 그대로)
+                    // 약 먹을 시간 알림 소리 · CCTV 경보음은 엎어도 끄지 않음 (항상 울림)
                     Toast.makeText(context, R.string.auto_flip_muted, Toast.LENGTH_SHORT).show()
                 }.also { it.start() } else null
                 onDispose { d?.stop() }
@@ -690,16 +694,28 @@ class MainActivity : ComponentActivity() {
         // 잠들기 타이머로 소리를 모두 끈 뒤 앱을 다시 열면 → 동영상·유튜브 소리를 원래대로
         // (음악·백색 소음은 멈춘 채로, 사용자가 다시 켤 때 나옴)
         SleepTimer.releaseSoundOff()
-        // 폰을 뒤집어 일시 정지한 동안은 앱이 다시 보여도 저절로 재생하지 않음 ([▶ 다시 재생] 으로만)
-        val flipPaused = com.example.clock.ui.FlipPause.paused
-        if (!flipPaused) music.onAppShown()
+        music.onAppShown()
         // 앱으로 돌아옴 → 메인 화면 밖 재생 알림 끄기 (소리는 그대로 이어짐)
         com.example.clock.ui.BackgroundSound.onAppShown(this)
-        if (!flipPaused) videoBackground.onAppShown()
+        videoBackground.onAppShown()
+        com.example.clock.ui.SlideshowUi.onAppShown()
         WhiteNoise.onAppShown()
     }
 
+    /** 배경화면 자동 수신으로 받은 것 → 공유로 받은 것과 똑같이 바로 틂 (음악 = 재생, 동영상 = 배경 동영상, 사진 = 슬라이드쇼). */
+    private val bgShareListener: (com.example.clock.ui.BgShare.Received) -> Unit = { applyReceivedBg(it) }
+
+    private fun applyReceivedBg(r: com.example.clock.ui.BgShare.Received) {
+        val uris = r.files.map { Uri.fromFile(it) }
+        when (r.kind) {
+            com.example.clock.ui.BgShare.Kind.Music -> music.play(uris)
+            com.example.clock.ui.BgShare.Kind.Video -> receiveVideos(uris)
+            com.example.clock.ui.BgShare.Kind.Images -> sharedMedia = SharedMedia(images = uris, videos = emptyList())
+        }
+    }
+
     override fun onDestroy() {
+        if (com.example.clock.ui.BgShare.listener === bgShareListener) com.example.clock.ui.BgShare.listener = null
         unlockReceiver?.let { runCatching { unregisterReceiver(it) } }
         unlockReceiver = null
         // 화면이 완전히 닫히면 (회전 제외) 음악 재생기도 사라지므로 연결을 끊음
@@ -719,6 +735,7 @@ class MainActivity : ComponentActivity() {
         // 화면 회전 때문에 잠깐 멈추는 경우는 제외하고, 앱을 나가면 동영상 배경 일시정지 (음악·백색 소음은 계속)
         if (!isChangingConfigurations) {
             videoBackground.onAppHidden()
+            com.example.clock.ui.SlideshowUi.onAppHidden() // 슬라이드쇼도 동영상처럼 멈춤
             // 음악·백색 소음은 멈추지 않고 계속 (알림 [정지] 로 멈춤). 동영상 배경은 화면용이라 멈춤
             com.example.clock.ui.BackgroundSound.onAppHidden(this)
             Flashlight.turnOff(this) // 손전등은 앱을 나가면 끔 (배터리·발열)

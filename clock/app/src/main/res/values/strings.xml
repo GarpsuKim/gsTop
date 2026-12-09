@@ -55,8 +55,6 @@
     <string name="loop_hint">구간 반복: 시작·종료 위치를 지정하면 그 사이를 계속 반복</string>
     <string name="loop_unseekable">이 파일은 위치 이동이 안 되어 구간 반복을 쓸 수 없습니다</string>
     <string name="loop_too_short">종료 위치는 시작 위치보다 0.5초 이상 뒤여야 합니다</string>
-    <string name="flip_play">다시 재생</string>
-    <string name="flip_hint">폰을 뒤집어서 일시 정지했습니다</string>
     <string name="cam_front">전면 카메라</string>
     <string name="cam_back">후면 카메라</string>
     <string name="cam_sound">녹화 소리 포함</string>
@@ -178,6 +176,7 @@
     <string name="screen_menu">화면</string>
     <string name="design_menu">디자인</string>
     <string name="mode_menu">모드</string>
+    <string name="bg_share_auto">배경화면 자동 수신</string>
     <string name="analog_clock_menu">아나로그 시계</string>
     <string name="digital_clock_menu">디지탈 시계</string>
     <string name="analog_switch">아나로그</string>
@@ -504,7 +503,7 @@
     <string name="auto_perm_hint">쓰는 기능에 필요한 권한만 허용하면 됩니다. 위치를 알려면 폰의 위치도 켜져 있어야 해요.</string>
     <string name="auto_basic_title">기본</string>
     <string name="auto_flip_mute">뒤집으면 무음</string>
-    <string name="auto_flip_mute_desc">폰을 엎으면 시보·약 알림·음악·백색 소음·동영상·인사 음악 소리를 끔</string>
+    <string name="auto_flip_mute_desc">폰을 엎고 주변이 깜깜하면 시보·음악·백색 소음·동영상·시간표 알림 소리를 끔 (약 알림·CCTV 경보음은 계속 울림)</string>
     <string name="auto_wake_event">이벤트 때 화면 켜기</string>
     <string name="auto_wake_charge">충전 시작 때 시계 켜기</string>
     <string name="auto_wake_charge_desc">충전기를 꽂으면 곧바로 시계 화면을 켬 (켜 두는 동안 알림창에 "시계 대기 중" 알림이 늘 있음)</string>

@@ -238,6 +238,11 @@ object Flashlight {
 
     fun toggle(context: Context) = set(context, !on)
 
+    /** 켜기만 함 (이미 켜져 있으면 그대로). 폰을 세게 흔들 때 ([ShakeFlashEffect]). */
+    fun turnOn(context: Context) {
+        if (!on) set(context, true)
+    }
+
     /** 앱을 나갈 때 (배터리·발열을 생각해 끔). */
     fun turnOff(context: Context) {
         if (on) set(context, false)

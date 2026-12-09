@@ -15,3 +15,6 @@ prefs_dump
 /_issues&Tech/
 *.jks
 *.keystore
+/.history/
+/tmp/
+testBotToken.txt

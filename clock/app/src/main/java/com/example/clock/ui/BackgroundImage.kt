@@ -59,6 +59,22 @@ object SlideshowUi {
     var paused by mutableStateOf(false)
     internal var jumpTarget = -1
     internal var jumpSeq by mutableIntStateOf(0)
+    /** 앱을 나가면서 (뒤집기 · 홈 버튼 등) 멈춘 경우: 앱으로 돌아오면 다시 재생. */
+    private var pausedByApp = false
+
+    /** 앱이 화면에서 사라질 때: 동영상 배경처럼 슬라이드쇼도 멈춤 (넘어가던 사진이 그대로). */
+    fun onAppHidden() {
+        if (count > 1 && !paused) {
+            paused = true
+            pausedByApp = true
+        }
+    }
+
+    /** 앱으로 돌아왔을 때: 앱을 나가면서 멈춘 것만 다시 재생 (직접 멈춘 것은 그대로). */
+    fun onAppShown() {
+        if (pausedByApp) paused = false
+        pausedByApp = false
+    }
 
     /** [i] 번째 사진으로 바로 이동 (그 사진부터 다시 시간을 셈). */
     fun jump(i: Int) {
@@ -135,6 +151,30 @@ object BackgroundStore {
     fun clear(context: Context) {
         dir(context).deleteRecursively()
         legacyFile(context).delete()
+    }
+
+    /**
+     * 저장해 둔 슬라이드 목록 폴더 [src] 의 사진(jpg) · 이름 기록을 지금 배경으로 복사 ([SlideListStore.apply]).
+     * [saveAll] 처럼 다른 폴더에 다 복사한 뒤 바꿔치기하므로, 실패해도 기존 배경은 남는다. 복사한 장수를 돌려줌.
+     */
+    suspend fun restoreFrom(context: Context, src: File): Int = withContext(Dispatchers.IO) {
+        val jpgs = src.listFiles { f -> f.extension == "jpg" }?.sortedBy { it.name }.orEmpty()
+        if (jpgs.isEmpty()) return@withContext 0
+        val tmp = File(context.filesDir, "backgrounds_new").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val ok = runCatching {
+            jpgs.forEachIndexed { i, f -> f.copyTo(File(tmp, "%03d.jpg".format(i)), overwrite = true) }
+            File(src, NAMES_FILE).takeIf { it.exists() }?.copyTo(File(tmp, NAMES_FILE), overwrite = true)
+        }.isSuccess
+        if (!ok) {
+            tmp.deleteRecursively()
+            return@withContext 0
+        }
+        clear(context)
+        tmp.renameTo(dir(context))
+        jpgs.size
     }
 
     /** 저장된 사진 파일들 (이름순). */

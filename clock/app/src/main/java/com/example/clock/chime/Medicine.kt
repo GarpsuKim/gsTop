@@ -398,7 +398,7 @@ object MedRemindTone {
             }.onFailure { android.util.Log.w("MedRemindTone", "소리 열기 실패", it) }.getOrNull()
         }
         handler.postDelayed({ stop() }, MAX_MS)
-        if (player != null) com.example.clock.auto.FlipStopGuard.watch(context) // 엎으면 소리 끔
+        // 약 먹을 시간 알림 소리는 폰을 엎어도 끄지 않음 ([확인] 을 눌러야 멈춤)
     }
 
     /** 소리가 나는 중인지. */

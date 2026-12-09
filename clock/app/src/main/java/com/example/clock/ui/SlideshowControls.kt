@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -60,7 +61,12 @@ import com.example.clock.R
  * 두 판 사이의 빈 화면을 누르면 (ClockScreen 에서) 이 메뉴를 닫고 기존 전체 메뉴로.
  */
 @Composable
-fun BoxScope.SlideshowControlPanel(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit, onClose: () -> Unit) {
+fun BoxScope.SlideshowControlPanel(
+    settings: ClockSettings,
+    onSettingsChange: (ClockSettings) -> Unit,
+    onClose: () -> Unit,
+    onSend: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -118,6 +124,12 @@ fun BoxScope.SlideshowControlPanel(settings: ClockSettings, onSettingsChange: (C
             ).show()
         }) { Icon(Icons.Filled.FiberManualRecord, contentDescription = stringResource(R.string.ss_record), tint = Color(0xFFFF5252)) }
     }
+    // 배경화면 전송: 지금 슬라이드쇼 사진들을 상대 폰으로 (창은 ClockScreen 이 띄움)
+    val sendButton: @Composable () -> Unit = {
+        if (onSend != null) IconButton(onClick = onSend) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "배경화면 전송", tint = Color.White)
+        }
+    }
     if (landscape) {
         Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().then(panel), verticalAlignment = Alignment.CenterVertically) {
             titleText(Modifier.weight(1f))
@@ -125,6 +137,7 @@ fun BoxScope.SlideshowControlPanel(settings: ClockSettings, onSettingsChange: (C
             intervalPick()
             repeatButton()
             recordButton()
+            sendButton()
         }
     } else {
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().then(panel)) {
@@ -134,6 +147,7 @@ fun BoxScope.SlideshowControlPanel(settings: ClockSettings, onSettingsChange: (C
                 Box(Modifier.weight(1f)) { intervalPick() }
                 repeatButton()
                 recordButton()
+                sendButton()
             }
         }
     }

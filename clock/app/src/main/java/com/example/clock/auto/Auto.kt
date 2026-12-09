@@ -306,7 +306,7 @@ object AlarmTone {
             }
         }.getOrNull()
         handler.postDelayed({ stop() }, seconds * 1_000L)
-        if (player != null) FlipStopGuard.watch(context)
+        // CCTV 경보음은 폰을 엎어도 끄지 않음 (뒤집기 감지 안 함)
     }
 
     /** 울리는 중인지 ([FlipStopGuard] 가 봄). */
@@ -326,7 +326,7 @@ object AlarmTone {
     }
 }
 
-/** 출근·귀가 인사 음악: 한 번만 재생. 앱을 나가도 끝까지 (뒤집으면 멈춤). */
+/** 시간표 알림 소리 · [▶ 들어보기]: 한 번만 재생. 앱을 나가도 끝까지 (뒤집으면 멈춤). */
 object GreetingPlayer {
     private var player: MediaPlayer? = null
 
@@ -351,7 +351,27 @@ object GreetingPlayer {
                 prepareAsync()
             }
         }.getOrNull()
-        if (player == null) playingUri = null else FlipStopGuard.watch(context)
+        if (player == null) {
+            playingUri = null
+        } else {
+            FlipStopGuard.watch(context)
+            watchFlip(context)
+        }
+    }
+
+    /**
+     * 시간표 알림 소리 등: 소리가 나오는 동안 폰을 뒤집으면 끝냄 (설정과 상관없이 항상).
+     * [뒤집으면 무음] 을 켰으면 엎어 둔 채로 울려도 바로 멈춤, 껐으면 울리는 도중 뒤집을 때만 멈춤.
+     */
+    private var flipDetector: FaceDownDetector? = null
+
+    private fun watchFlip(context: Context) {
+        flipDetector?.stop()
+        val app = context.applicationContext
+        val flipMute = AutoStore.load(app).flipMute
+        flipDetector = FaceDownDetector(app, needFaceUpFirst = !flipMute) {
+            Handler(Looper.getMainLooper()).post { stop() }
+        }.also { it.start() }
     }
 
     /** 나오는 중인지 ([FlipStopGuard] 가 봄). */
@@ -361,6 +381,8 @@ object GreetingPlayer {
         player?.runCatching { stop(); release() }
         player = null
         playingUri = null
+        flipDetector?.stop()
+        flipDetector = null
         FlipStopGuard.release()
     }
 }
@@ -370,8 +392,8 @@ object GreetingPlayer {
 /**
  * 알림 소리가 나는 동안 폰을 엎으면 소리를 끔 ([뒤집으면 무음] 을 켠 경우).
  * 메인 화면이 떠 있지 않아도 (앱이 백그라운드여도) 동작: 소리가 시작될 때 감지를 켜고, 모든 소리가 끝나면 끔.
- * 대상: 약 먹을 시간 미리 알림 소리 ([MedRemindTone]), 시간표 알림 소리 (출근·퇴근·수업·학원 시작·끝, [GreetingPlayer]),
- *       출근·귀가 인사 음악 ([GreetingPlayer]), 경보음 ([AlarmTone]). 시보는 [com.example.clock.chime.ChimeService] 가 따로 감지.
+ * 대상: 시간표 알림 소리 (출근·퇴근·수업·학원 시작·끝, [GreetingPlayer]). 시보는 [com.example.clock.chime.ChimeService] 가 따로 감지.
+ * 약 먹을 시간 알림 소리 ([com.example.clock.chime.MedRemindTone]) · CCTV 경보음 ([AlarmTone]) 은 엎어도 끄지 않음 (항상 울림).
  */
 object FlipStopGuard {
     private var detector: FaceDownDetector? = null
@@ -383,10 +405,9 @@ object FlipStopGuard {
         if (!AutoStore.load(app).flipMute) return
         detector = FaceDownDetector(app) {
             Handler(Looper.getMainLooper()).post {
-                val wasPlaying = GreetingPlayer.active || com.example.clock.chime.MedRemindTone.active || AlarmTone.active
+                // 약 먹을 시간 알림 소리 · CCTV 경보음은 엎어도 끄지 않음 (항상 울림)
+                val wasPlaying = GreetingPlayer.active
                 GreetingPlayer.stop()
-                AlarmTone.stop()
-                com.example.clock.chime.MedRemindTone.silence() // [확인] 창은 그대로 두고 소리만
                 if (wasPlaying) android.widget.Toast.makeText(app, R.string.auto_flip_muted, android.widget.Toast.LENGTH_SHORT).show()
                 stopDetector()
             }
@@ -395,7 +416,7 @@ object FlipStopGuard {
 
     /** 소리 하나가 멈춤 → 남은 소리가 없으면 감지 끔 (배터리). */
     fun release() {
-        if (!GreetingPlayer.active && !com.example.clock.chime.MedRemindTone.active && !AlarmTone.active) stopDetector()
+        if (!GreetingPlayer.active) stopDetector()
     }
 
     /** 지금 뒤집기를 감지하는 중인지 (시험용 기록). */
@@ -411,14 +432,33 @@ object FlipStopGuard {
  * 폰을 엎었는지 감지 (가속도 센서). 화면이 바닥을 향한 채 0.8초 → [onFaceDown] 한 번.
  * 다시 세우면(화면이 위를 향하면) 다음에 또 알림.
  */
-class FaceDownDetector(context: Context, private val onFaceDown: () -> Unit) : SensorEventListener {
+/**
+ * 폰을 엎으면 (화면이 바닥) [onFaceDown]. 엎어짐 + 주변이 완전히 깜깜함 ([DARK_LUX] 이하, 화면 쪽 조도 센서) 이
+ * 0.8초 넘게 이어져야 함 → 누워서 폰을 얼굴 위로 들고 볼 때처럼 화면이 아래여도 방이 밝으면 반응 안 함.
+ * 조도 센서가 없는 폰은 엎어지기만 보고 판단.
+ * [needFaceUpFirst] = true: 처음부터 엎어져 있던 경우는 무시하고, 바로 놓인 것을 본 뒤에
+ * "뒤집는 동작" 이 있어야 [onFaceDown] (엎어 둔 채로 울리는 소리는 그대로 들리게).
+ */
+class FaceDownDetector(
+    context: Context,
+    needFaceUpFirst: Boolean = false,
+    private val onFaceDown: () -> Unit,
+) : SensorEventListener {
+    companion object {
+        /** 주변이 "완전히 깜깜" 하다고 보는 조도 (럭스, 이하). 바닥에 엎어 두면 센서가 가려져 거의 0. 폰마다 다르면 이 값만 조절. */
+        const val DARK_LUX = 2f
+    }
+
     private val sm = context.getSystemService(SensorManager::class.java)
+    private val light = sm?.getDefaultSensor(Sensor.TYPE_LIGHT)
+    private var lux = Float.NaN // 아직 값을 못 받음 = 어둡지 않은 것으로 봄
     private var since = 0L
-    private var fired = false
+    private var fired = needFaceUpFirst
 
     fun start() {
         val acc = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
+        if (light != null) sm.registerListener(this, light, SensorManager.SENSOR_DELAY_UI)
     }
 
     fun stop() {
@@ -426,18 +466,23 @@ class FaceDownDetector(context: Context, private val onFaceDown: () -> Unit) : S
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (e.sensor.type == Sensor.TYPE_LIGHT) {
+            lux = e.values[0]
+            return // 판단은 가속도 값이 올 때 (계속 들어옴)
+        }
         val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
         val down = z < -8.0f && kotlin.math.abs(x) < 3f && kotlin.math.abs(y) < 3f
+        val dark = light == null || lux <= DARK_LUX
         val now = SystemClock.elapsedRealtime()
         when {
-            down && !fired -> {
+            down && dark && !fired -> {
                 if (since == 0L) since = now
                 if (now - since > 800L) {
                     fired = true
                     onFaceDown()
                 }
             }
-            !down -> {
+            !down || !dark -> {
                 since = 0L
                 if (z > 3f) fired = false
             }
