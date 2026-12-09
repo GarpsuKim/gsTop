@@ -19,6 +19,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -67,7 +69,7 @@ import java.net.Socket
 
 // ─────────────────────────── 배경화면 주고받기 ───────────────────────────
 // 이 앱을 쓰는 두 사람이 지금 틀어 둔 배경 (사진 슬라이드쇼 · 동영상 · 음악) 을 파일째 서로 보냄.
-//  - 받는 쪽: [모드] → [배경화면 자동 수신] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
+//  - 받는 쪽: [모드] → [커플룩 받기] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
 //    (앱을 닫아도). 받으면 바로 배경으로 틈 (앱이 떠 있지 않으면 다음에 앱을 열 때, 알림을 누르면 바로).
 //  - 보내는 쪽: 슬라이드쇼 · 동영상 · 음악 전용 메뉴의 [보내기] → 상대 IP 주소 (Tailscale 100.x.x.x 또는 같은 와이파이 192.168.x.x)
 //  - 암호 없음. 받는 쪽이 미리 등록한 보내는 쪽 IP 주소에서 온 것만 받음 (등록 안 된 주소 · 인터넷 주소는 끊음).
@@ -204,7 +206,17 @@ object BgShare {
      * [kind] 의 파일들 ([items] 가 만들어 줌) 을 [address] 로 보냄. 화면과 따로 끝까지 돌고 결과는 토스트로.
      * [address]: "100.64.1.2" 또는 "100.64.1.2:47321".
      */
-    fun send(context: Context, address: String, kind: Kind, items: suspend (Context) -> List<Item>) {
+    fun send(context: Context, address: String, kind: Kind, items: suspend (Context) -> List<Item>) =
+        sendAll(context, address, listOf(Job(kind, items)))
+
+    /** 보낼 것 하나: 종류 + 파일 목록을 만들어 주는 함수. */
+    data class Job(val kind: Kind, val items: suspend (Context) -> List<Item>)
+
+    /**
+     * 여러 종류를 차례로 보냄 ([커플룩 보내기]: 지금 배경 (사진 또는 동영상) + 음악). 하나가 실패하면 거기서 멈춤.
+     * 종류마다 따로 연결하므로 받는 폰은 하나씩 받아 바로 틂 (사진·동영상 = 배경, 음악 = 재생).
+     */
+    fun sendAll(context: Context, address: String, jobs: List<Job>) {
         val app = context.applicationContext
         val target = address.trim()
         saveLastAddress(app, target)
@@ -212,20 +224,25 @@ object BgShare {
             toast(app, "이미 보내는 중입니다")
             return
         }
+        if (jobs.isEmpty()) return
         sending = true
         work.launch {
+            val sent = mutableListOf<String>()
             val result = runCatching {
-                val list = items(app)
-                if (list.isEmpty()) error("보낼 ${kind.label} 파일이 없습니다")
-                toast(app, "${kind.label} ${list.size}개를 $target 로 보내는 중…")
-                withContext(Dispatchers.IO) { sendBlocking(app, target, kind, list) }
-                list.size
+                for (job in jobs) {
+                    val list = job.items(app)
+                    if (list.isEmpty()) error("보낼 ${job.kind.label} 파일이 없습니다")
+                    toast(app, "${job.kind.label} ${list.size}개를 $target 로 보내는 중…")
+                    withContext(Dispatchers.IO) { sendBlocking(app, target, job.kind, list) }
+                    sent += "${job.kind.label} ${list.size}개"
+                }
             }
             sending = false
-            result.onSuccess { toast(app, "보냄: ${kind.label} ${it}개 → $target") }
+            result.onSuccess { toast(app, "보냄: ${sent.joinToString(" · ")} → $target") }
                 .onFailure {
                     Log.w(TAG, "보내기 실패", it)
-                    toast(app, "보내지 못했습니다: ${friendly(it)}")
+                    val done = if (sent.isEmpty()) "" else " (보낸 것: ${sent.joinToString(" · ")})"
+                    toast(app, "보내지 못했습니다: ${friendly(it)}$done")
                 }
         }
     }
@@ -441,7 +458,7 @@ object BgShare {
     }
 }
 
-/** 배경화면 자동 수신: 상시 알림을 띄운 채 [BgShare.PORT] 에서 기다림 (앱을 닫아도). */
+/** 커플룩 받기: 상시 알림을 띄운 채 [BgShare.PORT] 에서 기다림 (앱을 닫아도). */
 class BgShareService : Service() {
     private var server: ServerSocket? = null
 
@@ -486,7 +503,7 @@ class BgShareService : Service() {
     private fun notification(): android.app.Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "배경화면 자동 수신", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+            NotificationChannel(CHANNEL_ID, "커플룩 받기", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
         )
         val open = PendingIntent.getActivity(
             this, 62,
@@ -495,8 +512,8 @@ class BgShareService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("배경화면 자동 수신 대기 중")
-            .setContentText("포트 ${BgShare.PORT} · 끄기: [모드] → [배경화면 자동 수신]")
+            .setContentTitle("커플룩 받기 대기 중")
+            .setContentText("포트 ${BgShare.PORT} · 끄기: [커플룩] → [커플룩 받기]")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
@@ -513,7 +530,7 @@ class BgShareService : Service() {
 
 // ───── 화면 ─────
 
-/** [모드] → [배경화면 자동 수신] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
+/** [모드] → [커플룩 받기] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
 @Composable
 fun BgShareReceiveDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -524,7 +541,7 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
     val addresses by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { BgShare.myAddresses() } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("배경화면 자동 수신") },
+        title = { Text("커플룩 받기") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -588,7 +605,12 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
 
 /** 전용 메뉴의 [보내기] 창: 상대 IP 주소를 넣고 보냄. [what]: "사진 12장" 처럼 보낼 것. */
 @Composable
-fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context) -> List<BgShare.Item>, onDismiss: () -> Unit) {
+fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context) -> List<BgShare.Item>, onDismiss: () -> Unit) =
+    BgShareSendDialog(what, listOf(BgShare.Job(kind, items)), onDismiss)
+
+/** [보내기] 창 (여러 종류): 전용 메뉴의 [보내기] 와 [커플룩] → [커플룩 보내기] 가 함께 씀. */
+@Composable
+fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var address by remember { mutableStateOf(BgShare.lastAddress(context)) }
     val valid = address.trim().let { it.isNotEmpty() && !it.contains(' ') }
@@ -597,7 +619,7 @@ fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context)
         title = { Text("배경화면 전송") },
         text = {
             Column {
-                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [모드] → [배경화면 자동 수신] 이 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
+                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플룩] → [커플룩 받기] (또는 [모드] → [커플룩 받기]) 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
@@ -612,8 +634,61 @@ fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context)
         confirmButton = {
             TextButton(enabled = valid && !BgShare.sending, onClick = {
                 onDismiss()
-                BgShare.send(context, address, kind, items)
+                BgShare.sendAll(context, address, jobs)
             }) { Text("보내기") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
+/** 구글 플레이 스토어의 TailScale (VPN 앱) 설치 주소. */
+const val TAILSCALE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
+
+/**
+ * [커플룩] → [TailScale 설치] 안내 창. [설치] = 구글 플레이 스토어의 TailScale 로, [취소] = 닫고 그 직전 상태로.
+ */
+@Composable
+fun TailscaleInstallDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("TailScale 설치") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "[TailScale]은, 같은 Wifi 공유기에 연결되어 있는 사용자들끼리는 필요하지 않습니다. " +
+                        "그렇지 않은 경우에만 필요한 VPN전문 앱입니다. 이 커플룩 앱은, 부득이 한 경우 이메일 또는 TailScale을 경유하여 " +
+                        "바탕화면 파일들을 송수신합니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(10.dp))
+                listOf(
+                    "필요한 경우1 : 송신자와 수신자가 각각 다른 공유기에 연결",
+                    "필요한 경우2 : 한 사람은 공유기, 다른 사람은 데이타 네트워크",
+                    "필요한 경우3 : 둘 다 데이타 네트워크 (통신사 무관)",
+                    "필요 없는 경우 : 송신자와 수신자가 둘 다 동시에 같은 공유기에 연결",
+                ).forEach { Text("· $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "만약 TailScale을 설치하였으면, 송신자와 수신자가 모두 같은 ID를 사용하여 TailScale에 로그인하여야 합니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "'설치'버튼을 누르면,[구글 플레이 스토어 / TailScale] 으로 연결됩니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(TAILSCALE_PLAY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }
+                    .onFailure { Toast.makeText(context, "구글 플레이 스토어를 열 수 없습니다", Toast.LENGTH_SHORT).show() }
+            }) { Text("설치") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
     )

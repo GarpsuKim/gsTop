@@ -25,6 +25,9 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
@@ -1049,9 +1052,11 @@ fun ClockScreen(
             }
         }
 
-        // 버튼 묶음 B (우하단): [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📹 CCTV ▾] [📅 달력...]
+        // 버튼 묶음 B (우하단): [💑 커플룩 ▾] [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📹 CCTV ▾] [📅 달력...]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
+                // [💑 커플룩 ▾] → 커플룩 받기 / 커플룩 보내기 / TailScale 설치 (묶음 B 맨 앞)
+                if (!inPip) CoupleLookMenu(settings, music)
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
                     settings, onSettingsChange, video, music,
@@ -1155,32 +1160,10 @@ fun ClockScreen(
             onSend = { sendKind = BgShare.Kind.Images },
         )
         sendKind?.let { kind ->
-            val videoUris = settings.videoUris
-            val tracks = music?.tracks.orEmpty()
-            val what = when (kind) {
-                BgShare.Kind.Images -> "사진 ${SlideshowUi.count}장 (슬라이드쇼)"
-                BgShare.Kind.Video -> "동영상 ${videoUris.size}개"
-                BgShare.Kind.Music -> "음악 ${tracks.size}곡"
-            }
+            val context = LocalContext.current
             BgShareSendDialog(
-                kind = kind,
-                what = what,
-                items = { ctx ->
-                    when (kind) {
-                        BgShare.Kind.Images -> {
-                            val files = BackgroundStore.files(ctx)
-                            val names = BackgroundStore.names(ctx)
-                            files.mapIndexed { i, f ->
-                                BgShare.Item(android.net.Uri.fromFile(f), "${names.getOrNull(i)?.ifBlank { null } ?: f.nameWithoutExtension}.jpg")
-                            }
-                        }
-                        BgShare.Kind.Video -> videoUris.map { u ->
-                            val uri = android.net.Uri.parse(u)
-                            BgShare.Item(uri, BgShare.nameFor(ctx, uri, queryDisplayName(ctx, uri), "mp4"))
-                        }
-                        BgShare.Kind.Music -> tracks.map { t -> BgShare.Item(t.uri, BgShare.nameFor(ctx, t.uri, t.name, "mp3")) }
-                    }
-                },
+                what = bgShareWhat(context, kind, settings, music),
+                jobs = listOf(bgShareJob(kind, settings, music)),
                 onDismiss = { sendKind = null },
             )
         }
@@ -1615,6 +1598,116 @@ private fun MenuItem(
     )
 }
 
+/** 배경화면 전송: [kind] 의 파일 목록 (지금 슬라이드쇼 사진 · 동영상 · 음악). 전용 메뉴의 [보내기] 와 [커플룩 보내기] 공용. */
+private fun bgShareJob(kind: BgShare.Kind, settings: ClockSettings, music: MusicViewModel?): BgShare.Job {
+    val videoUris = settings.videoUris
+    val tracks = music?.tracks.orEmpty()
+    return BgShare.Job(kind) { ctx ->
+        when (kind) {
+            BgShare.Kind.Images -> {
+                val files = BackgroundStore.files(ctx)
+                val names = BackgroundStore.names(ctx)
+                files.mapIndexed { i, f ->
+                    BgShare.Item(android.net.Uri.fromFile(f), "${names.getOrNull(i)?.ifBlank { null } ?: f.nameWithoutExtension}.jpg")
+                }
+            }
+            BgShare.Kind.Video -> videoUris.map { u ->
+                val uri = android.net.Uri.parse(u)
+                BgShare.Item(uri, BgShare.nameFor(ctx, uri, queryDisplayName(ctx, uri), "mp4"))
+            }
+            BgShare.Kind.Music -> tracks.map { t -> BgShare.Item(t.uri, BgShare.nameFor(ctx, t.uri, t.name, "mp3")) }
+        }
+    }
+}
+
+/** 보낼 것 글자: "사진 12장 (슬라이드쇼)" / "동영상 2개" / "음악 3곡". */
+private fun bgShareWhat(context: Context, kind: BgShare.Kind, settings: ClockSettings, music: MusicViewModel?): String = when (kind) {
+    BgShare.Kind.Images -> SlideshowUi.count.let { if (it > 1) "사진 ${it}장 (슬라이드쇼)" else "사진" }
+    BgShare.Kind.Video -> "동영상 ${settings.videoUris.size}개"
+    BgShare.Kind.Music -> "음악 ${music?.tracks.orEmpty().size}곡"
+}
+
+/**
+ * [커플룩 보내기] 로 보낼 것: 지금 배경 (동영상 또는 사진·슬라이드쇼, 화면에 보이는 쪽 하나) + 고른 음악.
+ * 카메라 · 인터넷 배경은 파일이 아니라 보낼 수 없음 (음악만 보냄).
+ */
+private fun coupleLookKinds(context: Context, settings: ClockSettings, music: MusicViewModel?): List<BgShare.Kind> = buildList {
+    when {
+        settings.cameraBg != CameraBg.Off || normalizeWebUrl(settings.webUrl) != null -> Unit
+        settings.videoUris.isNotEmpty() -> add(BgShare.Kind.Video)
+        settings.backgroundVersion != 0L -> add(BgShare.Kind.Images)
+    }
+    if (music?.tracks.orEmpty().isNotEmpty()) add(BgShare.Kind.Music)
+}
+
+/**
+ * [💑 커플룩 ▾] 버튼 (오른쪽 아래 묶음 맨 앞):
+ *  - 커플룩 받기 = [모드] → [커플룩 받기] 와 같은 창 (켜짐/꺼짐 표시)
+ *  - 커플룩 보내기 = 지금 배경 설정 (사진·슬라이드쇼 또는 동영상 + 음악) 을 그대로 상대 폰으로 (전용 메뉴의 [보내기] 와 같은 전송)
+ *  - TailScale 설치 = 안내 창 → [설치] 면 구글 플레이 스토어
+ */
+@Composable
+private fun CoupleLookMenu(settings: ClockSettings, music: MusicViewModel?) {
+    val context = LocalContext.current
+    var receiveOpen by remember { mutableStateOf(false) }
+    var sendJobs by remember { mutableStateOf<List<BgShare.Kind>?>(null) }
+    var tailscaleOpen by remember { mutableStateOf(false) }
+    FlatMenuButton(
+        button = {
+            Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.couple_menu), style = MaterialTheme.typography.labelMedium)
+        },
+    ) { close ->
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.couple_receive), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                Text(
+                    stringResource(if (BgShare.isEnabled(context)) R.string.chime_state_on else R.string.chime_state_off),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            onClick = {
+                close()
+                receiveOpen = true
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.couple_send), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            enabled = !BgShare.sending,
+            onClick = {
+                close()
+                val kinds = coupleLookKinds(context, settings, music)
+                if (kinds.isEmpty()) {
+                    Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
+                } else {
+                    sendJobs = kinds
+                }
+            },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.couple_tailscale), style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(Icons.Filled.VpnLock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                close()
+                tailscaleOpen = true
+            },
+        )
+    }
+    if (receiveOpen) BgShareReceiveDialog(onDismiss = { receiveOpen = false })
+    sendJobs?.let { kinds ->
+        BgShareSendDialog(
+            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
+            jobs = kinds.map { bgShareJob(it, settings, music) },
+            onDismiss = { sendJobs = null },
+        )
+    }
+    if (tailscaleOpen) TailscaleInstallDialog(onDismiss = { tailscaleOpen = false })
+}
+
 /**
  * [🚗 차량 ▾] 버튼: 내 차 (이름, 누르면 설정 창) / 주차 위치 보기 (마지막 주차 시각, 위치가 있을 때).
  * 내 차를 등록하지 않았으면 버튼 이름 옆에 아무것도 없고, 등록하면 차 이름.
@@ -1872,7 +1965,7 @@ private fun ModeMenu(
             close()
             autoCloseOpen = true
         }
-        // 배경화면 자동 수신 (상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 틈, BgShare.kt)
+        // 커플룩 받기 (상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 틈, BgShare.kt)
         ValueMenuItem(
             R.string.bg_share_auto,
             Icons.Filled.Download,

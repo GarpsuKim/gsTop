@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         AutoRunScheduler.update(this)
         com.example.clock.schedule.ScheduleAlarm.update(this) // 시간표 알림
         Periodic.schedule(this) // 지킴이 (1시간마다 알람·감시 점검) + 새 버전 확인 (하루 1번)
-        // 배경화면 자동 수신 (켜 두었으면 수신 서비스). 받은 것은 화면이 있는 동안 바로 틀고,
+        // 커플룩 받기 (켜 두었으면 수신 서비스). 받은 것은 화면이 있는 동안 바로 틀고,
         // 앱이 꺼져 있는 동안 받은 것은 지금 틂
         com.example.clock.ui.BgShare.update(this)
         com.example.clock.ui.BgShare.listener = bgShareListener
@@ -702,7 +702,7 @@ class MainActivity : ComponentActivity() {
         WhiteNoise.onAppShown()
     }
 
-    /** 배경화면 자동 수신으로 받은 것 → 공유로 받은 것과 똑같이 바로 틂 (음악 = 재생, 동영상 = 배경 동영상, 사진 = 슬라이드쇼). */
+    /** 커플룩 받기으로 받은 것 → 공유로 받은 것과 똑같이 바로 틂 (음악 = 재생, 동영상 = 배경 동영상, 사진 = 슬라이드쇼). */
     private val bgShareListener: (com.example.clock.ui.BgShare.Received) -> Unit = { applyReceivedBg(it) }
 
     private fun applyReceivedBg(r: com.example.clock.ui.BgShare.Received) {
