@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    구글 자동 백업 규칙 (Android 11 이하). Android 12 이상은 data_extraction_rules.xml.
+    설정(SharedPreferences: 시계 화면·시보·약·시간표·텔레그램 토큰 등)은 백업하지 않음
+    → 앱을 지웠다 다시 설치하면 예전 설정이 되살아나지 않고 늘 "처음 실행 설정"으로 시작.
+    폰을 바꿀 때 설정 옮기기는 앱 안의 [모드 ▾] → 설정 백업 을 씀.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>
