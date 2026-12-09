@@ -233,6 +233,7 @@
     <string name="split_app_not_found">%1$s 앱을 찾을 수 없습니다</string>
     <!-- [모드] → Hide (시계 반투명) -->
     <string name="hide_clock">시계Hide</string>
+    <string name="hide_schedule">스케쥴Hide</string>
     <!-- 다른 앱에서 곧바로 받은 사진·동영상 -->
     <string name="share_video_preparing">동영상을 배경으로 준비하는 중…</string>
     <string name="share_images_preparing">사진 %1$d장을 슬라이드쇼로 준비하는 중…</string>

@@ -92,7 +92,10 @@ import java.time.format.DateTimeFormatter
  * 버튼 아이콘으로 시보 켜짐/꺼짐 표시 (설정 창을 닫을 때 다시 읽음).
  */
 @Composable
-fun ChimeAlarmButton() {
+fun ChimeAlarmButton(
+    /** 맨 끝에 붙일 영역 (시계 화면 설정을 다루는 것: [스케쥴Hide]). */
+    extraSections: List<MenuSection> = emptyList(),
+) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(ChimeStore.load(context).enabled) }
@@ -165,7 +168,7 @@ fun ChimeAlarmButton() {
                 }
             },
             // 닫힘 (시계 닫히는 시간) 은 [모드 ▾] 의 두 번째 항목으로 옮김
-        ),
+        ) + extraSections,
     ) {
         Icon(
             if (enabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,

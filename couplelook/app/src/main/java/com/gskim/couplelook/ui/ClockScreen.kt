@@ -238,6 +238,8 @@ private const val KEY_DIGITAL_TEXT_SIZE = "digital_text_size"
 private const val KEY_TILT_DEPTH = "tilt_depth"
 private const val KEY_HIDE_CLOCK = "hide_clock"
 private const val KEY_HIDE_TRANSPARENCY = "hide_transparency"
+private const val KEY_HIDE_SCHEDULE = "hide_schedule"
+private const val KEY_SCHEDULE_HIDE_TRANSPARENCY = "schedule_hide_transparency"
 private const val KEY_TICK_LENGTH = "tick_length"
 private const val KEY_BATTERY_DISPLAY = "battery_display"
 private const val KEY_BATTERY_FULL = "battery_full_alert"
@@ -440,6 +442,13 @@ data class ClockSettings(
     val hideClock: Boolean = false,
     /** Hide 켰을 때 시계의 투명도 0 ~ 1 (0 = 그대로, 0.5 = 반투명, 1 = 시계가 안 보임). [모드] → Hide 아래 슬라이더. */
     val hideTransparency: Float = HIDE_DEFAULT_TRANSPARENCY,
+    /**
+     * 스케쥴Hide ([🔔 스케쥴 ▾] → [스케쥴Hide], 켜기·끄기): 메인 화면의 스케쥴 글자를 반투명 ~ 안 보이게 ([scheduleHideTransparency]).
+     * 대상: 왼쪽 위 시간표 상황 ([ScheduleStatusText]), 왼쪽 아래 생일·기념일 ([AnniversaryLines]). 시계Hide 와 따로.
+     */
+    val hideSchedule: Boolean = false,
+    /** 스케쥴Hide 켰을 때 스케쥴 글자의 투명도 0 ~ 1 (0 = 그대로, 1 = 안 보임, 누를 수도 없음). [스케쥴Hide] 아래 슬라이더. */
+    val scheduleHideTransparency: Float = HIDE_DEFAULT_TRANSPARENCY,
 ) {
     /** 이미지·동영상·인터넷 배경이 모두 꺼진 검은 배경인지. */
     val isBlackBackground: Boolean
@@ -547,6 +556,8 @@ fun loadClockSettings(context: Context): ClockSettings {
         tiltDepth = TiltDepth.entries.getOrElse(p.getInt(KEY_TILT_DEPTH, d.tiltDepth.ordinal)) { d.tiltDepth },
         hideClock = p.getBoolean(KEY_HIDE_CLOCK, d.hideClock),
         hideTransparency = p.getFloat(KEY_HIDE_TRANSPARENCY, d.hideTransparency).coerceIn(0f, HIDE_MAX_TRANSPARENCY),
+        hideSchedule = p.getBoolean(KEY_HIDE_SCHEDULE, d.hideSchedule),
+        scheduleHideTransparency = p.getFloat(KEY_SCHEDULE_HIDE_TRANSPARENCY, d.scheduleHideTransparency).coerceIn(0f, HIDE_MAX_TRANSPARENCY),
         batteryDisplay = BatteryDisplay.entries.getOrElse(p.getInt(KEY_BATTERY_DISPLAY, d.batteryDisplay.ordinal)) { d.batteryDisplay },
         batteryFullAlert = BatteryFullAlert.entries.getOrElse(p.getInt(KEY_BATTERY_FULL, d.batteryFullAlert.ordinal)) { d.batteryFullAlert },
         batteryUnplugAlert = p.getBoolean(KEY_BATTERY_UNPLUG, d.batteryUnplugAlert),
@@ -594,6 +605,8 @@ fun saveClockSettings(context: Context, s: ClockSettings) {
         putInt(KEY_TILT_DEPTH, s.tiltDepth.ordinal)
         putBoolean(KEY_HIDE_CLOCK, s.hideClock)
         putFloat(KEY_HIDE_TRANSPARENCY, s.hideTransparency)
+        putBoolean(KEY_HIDE_SCHEDULE, s.hideSchedule)
+        putFloat(KEY_SCHEDULE_HIDE_TRANSPARENCY, s.scheduleHideTransparency)
         putInt(KEY_BATTERY_DISPLAY, s.batteryDisplay.ordinal)
         putInt(KEY_BATTERY_FULL, s.batteryFullAlert.ordinal)
         putBoolean(KEY_BATTERY_UNPLUG, s.batteryUnplugAlert)
@@ -1046,8 +1059,8 @@ fun ClockScreen(
                 )
                 AnalogClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
-                // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 (모든 모드 공통)
-                ChimeAlarmButton()
+                // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 · 스케쥴Hide (모든 모드 공통)
+                ChimeAlarmButton(extraSections = listOf(scheduleHideSection(settings, onSettingsChange)))
                 // [🔄 일정관리 연동 ▾] → 구글 · 네이버 · 카카오 · 아웃룩 일정표 (묶음 A 맨 끝)
                 CalLinkButton()
             }
@@ -1123,15 +1136,18 @@ fun ClockScreen(
         }
         // 그 밑에 시간표 상황: "근무 중 · 본사 (~18:00)" / "다음: 3교시 영어 11:00 (25분 후)"
         // (카메라·슬라이드쇼·동영상·음악 전용 메뉴가 떠 있는 동안은 메뉴와 겹치지 않게 숨김)
-        if (!showControls && !inPip && !(videoPanel && anyPanel)) {
+        // 스케쥴Hide ([🔔 스케쥴 ▾] → [스케쥴Hide]): 이 스케쥴 글자들을 반투명으로, 100% 면 아예 그리지 않음 ([더보기...] 도 못 누름)
+        val scheduleAlpha = if (settings.hideSchedule) 1f - settings.scheduleHideTransparency else 1f
+        if (!showControls && !inPip && !(videoPanel && anyPanel) && scheduleAlpha > 0f) {
+            val scheduleHide = if (scheduleAlpha < 1f) Modifier.graphicsLayer { alpha = scheduleAlpha } else Modifier
             Column(
-                Modifier.align(Alignment.TopStart).padding(top = 8.dp, start = 12.dp),
+                Modifier.align(Alignment.TopStart).then(scheduleHide).padding(top = 8.dp, start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ScheduleStatusText()
             }
             // 왼쪽 아래: 기념일 (오늘인 것 · D-day · 경과 일수, 1시간마다 다시 계산)
-            AnniversaryLines(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp).navigationBarsPadding())
+            AnniversaryLines(Modifier.align(Alignment.BottomStart).then(scheduleHide).padding(start = 12.dp, bottom = 12.dp).navigationBarsPadding())
         }
         // 자동 기능 안내 (시계 찾기·출근·귀가·relax): 위쪽 가운데, 누르면 닫힘 (알람음도 멈춤)
         com.gskim.couplelook.auto.AutoUi.banner?.let { text ->
@@ -1877,6 +1893,53 @@ private fun CctvMenu() {
         }
     }
 }
+/** 시계Hide · 스케쥴Hide 아래의 투명도 슬라이더 0 ~ 100% (끄는 동안 바로 반영, 목록은 열린 채로). */
+@Composable
+private fun HideSlider(value: Float, onChange: (Float) -> Unit) {
+    Row(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        androidx.compose.material3.Slider(
+            value = value,
+            onValueChange = { onChange(it.coerceIn(0f, HIDE_MAX_TRANSPARENCY)) },
+            valueRange = 0f..HIDE_MAX_TRANSPARENCY,
+            // 1% 단위로 딱 맞춤 (끝까지 끌면 정확히 100% = 완전히 안 보임)
+            steps = (HIDE_MAX_TRANSPARENCY * 100).roundToInt() - 1,
+            modifier = Modifier.width(160.dp),
+        )
+        Text(
+            "${(value * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/**
+ * [🔔 스케쥴 ▾] 의 맨 끝 영역 [스케쥴Hide] (구분선 아래). 영역 목록 오른쪽 값 = "꺼짐" / 투명도 "50%".
+ * 누르면 하위 목록: [스케쥴Hide] 켜기·끄기 (켜면 ✓) + 켜져 있으면 바로 아래 투명도 슬라이더 ([모드] → 시계Hide 와 같은 방식).
+ * 눌러도 목록은 열린 채로 (슬라이더를 끌며 메인 화면의 스케쥴 글자가 바뀌는 것을 봄).
+ */
+private fun scheduleHideSection(settings: ClockSettings, onSettingsChange: (ClockSettings) -> Unit) = MenuSection(
+    title = R.string.hide_schedule,
+    icon = Icons.Filled.VisibilityOff,
+    value = {
+        if (settings.hideSchedule) "${(settings.scheduleHideTransparency * 100).roundToInt()}%"
+        else stringResource(R.string.chime_state_off)
+    },
+    active = { settings.hideSchedule },
+    dividerBefore = true,
+) { _ ->
+    MenuItem(R.string.hide_schedule, Icons.Filled.VisibilityOff, checked = settings.hideSchedule) {
+        onSettingsChange(settings.copy(hideSchedule = !settings.hideSchedule))
+    }
+    if (settings.hideSchedule) {
+        HideSlider(settings.scheduleHideTransparency) { onSettingsChange(settings.copy(scheduleHideTransparency = it)) }
+    }
+}
+
 /**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
@@ -1948,25 +2011,7 @@ private fun ModeMenu(
         }
         // Hide 켜져 있으면 바로 아래에 투명도 슬라이더 0 ~ 100% (0 = 그대로, 100 = 시계가 안 보임. 끄는 동안 시계에 바로 반영, 목록은 열린 채로)
         if (hide) {
-            Row(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                androidx.compose.material3.Slider(
-                    value = hideTransparency,
-                    onValueChange = { onSettingsChange(settings.copy(hideTransparency = it.coerceIn(0f, HIDE_MAX_TRANSPARENCY))) },
-                    valueRange = 0f..HIDE_MAX_TRANSPARENCY,
-                    // 1% 단위로 딱 맞춤 (끝까지 끌면 정확히 100% = 시계가 완전히 안 보임)
-                    steps = (HIDE_MAX_TRANSPARENCY * 100).roundToInt() - 1,
-                    modifier = Modifier.width(160.dp),
-                )
-                Text(
-                    "${(hideTransparency * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            HideSlider(hideTransparency) { onSettingsChange(settings.copy(hideTransparency = it)) }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         // 3번째: 자동 기능 (창은 시계 화면이 띄움),  4번째: 닫힘
