@@ -133,7 +133,9 @@ object Mail {
         append("To: ").append(to.joinToString(", ")).append("\r\n")
         append("Subject: ").append(word(subject)).append("\r\n")
         append("Date: ").append(date).append("\r\n")
-        append("Message-ID: <").append(UUID.randomUUID()).append("@couplelook>\r\n")
+        // @ 뒤는 보내는 사람의 실제 도메인 (예: naver.com). 없는 도메인 (예전 "@couplelook") 은 받는 쪽 메일 분류에서 의심 점수가 붙음
+        val idDomain = from.substringAfterLast('@', "").ifBlank { "localhost" }
+        append("Message-ID: <").append(UUID.randomUUID()).append('@').append(idDomain).append(">\r\n")
         extra.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }
         append("MIME-Version: 1.0\r\n")
     }
