@@ -636,7 +636,7 @@ object BgShare {
     }
 
     private fun toast(context: Context, text: String) {
-        main.post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+        CoupleNotice.show(context, text) // 앱이 떠 있으면 가운데 큰 창, 아니면 토스트
     }
 }
 
@@ -956,7 +956,7 @@ fun TailscaleInstallDialog(onDismiss: () -> Unit) {
                 onDismiss()
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(TAILSCALE_PLAY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { context.startActivity(intent) }
-                    .onFailure { Toast.makeText(context, "구글 플레이 스토어를 열 수 없습니다", Toast.LENGTH_SHORT).show() }
+                    .onFailure { CoupleNotice.show(context, "구글 플레이 스토어를 열 수 없습니다") }
             }) { Text("설치") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },

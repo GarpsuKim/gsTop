@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -326,35 +327,58 @@ private fun EmailField(
     onEmail: (String) -> Unit,
     onServer: (MailServer) -> Unit,
 ) {
+    // 아이디만 치고 @ 뒤 (도메인) 는 목록에서 고름. 저장은 예전처럼 "아이디@도메인" 한 줄
+    // 칸에 보이는 글자: 치는 동안은 '@…' 도 그대로 두고 (한 글자씩 쳐도 @ 가 사라지지 않게), 칸을 떠나면 @ 앞만 남김
+    var raw by remember { mutableStateOf(value.substringBefore('@')) }
+    var domain by remember {
+        mutableStateOf(
+            value.substringAfter('@', "").ifBlank { MailServer.of(server)?.domain ?: EMAIL_DOMAINS.first() },
+        )
+    }
     var open by remember { mutableStateOf(false) }
+    fun emit(newId: String, newDomain: String) {
+        onEmail(if (newId.isBlank()) "" else "$newId@$newDomain")
+        MailServer.guess("x@$newDomain")?.let(onServer)
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
         OutlinedTextField(
-            value = value,
-            onValueChange = { onEmail(it.trim()) },
-            label = { Text(label) },
+            value = raw,
+            onValueChange = { typed ->
+                raw = typed.filterNot { it.isWhitespace() }
+                // 주소 전체를 치거나 붙여 넣었으면 @ 뒤는 도메인으로
+                val d = raw.substringAfter('@', "")
+                if (d.isNotBlank()) domain = d.lowercase()
+                emit(raw.substringBefore('@'), domain)
+            },
+            label = { Text("$label (아이디만)") },
             singleLine = true,
             isError = bad,
             leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { if (!it.isFocused) raw = raw.substringBefore('@') },
         )
         Box {
             TextButton(onClick = { open = true }) {
-                Text(MailServer.of(server)?.label ?: "서버")
+                Text("@$domain")
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                MailServer.entries.forEach { s ->
+                EMAIL_DOMAINS.forEach { d ->
                     DropdownMenuItem(
-                        text = { Text("${s.label}  (${s.domain})") },
-                        onClick = { open = false; onServer(s) },
+                        text = { Text("@$d") },
+                        onClick = { open = false; domain = d; raw = raw.substringBefore('@'); emit(raw, d) },
                     )
                 }
             }
         }
     }
-    if (bad) Note("이메일 주소 형식이 아닙니다 (예: abc@naver.com)", error = true)
+    if (bad) Note("이메일 아이디 형식이 아닙니다 (예: abc)", error = true)
 }
+
+/** [EmailField] 의 @ 뒤 목록 (서버는 도메인으로 저절로: 다음 · 한메일 = 카카오 메일). */
+private val EMAIL_DOMAINS = listOf("naver.com", "kakao.com", "daum.net", "hanmail.net", "gmail.com", "yahoo.com")
 
 /** 비밀번호 칸 (눈 아이콘으로 보이기 · 가리기). */
 @Composable

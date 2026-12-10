@@ -191,7 +191,7 @@ object CoupleMail {
     }
 
     private fun toast(context: Context, text: String) {
-        main.post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+        CoupleNotice.show(context, text) // 앱이 떠 있으면 가운데 큰 창, 아니면 토스트
     }
 }
 

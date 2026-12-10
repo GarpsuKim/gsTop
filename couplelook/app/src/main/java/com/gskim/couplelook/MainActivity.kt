@@ -369,6 +369,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
+                // [커플] 메뉴 일의 안내 · 오류 메시지 (화면 가운데 큰 창, [확인] 으로 닫힘)
+                com.gskim.couplelook.ui.CoupleNotice.Host()
             }
         }
     }
@@ -395,6 +397,7 @@ class MainActivity : ComponentActivity() {
     private var inMultiWindow by mutableStateOf(false)
 
     override fun onResume() {
+        com.gskim.couplelook.ui.CoupleNotice.foreground = true
         // 설정 화면에서 돌아옴 → 권한 설정 창이 다시 점검
         com.gskim.couplelook.ui.PermissionGuide.tick++
         super.onResume()
@@ -727,6 +730,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        com.gskim.couplelook.ui.CoupleNotice.foreground = false
     }
 
     override fun onStop() {

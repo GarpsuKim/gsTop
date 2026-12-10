@@ -216,20 +216,20 @@ object CoupleMailReceive {
         if (checking) return
         val miss = missing(app)
         if (miss.isNotEmpty()) {
-            Toast.makeText(app, "[커플] → [커플 등록] 에 먼저 넣으세요: ${miss.joinToString(", ")}", Toast.LENGTH_LONG).show()
+            CoupleNotice.show(app, "[커플] → [커플 등록] 에 먼저 넣으세요: ${miss.joinToString(", ")}")
             return
         }
         val cm = app.getSystemService(ConnectivityManager::class.java)
         if (cm?.activeNetwork == null) {
-            Toast.makeText(app, "인터넷에 연결되어 있지 않습니다", Toast.LENGTH_LONG).show()
+            CoupleNotice.show(app, "인터넷에 연결되어 있지 않습니다")
             return
         }
-        Toast.makeText(app, "이메일 확인 중…", Toast.LENGTH_SHORT).show()
+        CoupleNotice.show(app, "이메일 확인 중…")
         checking = true
         work.launch {
             val r = withContext(Dispatchers.IO) { runOnce(app) }
             checking = false
-            Toast.makeText(app, r.text, Toast.LENGTH_LONG).show()
+            CoupleNotice.show(app, r.text) // "확인 중…" 창의 내용이 결과로 바뀜
         }
     }
 }

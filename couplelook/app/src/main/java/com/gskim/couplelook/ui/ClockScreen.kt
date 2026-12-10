@@ -1918,7 +1918,7 @@ private fun CoupleMenu(settings: ClockSettings, music: MusicViewModel?, onCouple
                     close()
                     val kinds = coupleLookKinds(context, settings, music)
                     if (kinds.isEmpty()) {
-                        Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
+                        CoupleNotice.show(context, R.string.couple_send_nothing)
                     } else {
                         sendJobs = kinds
                     }
@@ -1932,7 +1932,7 @@ private fun CoupleMenu(settings: ClockSettings, music: MusicViewModel?, onCouple
                     close()
                     val kinds = coupleLookKinds(context, settings, music)
                     if (kinds.isEmpty()) {
-                        Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
+                        CoupleNotice.show(context, R.string.couple_send_nothing)
                     } else {
                         mailJobs = kinds
                     }
