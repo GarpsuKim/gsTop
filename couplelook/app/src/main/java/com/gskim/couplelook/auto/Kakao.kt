@@ -15,7 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 카카오톡 "나에게 보내기" ([모드] → 사용자 등록 → 카카오톡). 카카오 공식 SDK 사용.
+ * 카카오톡 "나에게 보내기" ([커플] → 커플 등록 → 카카오톡). 카카오 공식 SDK 사용.
  *
  * 개발자가 카카오 개발자 사이트(developers.kakao.com)에 앱을 **하나** 등록해 두고 ([플랫폼 → Android] 에 패키지 이름·키 해시,
  * [동의항목] 에 "카카오톡 메시지 전송"), 앱에는 공개용 **네이티브 앱 키** 만 넣음 (gradle.properties 의 kakao.nativeKey).
@@ -133,8 +133,8 @@ object Kakao {
      */
     fun sendMemo(context: Context, text: String, link: String? = null, verified: Boolean = true) {
         require(init(context)) { "이 빌드에는 카카오 앱 키가 없습니다" }
-        require(AuthApiClient.instance.hasToken()) { "카카오 로그인이 안 되어 있습니다 (사용자 등록 → 카카오톡으로 로그인)" }
-        require(!verified || linked(context)) { "카카오 로그인 확인 번호를 아직 넣지 않았습니다 (사용자 등록 → 카카오톡)" }
+        require(AuthApiClient.instance.hasToken()) { "카카오 로그인이 안 되어 있습니다 (커플 → 커플 등록 → 카카오톡으로 로그인)" }
+        require(!verified || linked(context)) { "카카오 로그인 확인 번호를 아직 넣지 않았습니다 (커플 → 커플 등록 → 카카오톡)" }
         // 버튼 링크는 카카오 콘솔 [플랫폼 → Web] 에 등록한 도메인만 열리고, 아니면 등록된 도메인 (예: 공유기 주소) 이 열림
         // → 버튼 없이 보냄 (빈 링크). 지도 주소는 본문에 들어 있음. link 는 그 도메인이 콘솔에 등록된 경우에만 넘길 것.
         split(text).forEach { part ->

@@ -67,7 +67,7 @@ class WidgetColorActivity : ComponentActivity() {
         // 취소해도 위젯은 기본색(흰색)으로 추가되도록 항상 "완료"로 응답
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
         // 팝업을 열자마자 위젯을 한 번 그려 둠: 저장/취소 없이 홈 버튼으로 나가도
-        // 위젯의 누르기(앱 열기 / 두 번 = 긴급 전화)가 바로 동작하도록
+        // 위젯의 누르기(앱 열기 / 두 번 = 커플 연락처로 전화)가 바로 동작하도록
         ClockWidgetProvider.updateAll(this)
 
         val initial = WidgetColorStore.load(this, widgetId)

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -46,7 +47,15 @@ import java.io.File
 import kotlin.math.max
 
 /** 슬라이드쇼: 사진 한 장이 보이는 시간 (초) 고르는 목록. */
-val SLIDE_SECONDS = listOf(1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1200, 1800)
+val SLIDE_SECONDS = listOf(1, 3, 5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800)
+
+/** 전환 간격 글자: 1초 · 30초 · 1분 · 1분 30초 · 30분. */
+@Composable
+fun slideSecondsText(s: Int): String = when {
+    s < 60 -> stringResource(R.string.ss_seconds, s)
+    s % 60 == 0 -> stringResource(R.string.ss_minutes, s / 60)
+    else -> stringResource(R.string.ss_minutes, s / 60) + " " + stringResource(R.string.ss_seconds, s % 60)
+}
 
 /** 슬라이드쇼: 사진이 바뀔 때 전환 효과가 이어지는 시간 (밀리초). 1초 간격이면 그 절반. */
 private const val SLIDE_TRANSITION_MS = 1_000

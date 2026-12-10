@@ -17,10 +17,10 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 텔레그램 연동 ([모드] → 사용자 등록): 봇 토큰을 넣고 [앱 개발 디버깅 정보 전송] 을 켜면,
+ * 텔레그램 연동 ([커플] → 커플 등록): 봇 토큰을 넣고 [앱 개발 디버깅 정보 전송] 을 켜면,
  * 메인 화면이 나올 때마다 그 봇으로 디버깅 정보(앱 버전·기기·배터리·메모리·주요 설정)를 보냄.
  *
- * 받는 대화방(chat id): 사용자 등록 창에 직접 넣음. 비워 두면 봇에게 먼저 아무 말이나 보낸 뒤
+ * 받는 대화방(chat id): 커플 등록 창에 직접 넣음. 비워 두면 봇에게 먼저 아무 말이나 보낸 뒤
  * 앱이 getUpdates 로 마지막 대화방을 찾아 저장 (텔레그램은 받은 메시지를 24시간만 보관).
  * 토큰은 비밀 (설정 백업에는 고를 때만 들어감).
  */
@@ -58,7 +58,7 @@ object Telegram {
 
     /**
      * 메인 화면이 나옴 (MainActivity onStart): 디버깅 정보 전송이 켜진 곳으로 백그라운드에서 같은 내용을 보냄
-     * (텔레그램 · 카카오톡 나에게 보내기, 각자 사용자 등록 창의 [앱 개발 디버깅 정보 전송]).
+     * (텔레그램 · 카카오톡 나에게 보내기, 각자 커플 등록 창의 [앱 개발 디버깅 정보 전송]).
      */
     fun onMainScreen(context: Context, reason: String) {
         val s = load(context)
@@ -155,7 +155,7 @@ object Telegram {
         }
     }
 
-    // ─────────────── 설정 도우미 (사용자 등록 창): 토큰 확인 · 연결 링크 · 대화방 자동 등록 ───────────────
+    // ─────────────── 설정 도우미 (커플 등록 창): 토큰 확인 · 연결 링크 · 대화방 자동 등록 ───────────────
 
     private const val KEY_INVITE = "tg_invite"
     private const val KEY_LAST_UPDATE = "tg_last_update"

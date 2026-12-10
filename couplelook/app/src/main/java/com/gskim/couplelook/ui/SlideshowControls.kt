@@ -212,8 +212,7 @@ fun BoxScope.SlideshowControlPanel(
 
 /** "3초" / "2분". */
 @Composable
-private fun secondsText(s: Int): String =
-    if (s < 60) stringResource(R.string.ss_seconds, s) else stringResource(R.string.ss_minutes, s / 60)
+private fun secondsText(s: Int): String = slideSecondsText(s)
 
 /** 아이콘 + 지금 값 ▾ → 눌러서 목록에서 고름. */
 @Composable

@@ -234,7 +234,7 @@ fun annivShareText(b: AnnivBook, today: LocalDate = LocalDate.now()): String = b
         val nth = next.year - first.year
         val count = when {
             nth <= 0 -> ""
-            a.type == AnnivType.Self || a.type == AnnivType.Spouse || a.type == AnnivType.Birthday -> "${nth}세"
+            a.type == AnnivType.Self || a.type == AnnivType.Couple || a.type == AnnivType.Birthday -> "${nth}세"
             else -> "${nth}주년"
         }
         val whenText = if (left == 0L) "오늘" else "D-$left"

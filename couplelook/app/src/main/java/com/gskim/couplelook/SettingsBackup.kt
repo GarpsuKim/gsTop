@@ -42,7 +42,7 @@ object SettingsBackup {
     private val SECTIONS = linkedMapOf(
         "clock_prefs" to "시계 화면 (모드·글자·배경·배터리·수면등 …)",
         "chime_prefs" to "시보",
-        "user_prefs" to "사용자 등록 (성명·긴급 연락처·텔레그램·카카오톡)",
+        "user_prefs" to "커플 등록 (성명·전화번호·이메일·Tailscale·커플 연락처·텔레그램·카카오톡)",
         "app_list" to "고정한 앱 목록",
         "widget_colors" to "홈 화면 위젯 색",
         "medicine" to "약 먹을 시간",
@@ -65,10 +65,10 @@ object SettingsBackup {
             (section == "car" && (key.startsWith("park_") || key.startsWith("state_"))) || // 마지막 주차 기록, 연결 상태
             (section == "user_prefs" && key.startsWith("kakao_")) // 예전 카카오 키 입력 방식의 값 (지금은 SDK 로그인, 넣지 않음)
 
-    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오·아웃룩 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰. */
+    /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오·아웃룩 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰, 이메일 앱 비밀번호. */
     private fun isSecret(section: String, key: String): Boolean =
         (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal", "outlook_cal") && key == "urls") ||
-            (section == "user_prefs" && key == Telegram.KEY_TOKEN) ||
+            (section == "user_prefs" && (key == Telegram.KEY_TOKEN || key == UserStore.KEY_EMAIL_PASSWORD)) ||
             (section == "cctv" && key == com.gskim.couplelook.auto.Cctv.KEY_PASSWORD)
 
     // ─────────────────────────────── 백업 ───────────────────────────────

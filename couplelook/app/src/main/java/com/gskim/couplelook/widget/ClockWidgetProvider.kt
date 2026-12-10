@@ -17,7 +17,7 @@ import com.gskim.couplelook.chime.ChimeScheduler
  *  1줄 : 오전/오후 HH:MM (초 표시 모드면 :SS 까지)
  *  2줄 : MM월 DD일 X요일 + 오른쪽에 사용자 성명 (등록했을 때만)
  * 시간 갱신은 TextClock 이 스스로 하므로 알람/서비스가 필요 없음.
- * 한 번 누르기 = 시계 앱 열기, 두 번 누르기 = 긴급 연락처로 전화 ([WidgetTapActivity]).
+ * 한 번 누르기 = 시계 앱 열기, 두 번 누르기 = 커플 연락처로 전화 ([WidgetTapActivity]).
  */
 class ClockWidgetProvider : AppWidgetProvider() {
 

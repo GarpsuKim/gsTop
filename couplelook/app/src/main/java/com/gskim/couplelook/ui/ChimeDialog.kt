@@ -134,7 +134,7 @@ fun ChimeAlarmButton(
             ) { close ->
                 CalMenuItems(PhoneSpec, close)
             },
-            // 기념일: 생일·첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
+            // 기념일: 생일·커플 첫 만남·기념일 (경과 일수 D+, 다음 회까지 D-)
             MenuSection(
                 title = R.string.anniversary,
                 icon = Icons.Filled.Cake,

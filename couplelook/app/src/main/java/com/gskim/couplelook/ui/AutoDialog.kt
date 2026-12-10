@@ -433,7 +433,7 @@ private fun RunRow(index: Int, r: AutoRun, onChange: (AutoRun) -> Unit, onPickAp
     }
 }
 
-/** 페어링된 블루투스 기기 목록에서 하나 고르기 (사용자 등록 → 블루투스 기기). */
+/** 페어링된 블루투스 기기 목록에서 하나 고르기 (커플 등록 → 블루투스 기기). */
 @SuppressLint("MissingPermission")
 @Composable
 internal fun BluetoothPicker(onPick: (address: String, name: String) -> Unit, onDismiss: () -> Unit) {

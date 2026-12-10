@@ -70,6 +70,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.rememberCoroutineScope
@@ -758,7 +761,7 @@ fun ClockScreen(
         }
     }
 
-    // 사용자 등록 창: [모드] → 사용자 등록 을 직접 고를 때만 엶 (앱을 시작할 때 저절로 띄우지 않음)
+    // 커플 등록 창: [커플] → 커플 등록 을 직접 고를 때만 엶 (앱을 시작할 때 저절로 띄우지 않음)
     val appContext = LocalContext.current
     var userDialog by rememberSaveable { mutableStateOf(false) }
     // [모드] → 도움말 / 정보 창 (화면을 돌려도 유지)
@@ -1033,7 +1036,7 @@ fun ClockScreen(
             AnalogClockArea(settings, style, now, today, onScrollChange = { requestScroll(it) })
         }
 
-        // 버튼 묶음 A (좌상단): [모드 ▾](화면·자동 기능·닫힘·시계Hide·초기화·사용자 등록·배터리)
+        // 버튼 묶음 A (좌상단): [모드 ▾](화면·시계Hide·자동 기능·닫힘·초기화·백업·배터리) + [💑 커플 ▾](커플 등록·커플룩 받기)
         //                      + [아나로그 시계 ▾](on/off·하이브리드·초침·디자인·스크롤)
         //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람) + [📅 달력...]
         //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
@@ -1045,7 +1048,6 @@ fun ClockScreen(
                     onSettingsChange = onSettingsChange,
                     battery = battery,
                     onReset = { onSettingsChange(ClockSettings()) },
-                    onUserRegister = { userDialog = true },
                     onBackup = { backupOpen = true },
                     onHelp = { helpOpen = true },
                     onAbout = { aboutOpen = true },
@@ -1057,6 +1059,8 @@ fun ClockScreen(
                         onSplitChange = if (inPip) null else onSplitChange,
                     ),
                 )
+                // [💑 커플 ▾] → 커플 등록 · 커플룩 받기 (묶음 A 2번째)
+                CoupleMenu(onCoupleRegister = { userDialog = true })
                 AnalogClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 · 스케쥴Hide (모든 모드 공통)
@@ -1211,7 +1215,7 @@ fun ClockScreen(
         }
         InlineMenuLayer(menuHost)
 
-        // 사용자 등록 창 (축소 화면에서는 띄우지 않음)
+        // 커플 등록 창 (축소 화면에서는 띄우지 않음)
         if (userDialog && !inPip) UserRegisterDialog(onDismiss = { userDialog = false })
         // 약 미리 알림 소리가 반복되는 동안: [확인] 창 (누르면 소리 멈춤, 최대 5분)
         if (!inPip) MedRemindDialog()
@@ -1659,7 +1663,7 @@ private fun coupleLookKinds(context: Context, settings: ClockSettings, music: Mu
 
 /**
  * [💑 커플룩 ▾] 버튼 (오른쪽 아래 묶음 맨 앞):
- *  - 커플룩 받기 = [모드] → [커플룩 받기] 와 같은 창 (켜짐/꺼짐 표시)
+ *  - 커플룩 받기 = [커플] → [커플룩 받기] 와 같은 창 (켜짐/꺼짐 표시)
  *  - 커플룩 보내기 = 지금 배경 설정 (사진·슬라이드쇼 또는 동영상 + 음악) 을 그대로 상대 폰으로 (전용 메뉴의 [보내기] 와 같은 전송)
  *  - 갤러리 저장 = 마지막으로 받은 사진 · 동영상 (· 음악) 을 원본 그대로 폰의 공용 폴더로 (BgShareGalleryDialog)
  *  - TailScale 설치 = 안내 창 → [설치] 면 구글 플레이 스토어
@@ -1941,19 +1945,53 @@ private fun scheduleHideSection(settings: ClockSettings, onSettingsChange: (Cloc
 }
 
 /**
+ * [💑 커플 ▾] 버튼 (왼쪽 위 묶음 2번째, [모드] 다음):
+ *  커플 등록 → 사용자 (성명 · 전화번호 · 이메일 · 앱 비밀번호 · Tailscale) + 커플 (커플 연락처 · 이메일 · Tailscale) 창
+ *  커플룩 받기 (켜짐/꺼짐) → 상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 트는 설정 창 (BgShare.kt)
+ */
+@Composable
+private fun CoupleMenu(onCoupleRegister: () -> Unit) {
+    val context = LocalContext.current
+    val list = remember { mutableStateOf(false) }
+    var receiveOpen by remember { mutableStateOf(false) }
+    Box {
+        MenuTextButton(onClick = { list.value = true }) {
+            Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.couple_group_menu), style = MaterialTheme.typography.labelMedium)
+        }
+        FlatMenuPopup(list) { close ->
+            MenuItem(R.string.user_register, Icons.Filled.Person) {
+                close()
+                onCoupleRegister()
+            }
+            ValueMenuItem(
+                R.string.couple_receive,
+                Icons.Filled.Download,
+                stringResource(if (BgShare.isEnabled(context)) R.string.chime_state_on else R.string.chime_state_off),
+            ) {
+                close()
+                receiveOpen = true
+            }
+        }
+    }
+    if (receiveOpen) BgShareReceiveDialog(onDismiss = { receiveOpen = false })
+}
+
+/**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
  *  ── 구분선 ──
  *  시계Hide (2번째)
  *  ── 구분선 ──
  *  자동 기능 (지금 켜진 개수) → 자동 기능 창,  닫힘 (무한/30분 …) → 닫힘 설정 창   ([스케쥴 ▾] 에서 옮겨 옴)
+ *  (커플룩 받기 · 사용자 등록 은 [💑 커플 ▾] 의 커플룩 받기 · 커플 등록 으로 옮김)
  *  ── 구분선 ──
  *  시계Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 반투명으로 (아래 투명도 슬라이더 0~100%).
  *    이것만 눌러도 목록이 닫히지 않음
  *  ── 구분선 ──
  *  초기화 → 확인 창 → [초기화] 를 누르면 모든 설정(표시 방식, 테마, 애니메이션, 초침, 글자색,
  *    굵게, 네온사인, 스크롤, 배경 사진 …)을 처음 상태로. 배경 사진 파일도 지운다.
- *  사용자 등록 → 성명 + 긴급 연락처 창
  *  설정 백업 · 복원 → 모든 설정을 텍스트 파일로 저장 / 그 파일로 되돌림 ([BackupDialog])
  *  ── 구분선 ──
  *  도움말 → README 의 사용자용 부분 ([HelpDialog]),  정보 → 버전·빌드·기기 ([AboutDialog])
@@ -1967,7 +2005,6 @@ private fun ModeMenu(
     onSettingsChange: (ClockSettings) -> Unit,
     battery: BatteryState?,
     onReset: () -> Unit,
-    onUserRegister: () -> Unit,
     onBackup: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
@@ -1981,7 +2018,6 @@ private fun ModeMenu(
     var confirming by remember { mutableStateOf(false) }
     var autoCloseOpen by remember { mutableStateOf(false) }
     var batteryOpen by remember { mutableStateOf(false) }
-    var bgShareOpen by remember { mutableStateOf(false) }
     val hide = settings.hideClock
     val hideTransparency = settings.hideTransparency
 
@@ -2023,23 +2059,10 @@ private fun ModeMenu(
             close()
             autoCloseOpen = true
         }
-        // 커플룩 받기 (상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 틈, BgShare.kt)
-        ValueMenuItem(
-            R.string.bg_share_auto,
-            Icons.Filled.Download,
-            stringResource(if (BgShare.isEnabled(context)) R.string.chime_state_on else R.string.chime_state_off),
-        ) {
-            close()
-            bgShareOpen = true
-        }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         MenuItem(R.string.reset, Icons.Filled.RestartAlt) {
             close()
             confirming = true
-        }
-        MenuItem(R.string.user_register, Icons.Filled.Person) {
-            close()
-            onUserRegister()
         }
         MenuItem(R.string.backup_restore, Icons.Filled.SettingsBackupRestore) {
             close()
@@ -2068,7 +2091,6 @@ private fun ModeMenu(
     if (hasScreen) ScreenPopup(screenOpen, MenuBack(R.string.screen_menu) { list.value = true }, screen)
     }
 
-    if (bgShareOpen) BgShareReceiveDialog(onDismiss = { bgShareOpen = false })
     if (autoCloseOpen) {
         AutoCloseDialog(
             current = settings.autoClose,
@@ -2488,6 +2510,8 @@ private fun BackgroundButton(
                 )
                 // 슬라이드쇼 화면 전환 효과 (누르면 효과 버튼들이 펼쳐짐, 고르면 다음 사진부터 적용)
                 SlideEffectItems(settings.slideEffect) { onSettingsChange(settings.copy(slideEffect = it)) }
+                // 바로 아래: 전환 간격 (사진 한 장이 보이는 시간, 초) - 누르면 목록이 펼쳐짐, 고르면 바로 적용
+                SlideIntervalItems(settings.slideSeconds) { onSettingsChange(settings.copy(slideSeconds = it)) }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.background_black), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { ColorDot(Color.Black) },
@@ -3513,6 +3537,62 @@ internal fun exclusiveBackground(old: ClockSettings, new: ClockSettings, context
 private fun clearDroppedSharedVideo(old: ClockSettings, new: ClockSettings, context: android.content.Context) {
     if (old.videoUris.any(SharedVideoStore::isShared) && new.videoUris.none(SharedVideoStore::isShared)) {
         SharedVideoStore.clear(context)
+    }
+}
+
+/**
+ * [play ▾] → 이미지: "전환 간격: 3초 ▾" 를 누르면 [SLIDE_SECONDS] 목록 (1초 ~ 30분, 지금 값은 색칠 + ✓).
+ * 고르면 목록이 접히고 슬라이드쇼에 바로 적용 (전용 메뉴의 간격 ▾ 과 같은 설정).
+ */
+@Composable
+private fun SlideIntervalItems(current: Int, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.slide_interval, slideSecondsText(current)), style = MaterialTheme.typography.bodyMedium) },
+        leadingIcon = { Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        trailingIcon = {
+            Icon(if (open) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown, contentDescription = null)
+        },
+        onClick = { open = !open },
+    )
+    if (!open) return
+    val scroll = rememberScrollState()
+    // 지금 값이 보이게 처음에 그 자리로 (한 줄 약 40dp)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(Unit) {
+        val i = SLIDE_SECONDS.indexOf(current).coerceAtLeast(0)
+        scroll.scrollTo(with(density) { (40.dp * (i - 2).coerceAtLeast(0)).roundToPx() })
+    }
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.small,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.padding(start = 48.dp, end = 12.dp, top = 2.dp, bottom = 4.dp).width(180.dp),
+    ) {
+        Column(Modifier.heightIn(max = 240.dp).verticalScroll(scroll)) {
+            SLIDE_SECONDS.forEach { sec ->
+                val selected = sec == current
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                        .clickable { onChange(sec); open = false }
+                        .padding(horizontal = 12.dp),
+                ) {
+                    // 고른 줄: 바탕색에 맞는 글자색 (그냥 두면 밝은 바탕에 흐린 글자라 안 읽힘)
+                    val ink = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified
+                    Text(
+                        slideSecondsText(sec),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
     }
 }
 

@@ -7,12 +7,12 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import com.gskim.couplelook.MainActivity
-import com.gskim.couplelook.callEmergency
+import com.gskim.couplelook.callCouple
 
 /**
  * 위젯 누르기 처리용 투명 화면 (사용자에게는 보이지 않음).
  * 위젯은 두 번 누르기를 직접 알 수 없으므로, 첫 번째 누름에서 이 투명 화면을 띄우고 잠깐 기다림:
- *  - 그 사이 한 번 더 누르면 (투명 화면 위든, 위젯 위든) → 긴급 연락처로 전화
+ *  - 그 사이 한 번 더 누르면 (투명 화면 위든, 위젯 위든) → 커플 연락처로 전화
  *  - 기다리는 동안 더 누르지 않으면 → 시계 앱을 전체화면으로 엶
  */
 class WidgetTapActivity : Activity() {
@@ -47,7 +47,7 @@ class WidgetTapActivity : Activity() {
         return true
     }
 
-    private fun secondTap() = finishWith { callEmergency(this) }
+    private fun secondTap() = finishWith { callCouple(this) }
 
     private fun finishWith(action: () -> Unit) {
         if (handled) return

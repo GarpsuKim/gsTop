@@ -11,16 +11,16 @@ import java.time.temporal.ChronoUnit
 
 /*
  * 해마다 돌아오는 기념일 ([시보·알람] → 기념일)
- *  본인 생일 · 배우자 생일 · 생일 1~20 · 첫 만남일 · 기념일 1~20
+ *  본인 생일 · 커플 생일 · 생일 1~20 · 커플 첫 만남일 · 기념일 1~20
  *  항목마다: 최초 날짜, 경과 일수 표시 on/off, 다음 회까지 D-day 표시 on/off (X일 전부터)
  *  시계 화면 왼쪽 아래에 1시간마다 다시 계산해 표시 (양력, 2월 29일은 평년에 2월 28일)
  */
 
 enum class AnnivType(val label: String, val emoji: String) {
     Self("본인 생일", "🎂"),
-    Spouse("배우자 생일", "🎂"),
+    Couple("커플 생일", "🎂"),
     Birthday("생일", "🎂"),
-    FirstMeet("첫 만남일", "💑"),
+    FirstMeet("커플 첫 만남일", "💑"), // 성명 없음 (늘 커플)
     Anniversary("기념일", "🎉"),
 }
 
@@ -39,12 +39,12 @@ data class Anniv(
 
 data class AnnivBook(
     val self: Anniv = Anniv(AnnivType.Self),
-    val spouse: Anniv = Anniv(AnnivType.Spouse),
+    val couple: Anniv = Anniv(AnnivType.Couple),
     val firstMeet: Anniv = Anniv(AnnivType.FirstMeet),
     val birthdays: List<Anniv> = emptyList(),
     val anniversaries: List<Anniv> = emptyList(),
 ) {
-    val all get() = listOf(self, spouse, firstMeet) + birthdays + anniversaries
+    val all get() = listOf(self, couple, firstMeet) + birthdays + anniversaries
 }
 
 object AnnivStore {
@@ -78,7 +78,7 @@ object AnnivStore {
     }
 
     private fun toJson(b: AnnivBook) = JSONObject()
-        .put("self", j(b.self)).put("spouse", j(b.spouse)).put("firstMeet", j(b.firstMeet))
+        .put("self", j(b.self)).put("couple", j(b.couple)).put("firstMeet", j(b.firstMeet))
         .put("birthdays", JSONArray(b.birthdays.map { j(it) })).put("anniversaries", JSONArray(b.anniversaries.map { j(it) }))
 
     private fun fromJson(o: JSONObject): AnnivBook {
@@ -86,7 +86,8 @@ object AnnivStore {
         val an = o.optJSONArray("anniversaries")
         return AnnivBook(
             self = a(o.optJSONObject("self"), AnnivType.Self),
-            spouse = a(o.optJSONObject("spouse"), AnnivType.Spouse),
+            // 예전 저장 이름 "spouse" 도 읽음
+            couple = a(o.optJSONObject("couple") ?: o.optJSONObject("spouse"), AnnivType.Couple),
             firstMeet = a(o.optJSONObject("firstMeet"), AnnivType.FirstMeet),
             birthdays = (0 until minOf(bd?.length() ?: 0, ANNIV_MAX)).map { a(bd!!.optJSONObject(it), AnnivType.Birthday) },
             anniversaries = (0 until minOf(an?.length() ?: 0, ANNIV_MAX)).map { a(an!!.optJSONObject(it), AnnivType.Anniversary) },
@@ -108,9 +109,9 @@ fun nextOccurrence(first: LocalDate, today: LocalDate): LocalDate {
 
 fun annivTitle(a: Anniv): String = when (a.type) {
     AnnivType.Self -> "내 생일"
-    AnnivType.Spouse -> "${a.name.ifBlank { "배우자" }} 생일"
+    AnnivType.Couple -> "${a.name.ifBlank { "커플" }} 생일"
     AnnivType.Birthday -> "${a.name.ifBlank { "생일" }} 생일".replace("생일 생일", "생일")
-    AnnivType.FirstMeet -> if (a.name.isBlank()) "첫 만남" else "${a.name} 첫 만남"
+    AnnivType.FirstMeet -> "커플 첫 만남"
     AnnivType.Anniversary -> a.alias.ifBlank { "기념일" } + if (a.name.isNotBlank()) " · ${a.name}" else ""
 }
 
@@ -121,7 +122,7 @@ data class AnnivLine(val text: String, val daysLeft: Long, val today: Boolean)
  * 오늘 기준으로 보일 줄들: 오늘인 것 → 가까운 순.
  *  🎉 오늘 엄마 생일 (62세)
  *  🎂 아빠 생일 D-5 (12/3 · 65세)
- *  💑 철수 첫 만남 D+1,234 · D-20 (3주년)
+ *  💑 커플 첫 만남 D+1,234 · D-20 (3주년)
  */
 fun annivLines(b: AnnivBook, today: LocalDate = LocalDate.now()): List<AnnivLine> =
     b.all.mapNotNull { a ->
@@ -132,7 +133,7 @@ fun annivLines(b: AnnivBook, today: LocalDate = LocalDate.now()): List<AnnivLine
         val nth = next.year - first.year
         val count = when {
             nth <= 0 -> ""
-            a.type == AnnivType.Self || a.type == AnnivType.Spouse || a.type == AnnivType.Birthday -> "${nth}세"
+            a.type == AnnivType.Self || a.type == AnnivType.Couple || a.type == AnnivType.Birthday -> "${nth}세"
             else -> "${nth}주년"
         }
         val title = annivTitle(a)

@@ -12,26 +12,57 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.gskim.couplelook.widget.ClockWidgetProvider
 
-/** 사용자 등록 정보: 성명 + 긴급 연락처 (이름, 전화번호). */
+/**
+ * 커플 등록 정보 ([커플] → 커플 등록).
+ *  - 사용자: 성명 · 전화번호 (READ_PHONE_NUMBERS 로 폰에서 읽음) · 이메일 주소 · 이메일 서버 · 이메일 앱 비밀번호 · Tailscale 주소
+ *  - 커플: 커플 연락처 (이름, 전화번호) · 이메일 주소 · 이메일 서버 · Tailscale 주소
+ * Tailscale 주소는 넣지 않아도 됨 (빈 글자), 넣으면 "100.101.102.103".
+ */
 data class UserInfo(
     val name: String = "",
-    val emergencyName: String = "",
-    val emergencyNumber: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val emailServer: MailServer? = null,
+    val emailPassword: String = "",
+    val tailscale: String = "",
+    val coupleName: String = "",
+    val coupleNumber: String = "",
+    val coupleEmail: String = "",
+    val coupleEmailServer: MailServer? = null,
+    val coupleTailscale: String = "",
 )
 
-/** 사용자 등록 정보 저장소. 앱과 위젯이 함께 읽음. */
+/** 커플 등록 정보 저장소. 앱과 위젯이 함께 읽음. */
 object UserStore {
     private const val PREFS = "user_prefs"
     private const val KEY_NAME = "name"
-    private const val KEY_EMERGENCY_NAME = "emergency_name"
-    private const val KEY_EMERGENCY_NUMBER = "emergency_number"
+    private const val KEY_PHONE = "phone"
+    private const val KEY_EMAIL = "email"
+    private const val KEY_EMAIL_SERVER = "email_server"
+    const val KEY_EMAIL_PASSWORD = "email_password" // 설정 백업에는 고를 때만 (SettingsBackup.isSecret)
+    private const val KEY_TAILSCALE = "tailscale"
+    // 커플 연락처: 예전 "긴급 연락처" 와 같은 값 (이미 등록한 번호가 그대로 이어지게 저장 이름은 그대로)
+    private const val KEY_COUPLE_NAME = "emergency_name"
+    private const val KEY_COUPLE_NUMBER = "emergency_number"
+    private const val KEY_COUPLE_EMAIL = "couple_email"
+    private const val KEY_COUPLE_EMAIL_SERVER = "couple_email_server"
+    private const val KEY_COUPLE_TAILSCALE = "couple_tailscale"
 
     fun load(context: Context): UserInfo {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        fun str(k: String) = p.getString(k, "").orEmpty()
         return UserInfo(
-            name = p.getString(KEY_NAME, "").orEmpty(),
-            emergencyName = p.getString(KEY_EMERGENCY_NAME, "").orEmpty(),
-            emergencyNumber = p.getString(KEY_EMERGENCY_NUMBER, "").orEmpty(),
+            name = str(KEY_NAME),
+            phone = str(KEY_PHONE),
+            email = str(KEY_EMAIL),
+            emailServer = MailServer.of(p.getString(KEY_EMAIL_SERVER, null)),
+            emailPassword = str(KEY_EMAIL_PASSWORD),
+            tailscale = str(KEY_TAILSCALE),
+            coupleName = str(KEY_COUPLE_NAME),
+            coupleNumber = str(KEY_COUPLE_NUMBER),
+            coupleEmail = str(KEY_COUPLE_EMAIL),
+            coupleEmailServer = MailServer.of(p.getString(KEY_COUPLE_EMAIL_SERVER, null)),
+            coupleTailscale = str(KEY_COUPLE_TAILSCALE),
         )
     }
 
@@ -39,11 +70,55 @@ object UserStore {
     fun save(context: Context, info: UserInfo) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putString(KEY_NAME, info.name)
-            putString(KEY_EMERGENCY_NAME, info.emergencyName)
-            putString(KEY_EMERGENCY_NUMBER, info.emergencyNumber)
+            putString(KEY_PHONE, info.phone)
+            putString(KEY_EMAIL, info.email)
+            putString(KEY_EMAIL_SERVER, info.emailServer?.name.orEmpty())
+            putString(KEY_EMAIL_PASSWORD, info.emailPassword)
+            putString(KEY_TAILSCALE, info.tailscale)
+            putString(KEY_COUPLE_NAME, info.coupleName)
+            putString(KEY_COUPLE_NUMBER, info.coupleNumber)
+            putString(KEY_COUPLE_EMAIL, info.coupleEmail)
+            putString(KEY_COUPLE_EMAIL_SERVER, info.coupleEmailServer?.name.orEmpty())
+            putString(KEY_COUPLE_TAILSCALE, info.coupleTailscale)
         }
         ClockWidgetProvider.updateAll(context)
     }
+}
+
+/**
+ * 이 폰의 전화번호 (READ_PHONE_NUMBERS 권한이 있을 때). 국내 번호는 "010-1234-5678" 처럼.
+ * 유심이 없거나 통신사가 번호를 넣어 두지 않았으면 빈 글자.
+ */
+fun readOwnPhoneNumber(context: Context): String {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) != PackageManager.PERMISSION_GRANTED) {
+        return ""
+    }
+    val raw = try {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val sm = context.getSystemService(android.telephony.SubscriptionManager::class.java)
+            val id = android.telephony.SubscriptionManager.getDefaultSubscriptionId()
+            val ids = listOf(id) + (sm?.activeSubscriptionInfoList?.map { it.subscriptionId } ?: emptyList())
+            ids.filter { it != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID }
+                .firstNotNullOfOrNull { sm?.getPhoneNumber(it)?.takeIf { n -> n.isNotBlank() } }
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(android.telephony.TelephonyManager::class.java)?.line1Number
+        }
+    } catch (e: SecurityException) {
+        null
+    } catch (e: UnsupportedOperationException) {
+        null // 전화 기능이 없는 기기 (태블릿 등)
+    }.orEmpty().trim()
+    if (raw.isEmpty()) return ""
+    // +82 10-1234-5678 → 010-1234-5678
+    val local = if (raw.startsWith("+82")) "0" + raw.removePrefix("+82").trimStart(' ', '-', '0') else raw
+    return android.telephony.PhoneNumberUtils.formatNumber(local, "KR") ?: local
+}
+
+/** "100.101.102.103" 처럼 IPv4 형식이면 true (Tailscale 주소 칸 확인용). */
+fun isIpv4(s: String): Boolean {
+    val parts = s.split('.')
+    return parts.size == 4 && parts.all { p -> p.length in 1..3 && p.all(Char::isDigit) && p.toInt() in 0..255 }
 }
 
 /** 연락처 앱에서 고른 전화번호 한 건 (Phone.CONTENT_URI 의 항목) 에서 이름·번호를 읽음. */
@@ -71,13 +146,13 @@ fun readPickedPhone(context: Context, uri: Uri): Pair<String, String>? = try {
 }
 
 /**
- * 긴급 연락처로 전화.
+ * 커플 연락처로 전화 (홈 화면 위젯 두 번 누르기).
  * 전화 권한이 있으면 바로 걸고 (ACTION_CALL), 없으면 번호가 입력된 전화 앱을 엶 (ACTION_DIAL).
  */
-fun callEmergency(context: Context) {
-    val number = UserStore.load(context).emergencyNumber
+fun callCouple(context: Context) {
+    val number = UserStore.load(context).coupleNumber
     if (number.isBlank()) {
-        Toast.makeText(context, R.string.user_emergency_missing, Toast.LENGTH_LONG).show()
+        Toast.makeText(context, R.string.user_couple_missing, Toast.LENGTH_LONG).show()
         return
     }
     val canCall = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==

@@ -74,7 +74,7 @@ import java.net.Socket
 
 // ─────────────────────────── 배경화면 주고받기 ───────────────────────────
 // 이 앱을 쓰는 두 사람이 지금 틀어 둔 배경 (사진 슬라이드쇼 · 동영상 · 음악) 을 파일째 서로 보냄.
-//  - 받는 쪽: [모드] → [커플룩 받기] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
+//  - 받는 쪽: [커플] → [커플룩 받기] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
 //    (앱을 닫아도). 받으면 바로 배경으로 틈 (앱이 떠 있지 않으면 다음에 앱을 열 때, 알림을 누르면 바로).
 //  - 보내는 쪽: 슬라이드쇼 · 동영상 · 음악 전용 메뉴의 [보내기] → 상대 IP 주소 (Tailscale 100.x.x.x 또는 같은 와이파이 192.168.x.x)
 //  - 암호 없음. 받는 쪽이 미리 등록한 보내는 쪽 IP 주소에서 온 것만 받음 (등록 안 된 주소 · 인터넷 주소는 끊음).
@@ -654,7 +654,7 @@ class BgShareService : Service() {
 
 // ───── 화면 ─────
 
-/** [모드] → [커플룩 받기] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
+/** [커플] → [커플룩 받기] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
 @Composable
 fun BgShareReceiveDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -736,14 +736,17 @@ fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context)
 @Composable
 fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var address by remember { mutableStateOf(BgShare.lastAddress(context)) }
+    // 마지막으로 보낸 주소, 없으면 [커플 등록] 의 커플 Tailscale 주소
+    var address by remember {
+        mutableStateOf(BgShare.lastAddress(context).ifBlank { com.gskim.couplelook.UserStore.load(context).coupleTailscale })
+    }
     val valid = address.trim().let { it.isNotEmpty() && !it.contains(' ') }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("배경화면 전송") },
         text = {
             Column {
-                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플룩] → [커플룩 받기] (또는 [모드] → [커플룩 받기]) 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
+                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플] → [커플룩 받기] (또는 [커플룩] → [커플룩 받기]) 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },

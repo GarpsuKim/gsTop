@@ -161,7 +161,7 @@ fun AnniversaryLines(modifier: Modifier = Modifier) {
 
 /**
  * 기념일 창 (전체 화면, 밝은 테마). 바꾸는 즉시 저장.
- *  본인 생일 · 배우자 생일 · 첫 만남일 / 생일 1~20 [+ 추가] / 기념일 1~20 [+ 추가]
+ *  본인 생일 · 커플 생일 · 커플 첫 만남일 / 생일 1~20 [+ 추가] / 기념일 1~20 [+ 추가]
  */
 @Composable
 fun AnniversaryDialog(onDismiss: () -> Unit) {
@@ -197,8 +197,8 @@ fun AnniversaryDialog(onDismiss: () -> Unit) {
                             }
                         }
                         AnnivCard(b.self, title = "본인 생일") { update(b.copy(self = it)) }
-                        AnnivCard(b.spouse, title = "배우자 생일") { update(b.copy(spouse = it)) }
-                        AnnivCard(b.firstMeet, title = "첫 만남일") { update(b.copy(firstMeet = it)) }
+                        AnnivCard(b.couple, title = "커플 생일") { update(b.copy(couple = it)) }
+                        AnnivCard(b.firstMeet, title = "커플 첫 만남일") { update(b.copy(firstMeet = it)) }
 
                         SectionHead("생일 (${b.birthdays.size}/$ANNIV_MAX)")
                         b.birthdays.forEachIndexed { i, a ->
@@ -266,7 +266,7 @@ private fun AnnivCard(a: Anniv, title: String, onDelete: (() -> Unit)? = null, o
             OutlinedTextField(alias, { alias = it; onChange(a.copy(alias = it)) }, label = { Text("기념일 별명") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), textStyle = TextStyle(fontSize = 15.sp))
         }
-        if (a.type != AnnivType.Self) {
+        if (a.type != AnnivType.Self && a.type != AnnivType.FirstMeet) { // 본인 생일 · 커플 첫 만남일은 성명 없음
             var name by remember(a.name) { mutableStateOf(a.name) }
             OutlinedTextField(name, { name = it; onChange(a.copy(name = it)) }, label = { Text(if (a.type == AnnivType.Anniversary) "관련자 성명" else "성명") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = TextStyle(fontSize = 15.sp))

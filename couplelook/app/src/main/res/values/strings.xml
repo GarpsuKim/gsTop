@@ -134,6 +134,7 @@
     <string name="background_slideshow">사진 %1$d장 슬라이드쇼</string>
     <string name="image_repeat">무한 반복</string>
     <string name="slide_effect">전환 효과: %1$s</string>
+    <string name="slide_interval">전환 간격: %1$s</string>
     <string name="effect_slide_h">좌우 스크롤</string>
     <string name="effect_slide_v">상하 스크롤</string>
     <string name="effect_fade">페이드</string>
@@ -176,6 +177,7 @@
     <string name="screen_menu">화면</string>
     <string name="design_menu">디자인</string>
     <string name="mode_menu">모드</string>
+    <string name="couple_group_menu">커플</string>
     <string name="bg_share_auto">커플룩 받기</string>
     <string name="couple_menu">커플룩</string>
     <string name="couple_receive">커플룩 받기</string>
@@ -429,15 +431,15 @@
     <string name="unit_minutes">%1$d분</string>
     <string name="unit_hours">%1$d시간</string>
     <string name="unit_days">%1$d일</string>
-    <string name="user_register">사용자 등록</string>
+    <string name="user_register">커플 등록</string>
     <string name="backup_restore">설정 백업 · 복원</string>
-    <string name="user_title">사용자 등록</string>
+    <string name="user_title">커플 등록</string>
     <string name="user_name">사용자 성명</string>
-    <string name="user_emergency">긴급 연락처</string>
-    <string name="user_emergency_none">(등록 안 됨)</string>
-    <string name="user_emergency_pick">연락처에서 선택</string>
-    <string name="user_emergency_failed">연락처 번호를 읽지 못했습니다</string>
-    <string name="user_emergency_missing">긴급 연락처가 없습니다. 시계 앱에서 [사용자 등록] 을 눌러 등록하세요</string>
+    <string name="user_couple">커플 연락처</string>
+    <string name="user_couple_none">(등록 안 됨)</string>
+    <string name="user_couple_pick">연락처에서 선택</string>
+    <string name="user_couple_failed">연락처 번호를 읽지 못했습니다</string>
+    <string name="user_couple_missing">커플 연락처가 없습니다. CoupleLook 에서 [커플] → [커플 등록] 을 눌러 등록하세요</string>
     <string name="user_contacts_not_found">연락처 앱을 열 수 없습니다</string>
     <string name="user_call_failed">전화를 걸 수 없습니다</string>
     <string name="user_save">저장</string>
@@ -604,7 +606,7 @@
     <string name="auto_bt_none">페어링된 기기가 없어요. 먼저 폰 설정에서 블루투스 기기를 연결해 주세요.</string>
     <string name="auto_bt_no_permission">블루투스 권한을 허용해야 기기 목록이 보여요.</string>
     <string name="auto_app_pick_title">앱 고르기</string>
-    <!-- 사용자 등록: 카카오톡 -->
+    <!-- 커플 등록: 카카오톡 -->
     <string name="kakao_title">카카오톡 나에게 보내기</string>
     <string name="kakao_hint">카카오톡으로 로그인하면 CCTV 알림을 내 카카오톡 “나와의 채팅” 으로 받습니다. 키를 넣을 필요 없음.</string>
     <string name="kakao_no_key">이 빌드에는 카카오 앱 키가 없어 쓸 수 없습니다.</string>
@@ -676,5 +678,5 @@
     <string name="cctv_stop_ask">종료 암호를 넣으세요. 틀리면 침입탐지는 계속됩니다.</string>
     <string name="cctv_stop_wrong">암호가 틀렸습니다. 침입탐지를 계속합니다.</string>
     <string name="cctv_stop_ok">확인</string>
-    <string name="cctv_note">탐지되면 대기 없이 바로 사진 1장과 동영상 %1$d초를 텔레그램으로 보냅니다 (경보음만 대기 시간 뒤). 카카오톡 나에게 보내기는 사진·동영상을 보낼 수 없어 글만 갑니다. 텔레그램·카카오톡은 [모드 → 사용자 등록] 에서 먼저 연결하세요. 알람 뒤에는 1분 쉬었다가 다시 감시합니다 ([침입탐지 종료] 까지).</string>
+    <string name="cctv_note">탐지되면 대기 없이 바로 사진 1장과 동영상 %1$d초를 텔레그램으로 보냅니다 (경보음만 대기 시간 뒤). 카카오톡 나에게 보내기는 사진·동영상을 보낼 수 없어 글만 갑니다. 텔레그램·카카오톡은 [커플 → 커플 등록] 에서 먼저 연결하세요. 알람 뒤에는 1분 쉬었다가 다시 감시합니다 ([침입탐지 종료] 까지).</string>
 </resources>
