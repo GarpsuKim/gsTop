@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
@@ -340,7 +341,8 @@ private fun EmailField(
         onEmail(if (newId.isBlank()) "" else "$newId@$newDomain")
         MailServer.guess("x@$newDomain")?.let(onServer)
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+    // 1줄 = 아이디, 2줄 = @도메인 (세로 화면에서도 칸이 좁아지지 않게)
+    Column(modifier = Modifier.padding(top = 4.dp)) {
         OutlinedTextField(
             value = raw,
             onValueChange = { typed ->
@@ -350,18 +352,30 @@ private fun EmailField(
                 if (d.isNotBlank()) domain = d.lowercase()
                 emit(raw.substringBefore('@'), domain)
             },
-            label = { Text("$label (아이디만)") },
+            label = { Text("${label.removeSuffix(" 주소")} 아이디", maxLines = 1) }, // "이메일 아이디" (짧게: 세로 화면 · 큰 글씨에서 두 줄 안 되게)
             singleLine = true,
             isError = bad,
             leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .onFocusChanged { if (!it.isFocused) raw = raw.substringBefore('@') },
         )
-        Box {
-            TextButton(onClick = { open = true }) {
-                Text("@$domain")
+        Box(modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(
+                onClick = { open = true },
+                contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("도메인", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "@$domain",
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

@@ -804,7 +804,7 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                 Text(
                     // 주소가 아직 없으면 괄호째 빼서 "메일함에서 · 커플이" 로 자연스럽게
                     "켜 두면 15분마다 (앱을 닫아도) 이 폰의 메일함" + (if (me.email.isNotBlank()) "(${me.email})" else "") +
-                        "에서 커플" + (if (me.coupleEmail.isNotBlank()) "(${me.coupleEmail})" else "") +
+                        "의 모든 폴더 (받은편지함 · 스팸함 등) 에서 커플" + (if (me.coupleEmail.isNotBlank()) "(${me.coupleEmail})" else "") +
                         "이 [커플룩 보내기(이메일)] 로 보낸 메일을 찾아, 첨부 사진 · 동영상 · 음악을 받아 바로 배경으로 틉니다. " +
                         "받은 메일은 읽음으로 표시합니다. 다른 주소에서 온 메일은 받지 않습니다." +
                         if (me.coupleSecret.isNotBlank()) " 커플 암호가 맞는 메일만 받습니다." else " ([커플 등록] 에 커플 암호를 두 폰에 똑같이 넣으면 더 안전)",

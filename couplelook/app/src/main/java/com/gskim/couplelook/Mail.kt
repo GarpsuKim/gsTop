@@ -233,7 +233,7 @@ object Mail {
     }
 
     /**
-     * 받은편지함에서 [from] 이 보낸, 제목에 [token] 이 든 **안 읽은** 메일을 하나씩 [dir] 에 원문 파일로 받아 [handle] 에 줌.
+     * **모든 폴더** (받은편지함 먼저, 그다음 스팸함 · 메일 분류 규칙으로 옮겨진 폴더 등 열 수 있는 모든 폴더) 에서 [from] 이 보낸, 제목에 [token] 이 든 **안 읽은** 메일을 하나씩 [dir] 에 원문 파일로 받아 [handle] 에 줌.
      * [handle] 이 true 를 돌려주면 그 메일을 읽음으로 표시 (다음에 다시 받지 않음). [maxBytes] 보다 큰 메일은 받지 않고 [tooBig] 에 알림.
      * 받은 (handle 한) 메일 수. 로그인 · 연결이 안 되면 [MailException].
      */
@@ -270,40 +270,101 @@ object Mail {
             io.imap("a1", "AUTHENTICATE PLAIN $plain", hide = true) {
                 "로그인 실패 (주소 · 앱 비밀번호 · $label 메일의 IMAP 사용 설정 확인): $it"
             }
-            io.imap("a2", "SELECT INBOX") // 읽음 표시를 하려면 EXAMINE 이 아니라 SELECT
-            // 제목은 한글이라 =?UTF-8?B?…?= 로 오므로 서버 검색은 보낸 사람 + 안 읽음만, 제목은 머리만 받아 여기서 확인
-            val uids = io.imap("a3", "UID SEARCH UNSEEN FROM ${quote(from)}")
-                .filter { it.startsWith("* SEARCH") }
-                .flatMap { it.removePrefix("* SEARCH").trim().split(' ') }
-                .mapNotNull { it.toLongOrNull() }
-                .sorted()
+            var tag = 2
+            val folders = folders(io, "a${tag++}")
             var n = 0
-            var tag = 10
-            for (uid in uids) {
-                // 크기 + 제목 머리만 먼저 (커플룩 메일이 아니면 건드리지 않음, 너무 크면 받지 않고 읽음 표시만)
-                val head = java.io.ByteArrayOutputStream()
-                val size = io.imap("a${tag++}", "UID FETCH $uid (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (SUBJECT)])", literal = { head })
-                    .firstNotNullOfOrNull { Regex("""RFC822\.SIZE (\d+)""").find(it)?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
-                val subject = Mime.decodeWords(head.toString(Charsets.UTF_8).replace(Regex("""\r?\n[ \t]+"""), " "))
-                if (!subject.contains(token, ignoreCase = true)) continue
-                if (size > maxBytes) {
-                    tooBig(size)
-                    io.imap("a${tag++}", "UID STORE $uid +FLAGS.SILENT (\\Seen)")
-                    continue
-                }
-                dir.mkdirs()
-                val file = File(dir, "mail_$uid.eml")
-                // BODY.PEEK: 받는 것만으로는 읽음 표시가 안 되게 (다 처리한 뒤에 표시)
-                io.imap("a${tag++}", "UID FETCH $uid (BODY.PEEK[])", literal = { file.outputStream().buffered(64 * 1024) })
-                val done = try { handle(file) } finally { file.delete() }
-                if (done) {
-                    io.imap("a${tag++}", "UID STORE $uid +FLAGS.SILENT (\\Seen)")
-                    n++
+            // 같은 메일이 여러 폴더에 보이는 곳 (구글: 받은편지함 + 전체보관함 등) 에서 두 번 받지 않게
+            val done = HashSet<String>()
+            for ((fi, folder) in folders.withIndex()) {
+                // 읽음 표시를 하려면 EXAMINE 이 아니라 SELECT. 못 여는 폴더는 건너뛰고 다음 폴더
+                if (io.imapOrNull("a${tag++}", "SELECT ${quote(folder)}") == null) continue
+                // 제목은 한글이라 =?UTF-8?B?…?= 로 오므로 서버 검색은 보낸 사람 + 안 읽음만, 제목은 머리만 받아 여기서 확인
+                val uids = (io.imapOrNull("a${tag++}", "UID SEARCH UNSEEN FROM ${quote(from)}") ?: continue)
+                    .filter { it.startsWith("* SEARCH") }
+                    .flatMap { it.removePrefix("* SEARCH").trim().split(' ') }
+                    .mapNotNull { it.toLongOrNull() }
+                    .sorted()
+                for (uid in uids) {
+                    // 크기 + 제목 · Message-ID 머리만 먼저 (커플룩 메일이 아니면 건드리지 않음, 너무 크면 받지 않고 읽음 표시만)
+                    val head = java.io.ByteArrayOutputStream()
+                    val size = io.imap(
+                        "a${tag++}",
+                        "UID FETCH $uid (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (SUBJECT MESSAGE-ID)])",
+                        literal = { head },
+                    ).firstNotNullOfOrNull { Regex("""RFC822\.SIZE (\d+)""").find(it)?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
+                    val fields = head.toString(Charsets.UTF_8).replace(Regex("""\r?\n[ \t]+"""), " ").lines()
+                    fun field(name: String) =
+                        fields.firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(':')?.trim().orEmpty()
+                    val subject = Mime.decodeWords(field("Subject"))
+                    if (!subject.contains(token, ignoreCase = true)) continue
+                    val id = field("Message-ID").ifBlank { "$folder/$uid" }
+                    if (!done.add(id)) {
+                        // 다른 폴더에서 이미 처리한 같은 메일 → 여기서도 읽음 표시만
+                        io.imapOrNull("a${tag++}", "UID STORE $uid +FLAGS.SILENT (\\Seen)")
+                        continue
+                    }
+                    if (size > maxBytes) {
+                        tooBig(size)
+                        io.imap("a${tag++}", "UID STORE $uid +FLAGS.SILENT (\\Seen)")
+                        continue
+                    }
+                    dir.mkdirs()
+                    val file = File(dir, "mail_${fi}_$uid.eml")
+                    // BODY.PEEK: 받는 것만으로는 읽음 표시가 안 되게 (다 처리한 뒤에 표시)
+                    io.imap("a${tag++}", "UID FETCH $uid (BODY.PEEK[])", literal = { file.outputStream().buffered(64 * 1024) })
+                    val ok = try { handle(file) } finally { file.delete() }
+                    if (ok) {
+                        io.imap("a${tag++}", "UID STORE $uid +FLAGS.SILENT (\\Seen)")
+                        n++
+                    }
                 }
             }
-            runCatching { io.send("a9 LOGOUT") }
+            runCatching { io.send("a${tag} LOGOUT") }
             n
         }
+    }
+
+    /**
+     * 열 수 있는 모든 폴더 이름 (LIST "" "*"): 받은편지함 (INBOX) 먼저, 나머지는 서버가 준 차례.
+     * \Noselect (묶음일 뿐인 폴더) · \NonExistent 는 뺌. 한글 폴더 이름은 서버가 준 그대로 (modified UTF-7) 다시 씀.
+     */
+    private fun folders(io: Line, tag: String): List<String> {
+        val literals = mutableListOf<java.io.ByteArrayOutputStream>()
+        val lines = io.imapOrNull(tag, "LIST \"\" \"*\"", literal = { java.io.ByteArrayOutputStream().also { literals += it } })
+            ?: return listOf("INBOX")
+        var li = 0
+        val names = mutableListOf<String>()
+        for (line in lines) {
+            val lit = Regex("""\{(\d+)\}$""").find(line)
+            val nameFromLiteral = if (lit != null) literals.getOrNull(li++)?.toString(Charsets.UTF_8) else null
+            if (!line.startsWith("* LIST ", ignoreCase = true)) continue
+            val flags = line.substringAfter('(', "").substringBefore(')', "")
+            if (flags.contains("\\Noselect", ignoreCase = true) || flags.contains("\\NonExistent", ignoreCase = true)) continue
+            // (flags) 구분자 이름  ← 구분자는 "/" 같은 따옴표 글자 또는 NIL
+            val rest = line.substringAfter(')').trim()
+            val afterDelim = when {
+                rest.startsWith("\"") -> rest.drop(1).let { r -> if (r.startsWith("\\")) r.drop(2) else r.drop(1) }.drop(1)
+                else -> rest.substringAfter(' ', "")
+            }.trim()
+            val name = nameFromLiteral ?: unquote(afterDelim)
+            if (name.isNotEmpty()) names += name
+        }
+        val inbox = names.filter { it.equals("INBOX", ignoreCase = true) }
+        return (inbox.ifEmpty { listOf("INBOX") }) + names.filterNot { it.equals("INBOX", ignoreCase = true) }.distinct()
+    }
+
+    /** IMAP 따옴표 글자 풀기 ("a \"b\"" → a "b"), 따옴표가 없으면 그대로. */
+    private fun unquote(s: String): String {
+        if (!s.startsWith("\"")) return s
+        val out = StringBuilder()
+        var i = 1
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) { out.append(s[i + 1]); i += 2; continue }
+            if (c == '"') break
+            out.append(c); i++
+        }
+        return out.toString()
     }
 
     /** IMAP 따옴표 글자. */
@@ -390,6 +451,15 @@ object Mail {
          * IMAP 명령 → [tag] 로 시작하는 끝 줄까지 읽음. OK 가 아니면 실패 ([explain] 이 있으면 그 글로).
          * 줄 끝이 {n} 이면 다음 n 바이트는 [literal] 이 받을 곳으로 (없으면 버림).
          */
+        /** [imap] 과 같지만 서버가 NO · BAD 로 답하면 실패 대신 null (폴더 하나를 못 열어도 다음 폴더로). 연결이 끊기면 실패. */
+        fun imapOrNull(tag: String, cmd: String, literal: ((Long) -> OutputStream?)? = null): List<String>? = try {
+            imap(tag, cmd, literal = literal, explain = { throw Refused() })
+        } catch (e: Refused) {
+            null
+        }
+
+        private class Refused : RuntimeException()
+
         fun imap(
             tag: String,
             cmd: String,
