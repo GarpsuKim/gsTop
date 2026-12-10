@@ -30,6 +30,8 @@ data class UserInfo(
     val coupleEmail: String = "",
     val coupleEmailServer: MailServer? = null,
     val coupleTailscale: String = "",
+    /** 커플 암호: 두 폰에 똑같이 넣으면, 이메일로 받을 때 정말 커플 폰이 보낸 메일인지 확인 (안 넣어도 됨). */
+    val coupleSecret: String = "",
 )
 
 /** 커플 등록 정보 저장소. 앱과 위젯이 함께 읽음. */
@@ -47,6 +49,7 @@ object UserStore {
     private const val KEY_COUPLE_EMAIL = "couple_email"
     private const val KEY_COUPLE_EMAIL_SERVER = "couple_email_server"
     private const val KEY_COUPLE_TAILSCALE = "couple_tailscale"
+    const val KEY_COUPLE_SECRET = "couple_secret" // 설정 백업에는 고를 때만 (SettingsBackup.isSecret)
 
     fun load(context: Context): UserInfo {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -63,6 +66,7 @@ object UserStore {
             coupleEmail = str(KEY_COUPLE_EMAIL),
             coupleEmailServer = MailServer.of(p.getString(KEY_COUPLE_EMAIL_SERVER, null)),
             coupleTailscale = str(KEY_COUPLE_TAILSCALE),
+            coupleSecret = str(KEY_COUPLE_SECRET),
         )
     }
 
@@ -80,6 +84,7 @@ object UserStore {
             putString(KEY_COUPLE_EMAIL, info.coupleEmail)
             putString(KEY_COUPLE_EMAIL_SERVER, info.coupleEmailServer?.name.orEmpty())
             putString(KEY_COUPLE_TAILSCALE, info.coupleTailscale)
+            putString(KEY_COUPLE_SECRET, info.coupleSecret)
         }
         ClockWidgetProvider.updateAll(context)
     }

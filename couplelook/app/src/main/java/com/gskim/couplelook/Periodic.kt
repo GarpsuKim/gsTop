@@ -51,7 +51,8 @@ object Periodic {
         runCatching { com.gskim.couplelook.schedule.ScheduleAlarm.update(context) }         // 시간표·네이버 일정 알림
         runCatching { com.gskim.couplelook.auto.AutoRunScheduler.update(context) }          // 자동 실행
         runCatching { com.gskim.couplelook.auto.ChargeWatch.update(context) }               // 충전 시작 감지
-        runCatching { com.gskim.couplelook.ui.BgShare.update(context) }                     // 커플룩 받기
+        runCatching { com.gskim.couplelook.ui.BgShare.update(context) }                     // 커플룩 자동 받기
+        runCatching { com.gskim.couplelook.ui.CoupleMailReceive.schedule(context) }         // 커플룩 이메일로 받기 (15분마다)
         runCatching { com.gskim.couplelook.widget.ClockWidgetProvider.updateAll(context) }  // 홈 화면 위젯
     }
 }

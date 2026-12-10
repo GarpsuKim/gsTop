@@ -25,19 +25,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,7 +74,7 @@ import java.net.Socket
 
 // ─────────────────────────── 배경화면 주고받기 ───────────────────────────
 // 이 앱을 쓰는 두 사람이 지금 틀어 둔 배경 (사진 슬라이드쇼 · 동영상 · 음악) 을 파일째 서로 보냄.
-//  - 받는 쪽: [커플] → [커플룩 받기] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
+//  - 받는 쪽: [커플] → [커플룩 자동 받기] 을 켜면 상시 알림 서비스 ([BgShareService]) 가 포트 [BgShare.PORT] 에서 기다림
 //    (앱을 닫아도). 받으면 바로 배경으로 틈 (앱이 떠 있지 않으면 다음에 앱을 열 때, 알림을 누르면 바로).
 //  - 보내는 쪽: 슬라이드쇼 · 동영상 · 음악 전용 메뉴의 [보내기] → 상대 IP 주소 (Tailscale 100.x.x.x 또는 같은 와이파이 192.168.x.x)
 //  - 암호 없음. 받는 쪽이 미리 등록한 보내는 쪽 IP 주소에서 온 것만 받음 (등록 안 된 주소 · 인터넷 주소는 끊음).
@@ -115,6 +115,28 @@ object BgShare {
         prefs(context).edit().putBoolean("auto", on).apply()
         enabledState = on
         update(context)
+    }
+
+    /** [커플룩 자동 받기] 창 맨 끝 [갤러리 저장] 스위치 (켜 두면 받을 때마다 사진 · 동영상을 갤러리에 저장, 음악은 빼고). */
+    var galleryState by mutableStateOf<Boolean?>(null) // 창 표시용 (null = 아직 안 읽음)
+        private set
+
+    fun isAutoGallery(context: Context): Boolean =
+        galleryState ?: prefs(context).getBoolean("gallery_auto", false).also { galleryState = it }
+
+    /** 켜는 순간: 이미 받아 두었지만 아직 저장하지 않은 사진 · 동영상이 있으면 그것도 저장. */
+    fun setAutoGallery(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("gallery_auto", on).apply()
+        galleryState = on
+        if (!on || !canSaveToGallery) return
+        val app = context.applicationContext
+        work.launch {
+            val kinds = withContext(Dispatchers.IO) {
+                val box = inbox(app)
+                listOf(Kind.Images, Kind.Video).filter { k -> box.of(k).isNotEmpty() && !isSaved(app, k, box.of(k)) }
+            }
+            saveToGallery(app, kinds)
+        }
     }
 
     /** 받는 쪽: 미리 등록한 보내는 쪽 주소들 (여기서 온 것만 받음). 비어 있으면 아무것도 받지 않음. */
@@ -299,11 +321,11 @@ object BgShare {
         }
     }
 
-    private fun open(context: Context, uri: Uri): InputStream =
+    internal fun open(context: Context, uri: Uri): InputStream =
         if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri)!!
 
     /** 파일 크기 (모르면 -1). */
-    private fun sizeOf(context: Context, uri: Uri): Long {
+    internal fun sizeOf(context: Context, uri: Uri): Long {
         if (uri.scheme == "file") return File(uri.path!!).takeIf { it.exists() }?.length() ?: -1
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
@@ -336,7 +358,7 @@ object BgShare {
         return "$base.$ext"
     }
 
-    // ───── 받은 배경을 갤러리에 저장 ([💑 커플룩 ▾] → [갤러리 저장]) ─────
+    // ───── 받은 배경을 갤러리에 저장 ([커플] → [커플룩 자동 받기] → [갤러리 저장] 스위치) ─────
 
     /** 갤러리(사진 앱)·음악 앱에 보일 폴더 이름: Pictures/…, Movies/…, Music/… */
     const val GALLERY_DIR = "CoupleLook"
@@ -504,17 +526,11 @@ object BgShare {
                     f.outputStream().buffered(64 * 1024).use { o -> copyExactly(input, o, size) }
                     files += f
                 }
-                // 다 받았으면 제자리로 (음악은 따로 둠: 그 파일을 바로 재생)
-                val dest = File(context.filesDir, if (kind == Kind.Music) MUSIC else INBOX)
-                dest.deleteRecursively()
-                if (!stage.renameTo(dest)) error("저장하지 못함")
-                val placed = files.map { File(dest, it.relativeTo(stage).path) }
-                // 받은 사진·동영상 폴더에 지금 든 것이 사진인지 동영상인지 ([갤러리 저장] 이 씀)
-                if (kind != Kind.Music) prefs(context).edit().putString("inbox_kind", kind.wire).apply()
+                val placed = place(context, kind, stage, files)
                 out.writeUTF("OK")
                 out.flush()
                 Log.i(TAG, "받음: ${kind.label} ${placed.size}개 ← $sender ($from)")
-                deliver(context, Received(kind, sender, placed))
+                afterReceived(context, kind, sender, placed)
             } catch (e: Exception) {
                 Log.w(TAG, "받기 실패 ($remote)", e)
                 stage.deleteRecursively()
@@ -523,8 +539,47 @@ object BgShare {
         }
     }
 
+    /** 다 받은 파일 ([stage] 폴더 안의 [files]) 을 제자리로 옮김 (음악은 따로 둠: 그 파일을 바로 재생). 옮긴 파일들. */
+    @Synchronized
+    private fun place(context: Context, kind: Kind, stage: File, files: List<File>): List<File> {
+        val dest = File(context.filesDir, if (kind == Kind.Music) MUSIC else INBOX)
+        dest.deleteRecursively()
+        if (!stage.renameTo(dest)) error("저장하지 못함")
+        // 받은 사진·동영상 폴더에 지금 든 것이 사진인지 동영상인지 ([갤러리 저장] 이 씀)
+        if (kind != Kind.Music) prefs(context).edit().putString("inbox_kind", kind.wire).apply()
+        return files.map { File(dest, it.relativeTo(stage).path) }
+    }
+
+    /** 받은 뒤: 바로 틀기 (앱이 꺼져 있으면 알림) + [갤러리 저장] 이 켜져 있으면 사진 · 동영상을 갤러리에. */
+    private fun afterReceived(context: Context, kind: Kind, sender: String, placed: List<File>) {
+        deliver(context, Received(kind, sender, placed))
+        // (받기와 같은 자물쇠 안이라 다음 것을 받기 전에 끝남)
+        if (kind != Kind.Music && canSaveToGallery && prefs(context).getBoolean("gallery_auto", false)) {
+            val r = runCatching { saveBlocking(context, listOf(kind)) }
+            val saved = r.getOrNull()?.sumOf { it.second } ?: 0
+            toast(
+                context,
+                if (saved > 0) "갤러리에 저장했습니다: ${kind.label} $saved${unit(kind)} (폴더 $GALLERY_DIR)"
+                else "갤러리에 저장하지 못했습니다" + (r.exceptionOrNull()?.message?.let { ": $it" } ?: ""),
+            )
+        }
+    }
+
+    /**
+     * 이메일로 받은 것 ([CoupleMailReceive]): [stage] 폴더 안의 [files] 를 IP 로 받은 것과 똑같이 처리.
+     * IP 받기와 같은 자물쇠라 둘이 겹치지 않음.
+     */
+    @Synchronized
+    fun acceptFiles(context: Context, kind: Kind, sender: String, stage: File, files: List<File>) {
+        val placed = place(context, kind, stage, files)
+        Log.i(TAG, "이메일로 받음: ${kind.label} ${placed.size}개 ← $sender")
+        afterReceived(context, kind, sender, placed)
+    }
+
     // 앱이 떠 있지 않을 때 받은 것 (다음에 앱을 열면 틈). 프로세스가 살아 있는 동안만 기억하면 부족하므로 파일로도 남김.
-    private fun pendingFile(context: Context) = File(context.filesDir, "bg_pending.txt")
+    // 종류마다 따로 (이메일 한 통에 사진 + 음악이 함께 오면 둘 다 틀어야 함)
+    private fun pendingFile(context: Context, kind: Kind) = File(context.filesDir, "bg_pending_${kind.wire}.txt")
+    private fun legacyPendingFile(context: Context) = File(context.filesDir, "bg_pending.txt")
 
     private fun deliver(context: Context, r: Received) {
         main.post {
@@ -534,7 +589,7 @@ object BgShare {
                 toast(context, "${r.from} 에게서 ${r.kind.label} ${r.files.size}개를 받았습니다")
             } else {
                 runCatching {
-                    pendingFile(context).writeText(
+                    pendingFile(context, r.kind).writeText(
                         (listOf(r.kind.wire, r.from) + r.files.map { it.path }).joinToString("\n"),
                     )
                 }
@@ -544,16 +599,19 @@ object BgShare {
     }
 
     /** 앱을 열 때: 앱이 꺼져 있는 동안 받은 것이 있으면 꺼내 줌 (한 번만). */
-    fun takePending(context: Context): Received? {
-        val f = pendingFile(context)
-        if (!f.exists()) return null
-        val lines = runCatching { f.readLines() }.getOrDefault(emptyList())
-        f.delete()
-        val kind = Kind.of(lines.getOrNull(0).orEmpty()) ?: return null
-        val files = lines.drop(2).map(::File).filter { it.exists() }
-        if (files.isEmpty()) return null
-        context.getSystemService(NotificationManager::class.java)?.cancel(RECEIVED_ID)
-        return Received(kind, lines.getOrNull(1).orEmpty(), files)
+    fun takePending(context: Context): List<Received> {
+        // 배경 (사진 · 동영상) 을 먼저, 음악을 나중에
+        val all = listOf(legacyPendingFile(context)) + listOf(Kind.Images, Kind.Video, Kind.Music).map { pendingFile(context, it) }
+        val list = all.mapNotNull { f ->
+            if (!f.exists()) return@mapNotNull null
+            val lines = runCatching { f.readLines() }.getOrDefault(emptyList())
+            f.delete()
+            val kind = Kind.of(lines.getOrNull(0).orEmpty()) ?: return@mapNotNull null
+            val files = lines.drop(2).map(::File).filter { it.exists() }
+            if (files.isEmpty()) null else Received(kind, lines.getOrNull(1).orEmpty(), files)
+        }
+        if (list.isNotEmpty()) context.getSystemService(NotificationManager::class.java)?.cancel(RECEIVED_ID)
+        return list
     }
 
     private const val RECEIVED_CHANNEL = "bg_share_received"
@@ -582,7 +640,7 @@ object BgShare {
     }
 }
 
-/** 커플룩 받기: 상시 알림을 띄운 채 [BgShare.PORT] 에서 기다림 (앱을 닫아도). */
+/** 커플룩 자동 받기: 상시 알림을 띄운 채 [BgShare.PORT] 에서 기다림 (앱을 닫아도). */
 class BgShareService : Service() {
     private var server: ServerSocket? = null
 
@@ -627,7 +685,7 @@ class BgShareService : Service() {
     private fun notification(): android.app.Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "커플룩 받기", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+            NotificationChannel(CHANNEL_ID, "커플룩 자동 받기", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
         )
         val open = PendingIntent.getActivity(
             this, 62,
@@ -636,8 +694,8 @@ class BgShareService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("커플룩 받기 대기 중")
-            .setContentText("포트 ${BgShare.PORT} · 끄기: [커플룩] → [커플룩 받기]")
+            .setContentTitle("커플룩 자동 받기 대기 중")
+            .setContentText("포트 ${BgShare.PORT} · 끄기: [커플] → [커플룩 자동 받기]")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
@@ -654,18 +712,23 @@ class BgShareService : Service() {
 
 // ───── 화면 ─────
 
-/** [커플] → [커플룩 받기] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
+/** [커플] → [커플룩 자동 받기] 창: 켜기/끄기 + 받을 (보내는 쪽) 주소 등록 + 상대에게 알려 줄 이 폰의 주소. */
 @Composable
 fun BgShareReceiveDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var on by remember { mutableStateOf(BgShare.isEnabled(context)) }
     val allowed = BgShare.allowedState ?: BgShare.allowed(context)
-    var input by remember { mutableStateOf("") }
+    // 받을 주소 기본값 = [커플 등록] 의 커플 Tailscale 주소 (아직 등록하지 않았으면 칸에 미리 채움 → [등록] 만 누르면 됨)
+    val coupleTailscale = remember { com.gskim.couplelook.UserStore.load(context).coupleTailscale }
+    var input by remember { mutableStateOf(if (coupleTailscale.isNotBlank() && coupleTailscale !in allowed) coupleTailscale else "") }
     var bad by remember { mutableStateOf(false) }
     val addresses by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { BgShare.myAddresses() } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("커플룩 받기") },
+        // 항목이 많아 가로 화면에서도 덜 스크롤하게 넓게 (커플 등록 창과 같은 너비)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 600.dp),
+        title = { Text("커플룩 자동 받기") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -696,21 +759,28 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                         TextButton(onClick = { BgShare.removeAllowed(context, ip) }) { Text("삭제") }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it; bad = false },
-                        placeholder = { Text("100.x.x.x") },
-                        singleLine = true,
-                        isError = bad,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(enabled = input.isNotBlank(), onClick = {
-                        if (BgShare.addAllowed(context, input)) input = "" else bad = true
-                    }) { Text("등록") }
-                }
-                if (bad) Text("IP 주소 형식이 아닙니다 (예: 100.101.102.103)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                // [커플 등록] 의 Tailscale 주소와 같은 칸: [___].[___].[___].[___] + [등록]
+                val complete = com.gskim.couplelook.isIpv4(input)
+                IpBoxesField(
+                    label = null,
+                    value = input,
+                    bad = bad || (input.isNotEmpty() && !complete && input.count { it == '.' } == 3 && input.split('.').all { it.isNotEmpty() }),
+                    badText = "IP 주소 형식이 아닙니다: 네 칸 모두 0~255 (예: 100.101.102.103)",
+                    trailing = {
+                        TextButton(enabled = complete, onClick = {
+                            if (BgShare.addAllowed(context, input)) input = "" else bad = true
+                        }) { Text("등록") }
+                    },
+                ) { input = it; bad = false }
+                Text(
+                    if (coupleTailscale.isNotBlank()) {
+                        "기본값: 커플의 Tailscale 주소 $coupleTailscale ([커플] → [커플 등록])"
+                    } else {
+                        "[커플] → [커플 등록] 에 커플의 Tailscale 주소를 넣으면 여기에 기본값으로 채워집니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 Text(
                     "Tailscale 주소 (100.x.x.x) 는 바뀌지 않습니다. 같은 와이파이 주소 (192.168.x.x) 는 공유기가 바꿀 수 있습니다.",
                     style = MaterialTheme.typography.bodySmall,
@@ -721,6 +791,78 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                 if (addresses.isEmpty()) Text("네트워크 연결 없음", style = MaterialTheme.typography.bodySmall)
                 addresses.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text("포트 ${BgShare.PORT} (보낼 때 따로 넣지 않아도 됨)", style = MaterialTheme.typography.bodySmall)
+
+                // 이메일로 받기 ([커플룩 보내기(이메일)] 로 온 메일을 15분마다 확인해 받음)
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                val mailOn = CoupleMailReceive.isOn(context)
+                val mailMissing = remember { CoupleMailReceive.missing(context) }
+                val me = remember { com.gskim.couplelook.UserStore.load(context) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("이메일로 받기", modifier = Modifier.weight(1f))
+                    Switch(checked = mailOn, onCheckedChange = { CoupleMailReceive.setOn(context, it) })
+                }
+                Text(
+                    // 주소가 아직 없으면 괄호째 빼서 "메일함에서 · 커플이" 로 자연스럽게
+                    "켜 두면 15분마다 (앱을 닫아도) 이 폰의 메일함" + (if (me.email.isNotBlank()) "(${me.email})" else "") +
+                        "에서 커플" + (if (me.coupleEmail.isNotBlank()) "(${me.coupleEmail})" else "") +
+                        "이 [커플룩 보내기(이메일)] 로 보낸 메일을 찾아, 첨부 사진 · 동영상 · 음악을 받아 바로 배경으로 틉니다. " +
+                        "받은 메일은 읽음으로 표시합니다. 다른 주소에서 온 메일은 받지 않습니다." +
+                        if (me.coupleSecret.isNotBlank()) " 커플 암호가 맞는 메일만 받습니다." else " ([커플 등록] 에 커플 암호를 두 폰에 똑같이 넣으면 더 안전)",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                if (mailMissing.isNotEmpty()) {
+                    Text(
+                        "[커플] → [커플 등록] 에 필요: ${mailMissing.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("와이파이에서만 받기", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        // 늘 누를 수 있게 (꺼진 채 흐리게 두면 켜짐/꺼짐이 잘 안 보임). [이메일로 받기] 를 켜기 전에 미리 정해 둘 수 있음
+                        checked = CoupleMailReceive.wifiOnly(context),
+                        onCheckedChange = { CoupleMailReceive.setWifiOnly(context, it) },
+                    )
+                }
+                Text(
+                    "동영상 첨부는 수십 MB 일 수 있어, 켜 두면 15분 자동 확인은 모바일 데이터로는 받지 않습니다 " +
+                        "([지금 확인] · [커플] → [이메일 확인] 은 바로 받음).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        CoupleMailReceive.last(context).ifBlank { "아직 확인하지 않음" }.let { "마지막 확인: $it" },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(enabled = !CoupleMailReceive.checking && mailMissing.isEmpty(), onClick = { CoupleMailReceive.checkNow(context) }) {
+                        Text(if (CoupleMailReceive.checking) "확인 중…" else "지금 확인")
+                    }
+                }
+
+                // 맨 끝: 갤러리 저장 On/Off (예전 [커플] → [갤러리 저장] 창 대신)
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                val gallery = BgShare.isAutoGallery(context)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("갤러리 저장", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = gallery && BgShare.canSaveToGallery,
+                        enabled = BgShare.canSaveToGallery,
+                        onCheckedChange = { BgShare.setAutoGallery(context, it) },
+                    )
+                }
+                Text(
+                    if (BgShare.canSaveToGallery) {
+                        "켜 두면 받은 사진은 Pictures/${BgShare.GALLERY_DIR}, 동영상은 Movies/${BgShare.GALLERY_DIR} 에 원본 그대로 저장합니다 " +
+                            "(받을 때마다, 갤러리에 바로 보임). 켤 때 이미 받아 둔 것 중 저장하지 않은 사진 · 동영상도 저장. 음악은 저장하지 않습니다."
+                    } else {
+                        "Android 10 이상에서만 저장할 수 있습니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
@@ -732,7 +874,7 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
 fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context) -> List<BgShare.Item>, onDismiss: () -> Unit) =
     BgShareSendDialog(what, listOf(BgShare.Job(kind, items)), onDismiss)
 
-/** [보내기] 창 (여러 종류): 전용 메뉴의 [보내기] 와 [커플룩] → [커플룩 보내기] 가 함께 씀. */
+/** [보내기] 창 (여러 종류): 전용 메뉴의 [보내기] 와 [커플] → [커플룩 보내기] 가 함께 씀. */
 @Composable
 fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -746,7 +888,7 @@ fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Un
         title = { Text("배경화면 전송") },
         text = {
             Column {
-                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플] → [커플룩 받기] (또는 [커플룩] → [커플룩 받기]) 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
+                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플] → [커플룩 자동 받기] 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
@@ -768,85 +910,11 @@ fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Un
     )
 }
 
-/**
- * [커플룩] → [갤러리 저장] 창: 마지막으로 받은 사진 · 동영상 · 음악을 골라 폰의 공용 폴더로 저장.
- * 사진 · 동영상은 기본으로 고름 (이미 저장한 것은 빼고), 음악은 갤러리에 안 보이므로 기본은 안 고름.
- */
-@Composable
-fun BgShareGalleryDialog(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val box by produceState<BgShare.Inbox?>(null) { value = withContext(Dispatchers.IO) { BgShare.inbox(context) } }
-    val picked = remember { mutableStateMapOf<BgShare.Kind, Boolean>() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("갤러리 저장") },
-        text = {
-            val b = box
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                when {
-                    !BgShare.canSaveToGallery -> Text("Android 10 이상에서만 저장할 수 있습니다.")
-                    b == null -> Text("받은 배경을 찾는 중…")
-                    b.isEmpty -> Text(
-                        "받은 배경이 없습니다. [커플룩 받기] 를 켜 두고 상대가 [커플룩 보내기] 로 보내면, " +
-                            "받은 사진 · 동영상 · 음악을 여기서 저장할 수 있습니다.",
-                    )
-                    else -> {
-                        // 가로 화면에서도 고르는 칸이 가려지지 않게 설명은 한 줄로
-                        Text(
-                            "받은 배경 (" +
-                                java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.KOREA).format(java.util.Date(b.received)) +
-                                ") · 원본 그대로",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                        BgShare.Kind.entries.forEach { kind ->
-                            val files = b.of(kind)
-                            if (files.isEmpty()) return@forEach
-                            val saved = BgShare.isSaved(context, kind, files)
-                            val on = picked[kind] ?: (kind != BgShare.Kind.Music && !saved)
-                            val (count, where) = when (kind) {
-                                BgShare.Kind.Images -> "사진 ${files.size}장" to "갤러리 · Pictures/${BgShare.GALLERY_DIR}"
-                                BgShare.Kind.Video -> "동영상 ${files.size}개" to "갤러리 · Movies/${BgShare.GALLERY_DIR}"
-                                BgShare.Kind.Music -> "음악 ${files.size}곡" to "음악 앱 · Music/${BgShare.GALLERY_DIR}"
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = on, onCheckedChange = { picked[kind] = it }, enabled = !BgShare.saving)
-                                Column {
-                                    Text(count + if (saved) "  (이미 저장함)" else "", style = MaterialTheme.typography.bodyMedium)
-                                    Text(where, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        if (BgShare.saving) Text("저장하는 중…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            val b = box
-            val kinds = if (b == null) emptyList() else BgShare.Kind.entries.filter { k ->
-                b.of(k).isNotEmpty() && (picked[k] ?: (k != BgShare.Kind.Music && !BgShare.isSaved(context, k, b.of(k))))
-            }
-            if (BgShare.canSaveToGallery && b != null && !b.isEmpty) {
-                TextButton(enabled = kinds.isNotEmpty() && !BgShare.saving, onClick = {
-                    BgShare.saveToGallery(context, kinds)
-                    onDismiss()
-                }) { Text("저장") }
-            } else {
-                TextButton(onClick = onDismiss) { Text("닫기") }
-            }
-        },
-        dismissButton = {
-            if (BgShare.canSaveToGallery && box?.isEmpty == false) TextButton(onClick = onDismiss) { Text("취소") }
-        },
-    )
-}
-
 /** 구글 플레이 스토어의 TailScale (VPN 앱) 설치 주소. */
 const val TAILSCALE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
 
 /**
- * [커플룩] → [TailScale 설치] 안내 창. [설치] = 구글 플레이 스토어의 TailScale 로, [취소] = 닫고 그 직전 상태로.
+ * [커플] → [TailScale 설치] 안내 창. [설치] = 구글 플레이 스토어의 TailScale 로, [취소] = 닫고 그 직전 상태로.
  */
 @Composable
 fun TailscaleInstallDialog(onDismiss: () -> Unit) {

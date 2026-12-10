@@ -210,7 +210,7 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
 
-        <!-- 커플룩 받기: 다른 폰(이 앱)이 보낸 사진 슬라이드쇼·동영상·음악을 받음 (상시 알림, 포트 47321) -->
+        <!-- 커플룩 자동 받기: 다른 폰(이 앱)이 보낸 사진 슬라이드쇼·동영상·음악을 받음 (상시 알림, 포트 47321) -->
         <service
             android:name=".ui.BgShareService"
             android:exported="false"

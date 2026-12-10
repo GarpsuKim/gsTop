@@ -25,8 +25,9 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.LocalParking
@@ -1036,7 +1037,7 @@ fun ClockScreen(
             AnalogClockArea(settings, style, now, today, onScrollChange = { requestScroll(it) })
         }
 
-        // 버튼 묶음 A (좌상단): [모드 ▾](화면·시계Hide·자동 기능·닫힘·초기화·백업·배터리) + [💑 커플 ▾](커플 등록·커플룩 받기)
+        // 버튼 묶음 A (좌상단): [모드 ▾](화면·시계Hide·자동 기능·닫힘·초기화·백업·배터리) + [💑 커플 ▾](커플 등록·커플룩 자동 받기·보내기·TailScale)
         //                      + [아나로그 시계 ▾](on/off·하이브리드·초침·디자인·스크롤)
         //                      + [디지탈 시계 ▾](on/off·글자·초침·스크롤) + [🔔 스케쥴 ▾](약·시간표·일정표·기념일·시보·알람) + [📅 달력...]
         //                      ([⧉ 화면] 은 [모드 ▾] 의 1번째 항목 [화면 ›] 으로 옮김)
@@ -1059,22 +1060,20 @@ fun ClockScreen(
                         onSplitChange = if (inPip) null else onSplitChange,
                     ),
                 )
-                // [💑 커플 ▾] → 커플 등록 · 커플룩 받기 (묶음 A 2번째)
-                CoupleMenu(onCoupleRegister = { userDialog = true })
+                // [💑 커플 ▾] → 커플 등록 · 커플룩 자동 받기 · 커플룩 보내기 · TailScale 설치 (묶음 A 2번째)
+                CoupleMenu(settings, music, onCoupleRegister = { userDialog = true })
                 AnalogClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 DigitalClockMenu(settings, onSettingsChange, requestScroll = { requestScroll(it) })
                 // [🔔 스케쥴 ▾] → 약 · 시간표 · 일정표 · 기념일 · 시보 · 알람 · 스케쥴Hide (모든 모드 공통)
                 ChimeAlarmButton(extraSections = listOf(scheduleHideSection(settings, onSettingsChange)))
-                // [🔄 일정관리 연동 ▾] → 구글 · 네이버 · 카카오 · 아웃룩 일정표 (묶음 A 맨 끝)
-                CalLinkButton()
             }
         }
 
-        // 버튼 묶음 B (우하단): [💑 커플룩 ▾] [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📹 CCTV ▾] [📅 달력...]
+        // 버튼 묶음 B (우하단): [🔄 일정관리 연동 ▾] [▶ play ▾](이미지·동영상·음악·인터넷·투명도) [🚗 차량 ▾] [📹 CCTV ▾] [📅 달력...]
         val styleControls: @Composable () -> Unit = {
             ControlsGroup(alignEnd = true) { // 가로 화면: 오른쪽 끝에 옆으로, 세로 화면: 아래쪽에 위에서 아래로
-                // [💑 커플룩 ▾] → 커플룩 받기 / 커플룩 보내기 / TailScale 설치 (묶음 B 맨 앞)
-                if (!inPip) CoupleLookMenu(settings, music)
+                // [🔄 일정관리 연동 ▾] → 구글 · 네이버 · 카카오 · 아웃룩 일정표 (묶음 B 맨 앞, 예전 묶음 A 맨 끝)
+                CalLinkButton()
                 // [▶ play ▾] → 이미지 / 동영상 / 음악 / 인터넷 를 구분선으로 나눈 한 메뉴 (모든 모드 공통)
                 BackgroundButton(
                     settings, onSettingsChange, video, music,
@@ -1662,86 +1661,6 @@ private fun coupleLookKinds(context: Context, settings: ClockSettings, music: Mu
 }
 
 /**
- * [💑 커플룩 ▾] 버튼 (오른쪽 아래 묶음 맨 앞):
- *  - 커플룩 받기 = [커플] → [커플룩 받기] 와 같은 창 (켜짐/꺼짐 표시)
- *  - 커플룩 보내기 = 지금 배경 설정 (사진·슬라이드쇼 또는 동영상 + 음악) 을 그대로 상대 폰으로 (전용 메뉴의 [보내기] 와 같은 전송)
- *  - 갤러리 저장 = 마지막으로 받은 사진 · 동영상 (· 음악) 을 원본 그대로 폰의 공용 폴더로 (BgShareGalleryDialog)
- *  - TailScale 설치 = 안내 창 → [설치] 면 구글 플레이 스토어
- */
-@Composable
-private fun CoupleLookMenu(settings: ClockSettings, music: MusicViewModel?) {
-    val context = LocalContext.current
-    var receiveOpen by remember { mutableStateOf(false) }
-    var sendJobs by remember { mutableStateOf<List<BgShare.Kind>?>(null) }
-    var tailscaleOpen by remember { mutableStateOf(false) }
-    var galleryOpen by remember { mutableStateOf(false) }
-    FlatMenuButton(
-        button = {
-            Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.couple_menu), style = MaterialTheme.typography.labelMedium)
-        },
-    ) { close ->
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.couple_receive), style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = {
-                Text(
-                    stringResource(if (BgShare.isEnabled(context)) R.string.chime_state_on else R.string.chime_state_off),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            },
-            onClick = {
-                close()
-                receiveOpen = true
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.couple_send), style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            enabled = !BgShare.sending,
-            onClick = {
-                close()
-                val kinds = coupleLookKinds(context, settings, music)
-                if (kinds.isEmpty()) {
-                    Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
-                } else {
-                    sendJobs = kinds
-                }
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.couple_gallery), style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            enabled = !BgShare.saving,
-            onClick = {
-                close()
-                galleryOpen = true
-            },
-        )
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.couple_tailscale), style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(Icons.Filled.VpnLock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            onClick = {
-                close()
-                tailscaleOpen = true
-            },
-        )
-    }
-    if (receiveOpen) BgShareReceiveDialog(onDismiss = { receiveOpen = false })
-    sendJobs?.let { kinds ->
-        BgShareSendDialog(
-            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
-            jobs = kinds.map { bgShareJob(it, settings, music) },
-            onDismiss = { sendJobs = null },
-        )
-    }
-    if (tailscaleOpen) TailscaleInstallDialog(onDismiss = { tailscaleOpen = false })
-    if (galleryOpen) BgShareGalleryDialog(onDismiss = { galleryOpen = false })
-}
-
-/**
  * [🚗 차량 ▾] 버튼: 내 차 (이름, 누르면 설정 창) / 주차 위치 보기 (마지막 주차 시각, 위치가 있을 때).
  * 내 차를 등록하지 않았으면 버튼 이름 옆에 아무것도 없고, 등록하면 차 이름.
  */
@@ -1945,15 +1864,24 @@ private fun scheduleHideSection(settings: ClockSettings, onSettingsChange: (Cloc
 }
 
 /**
- * [💑 커플 ▾] 버튼 (왼쪽 위 묶음 2번째, [모드] 다음):
+ * [💑 커플 ▾] 버튼 (왼쪽 위 묶음 2번째, [모드] 다음). 예전 오른쪽 아래 [💑 커플룩 ▾] 를 합침:
  *  커플 등록 → 사용자 (성명 · 전화번호 · 이메일 · 앱 비밀번호 · Tailscale) + 커플 (커플 연락처 · 이메일 · Tailscale) 창
- *  커플룩 받기 (켜짐/꺼짐) → 상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 트는 설정 창 (BgShare.kt)
+ *  커플룩 자동 받기 (켜짐/꺼짐) → 상대가 보낸 슬라이드쇼 · 동영상 · 음악을 받아 바로 트는 설정 창 (BgShare.kt),
+ *    창 맨 끝에 [갤러리 저장] On/Off (받을 때마다 사진 · 동영상을 갤러리에. 예전 [커플] → [갤러리 저장] 메뉴 대신)
+ *  이메일 확인 → 지금 바로 메일함에서 커플이 [커플룩 보내기(이메일)] 로 보낸 메일을 찾아, 있으면 받아서 바로 배경으로 (CoupleMailReceive)
+ *  커플룩 보내기(ip주소) → 지금 배경 설정 (사진·슬라이드쇼 또는 동영상 + 음악) 을 그대로 상대 폰으로 (전용 메뉴의 [보내기] 와 같은 전송)
+ *  커플룩 보내기(이메일) → 같은 파일들을 사용자 이메일에서 커플 이메일로 첨부해 보냄 → 잘 보내지면 문자 앱 (CoupleMail.kt)
+ *  ── 구분선 ──
+ *  TailScale 설치 → 안내 창 → [설치] 면 구글 플레이 스토어
  */
 @Composable
-private fun CoupleMenu(onCoupleRegister: () -> Unit) {
+private fun CoupleMenu(settings: ClockSettings, music: MusicViewModel?, onCoupleRegister: () -> Unit) {
     val context = LocalContext.current
     val list = remember { mutableStateOf(false) }
     var receiveOpen by remember { mutableStateOf(false) }
+    var sendJobs by remember { mutableStateOf<List<BgShare.Kind>?>(null) }
+    var mailJobs by remember { mutableStateOf<List<BgShare.Kind>?>(null) }
+    var tailscaleOpen by remember { mutableStateOf(false) }
     Box {
         MenuTextButton(onClick = { list.value = true }) {
             Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1973,11 +1901,72 @@ private fun CoupleMenu(onCoupleRegister: () -> Unit) {
                 close()
                 receiveOpen = true
             }
+            // 이메일 확인: 바로 메일함을 보고, 커플룩 메일이 와 있으면 받아서 바로 배경으로 (결과는 토스트)
+            ValueMenuItem(
+                R.string.couple_mail_check,
+                Icons.Filled.MarkEmailUnread,
+                if (CoupleMailReceive.checking) stringResource(R.string.couple_mail_checking) else "",
+            ) {
+                close()
+                CoupleMailReceive.checkNow(context)
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.couple_send), style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                enabled = !BgShare.sending,
+                onClick = {
+                    close()
+                    val kinds = coupleLookKinds(context, settings, music)
+                    if (kinds.isEmpty()) {
+                        Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
+                    } else {
+                        sendJobs = kinds
+                    }
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.couple_send_mail), style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                enabled = !CoupleMail.sending,
+                onClick = {
+                    close()
+                    val kinds = coupleLookKinds(context, settings, music)
+                    if (kinds.isEmpty()) {
+                        Toast.makeText(context, R.string.couple_send_nothing, Toast.LENGTH_LONG).show()
+                    } else {
+                        mailJobs = kinds
+                    }
+                },
+            )
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.couple_tailscale), style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(Icons.Filled.VpnLock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = {
+                    close()
+                    tailscaleOpen = true
+                },
+            )
         }
     }
     if (receiveOpen) BgShareReceiveDialog(onDismiss = { receiveOpen = false })
+    sendJobs?.let { kinds ->
+        BgShareSendDialog(
+            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
+            jobs = kinds.map { bgShareJob(it, settings, music) },
+            onDismiss = { sendJobs = null },
+        )
+    }
+    mailJobs?.let { kinds ->
+        CoupleMailSendDialog(
+            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
+            jobs = kinds.map { bgShareJob(it, settings, music) },
+            onDismiss = { mailJobs = null },
+            onRegister = onCoupleRegister,
+        )
+    }
+    if (tailscaleOpen) TailscaleInstallDialog(onDismiss = { tailscaleOpen = false })
 }
-
 /**
  * [🕐 모드 ▾] 버튼 (한 단계 목록):
  *  화면 › (축소·분할·수면등·손전등, [ScreenPopup])   (예전 [⧉ 화면 ▾] 버튼에서 옮겨 옴)
@@ -1985,7 +1974,7 @@ private fun CoupleMenu(onCoupleRegister: () -> Unit) {
  *  시계Hide (2번째)
  *  ── 구분선 ──
  *  자동 기능 (지금 켜진 개수) → 자동 기능 창,  닫힘 (무한/30분 …) → 닫힘 설정 창   ([스케쥴 ▾] 에서 옮겨 옴)
- *  (커플룩 받기 · 사용자 등록 은 [💑 커플 ▾] 의 커플룩 받기 · 커플 등록 으로 옮김)
+ *  (커플룩 자동 받기 · 사용자 등록 은 [💑 커플 ▾] 의 커플룩 자동 받기 · 커플 등록 으로 옮김)
  *  ── 구분선 ──
  *  시계Hide (켜면 ✓): 디지털 = 날짜·시분초, 아날로그·하이브리드 = 시계 본체를 반투명으로 (아래 투명도 슬라이더 0~100%).
  *    이것만 눌러도 목록이 닫히지 않음

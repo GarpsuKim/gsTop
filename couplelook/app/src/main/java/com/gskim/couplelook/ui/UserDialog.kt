@@ -36,12 +36,21 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,6 +123,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     var coupleEmail by rememberSaveable { mutableStateOf(saved.coupleEmail) }
     var coupleEmailServer by rememberSaveable { mutableStateOf(saved.coupleEmailServer?.name.orEmpty()) }
     var coupleTailscale by rememberSaveable { mutableStateOf(saved.coupleTailscale) }
+    var coupleSecret by rememberSaveable { mutableStateOf(saved.coupleSecret) }
     val tg = remember { com.gskim.couplelook.Telegram.load(context) }
     var tgToken by rememberSaveable { mutableStateOf(tg.token) }
     var tgChat by rememberSaveable { mutableStateOf(tg.chatId) }
@@ -231,6 +241,11 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     MailServer.guess(v)?.let { coupleEmailServer = it.name }
                 }, onServer = { coupleEmailServer = it.name })
                 TailscaleField("커플 Tailscale 주소 (안 넣어도 됨)", coupleTailscale, coupleTailscaleBad) { coupleTailscale = it }
+                PasswordField("커플 암호 (안 넣어도 됨)", coupleSecret) { coupleSecret = it }
+                Note(
+                    "두 폰의 [커플 등록] 에 똑같이 넣으면, [커플룩 보내기(이메일)] 로 받을 때 정말 커플 폰이 보낸 메일인지 확인합니다 " +
+                        "(보낸 사람 주소는 꾸밀 수 있으므로). 받는 폰에 넣었으면 같은 암호로 보낸 메일만 받습니다.",
+                )
 
                 // ───── 메일 시험 (보내기 · 받기) ─────
                 MailTest(
@@ -271,6 +286,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                             coupleEmail = coupleEmail.trim(),
                             coupleEmailServer = MailServer.of(coupleEmailServer),
                             coupleTailscale = coupleTailscale,
+                            coupleSecret = coupleSecret.trim(),
                         ),
                     )
                     com.gskim.couplelook.Telegram.save(context, tgToken, tgChat, tgDebug && tgToken.isNotBlank())
@@ -363,38 +379,86 @@ private fun PasswordField(label: String, value: String, onChange: (String) -> Un
 /**
  * Tailscale 주소 칸: [___].[___].[___].[___] (숫자 0~255, 3자리를 넣거나 . 을 누르면 다음 칸으로).
  * [value]: "100.101.102.103" 또는 빈 글자 (네 칸이 다 비면). 일부만 넣으면 "1.2.." 처럼 그대로 (→ 형식 오류 표시).
+ * 커플 등록 창의 사용자 · 커플 Tailscale 주소와 [커플룩 자동 받기] 의 받을 주소가 함께 씀 ([trailing] = 오른쪽 [등록] 버튼 등).
  */
+@OptIn(ExperimentalMaterial3Api::class) // OutlinedTextFieldDefaults.DecorationBox / Container
 @Composable
-private fun TailscaleField(label: String, value: String, bad: Boolean, onChange: (String) -> Unit) {
+internal fun IpBoxesField(
+    label: String?,
+    value: String,
+    bad: Boolean,
+    badText: String = "주소 형식이 아닙니다: 네 칸 모두 0~255 (예: 100.101.102.103), 안 쓰려면 네 칸 모두 비움",
+    trailing: (@Composable () -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
     val parts = remember(value) { value.split('.').let { p -> List(4) { p.getOrElse(it) { "" } } } }
     val focus = LocalFocusManager.current
-    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(max = 320.dp)) {
-        parts.forEachIndexed { i, part ->
-            OutlinedTextField(
-                value = part,
-                onValueChange = { typed ->
-                    val next = typed.endsWith('.') && i < 3
-                    val digits = typed.filter(Char::isDigit).take(3)
-                    val list = parts.toMutableList().also { it[i] = digits }
-                    onChange(if (list.all { it.isEmpty() }) "" else list.joinToString("."))
-                    if ((next || digits.length == 3) && i < 3) focus.moveFocus(FocusDirection.Next)
-                },
-                singleLine = true,
-                isError = bad,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = if (i < 3) ImeAction.Next else ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
-                modifier = Modifier.weight(1f),
-            )
-            if (i < 3) Text(".", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 2.dp))
+    if (label != null) Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).widthIn(max = 320.dp)) {
+            parts.forEachIndexed { i, part ->
+                // 좁은 세로 화면에서도 3자리가 다 보이게 칸 안쪽 여백을 줄임 (OutlinedTextField 는 좌우 16dp 라 숫자가 잘림)
+                val interaction = remember { MutableInteractionSource() }
+                val colors = OutlinedTextFieldDefaults.colors()
+                // 글자 크기를 크게 해 둔 폰에서도 "255" 가 칸 안에 다 들어가게: 칸 너비에 맞춰 글자를 줄임 (숫자 폭 ≈ 0.6 em)
+                BoxWithConstraints(Modifier.weight(1f)) {
+                val density = LocalDensity.current
+                val base = MaterialTheme.typography.bodyLarge
+                val fit = with(density) { ((maxWidth - 6.dp).toPx() / (3 * 0.62f)).toSp() }
+                BasicTextField(
+                    value = part,
+                    onValueChange = { typed ->
+                        val digits = typed.filter(Char::isDigit).take(3)
+                        // . 은 숫자를 넣은 칸에서만 다음 칸으로 (3자리를 넣어 이미 넘어온 빈 칸에서 친 . 은 무시: "192." 가 칸을 건너뛰지 않게)
+                        val next = typed.endsWith('.') && digits.isNotEmpty() && i < 3
+                        val list = parts.toMutableList().also { it[i] = digits }
+                        onChange(if (list.all { it.isEmpty() }) "" else list.joinToString("."))
+                        if ((next || digits.length == 3) && i < 3) focus.moveFocus(FocusDirection.Next)
+                    },
+                    singleLine = true,
+                    textStyle = base.copy(
+                        fontSize = if (fit.value < base.fontSize.value) fit else base.fontSize,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = if (i < 3) ImeAction.Next else ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
+                    interactionSource = interaction,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    decorationBox = { inner ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = part,
+                            innerTextField = inner,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = interaction,
+                            isError = bad,
+                            colors = colors,
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 14.dp),
+                            container = {
+                                OutlinedTextFieldDefaults.Container(true, bad, interaction, Modifier, colors)
+                            },
+                        )
+                    },
+                )
+                }
+                if (i < 3) Text(".", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 1.dp))
+            }
         }
+        trailing?.invoke()
     }
-    if (bad) Note("주소 형식이 아닙니다: 네 칸 모두 0~255 (예: 100.101.102.103), 안 쓰려면 네 칸 모두 비움", error = true)
+    if (bad) Note(badText, error = true)
 }
+
+/** 커플 등록 창의 Tailscale 주소 칸 (넣지 않아도 됨). */
+@Composable
+private fun TailscaleField(label: String, value: String, bad: Boolean, onChange: (String) -> Unit) =
+    IpBoxesField(label, value, bad, onChange = onChange)
 
 /**
  * [메일 시험]: 지금 넣은 사용자 계정 (저장 전이어도) 으로
