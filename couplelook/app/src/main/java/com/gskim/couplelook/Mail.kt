@@ -210,26 +210,51 @@ object Mail {
 
     // ─────────────────────────────── 받기 (IMAP) ───────────────────────────────
 
+    /** [countAll] 결과: 찾은 메일 수 + 처음 찾은 폴더 이름 (사람이 읽는 글자, 예: "INBOX" · "내게쓴메일함"). */
+    data class Found(val count: Int, val folder: String?)
+
     /**
-     * 받은편지함에서 제목에 [token] (영문 · 숫자) 이 들어간 메일이 몇 통인지 (읽기 전용으로 열어 봄, 읽음 표시 안 바뀜).
+     * 메일함의 **모든 폴더** (받은편지함 먼저) 에서 제목에 [token] (영문 · 숫자) 이 들어간 메일이 몇 통인지
+     * (읽기 전용 EXAMINE 으로 열어 봄, 읽음 표시 안 바뀜). 네이버는 나에게 보낸 메일이 받은메일함이 아니라 내게쓴메일함에 들어감.
      * 로그인 · 연결이 안 되면 [MailException].
      */
-    suspend fun countInbox(server: MailServer, user: String, password: String, token: String): Int = withContext(Dispatchers.IO) {
-        open(server.imapFor(user), IMAP_PORT).use { s ->
+    suspend fun countAll(server: MailServer, user: String, password: String, token: String): Found =
+        countAllAt(server.imapFor(user), IMAP_PORT, server.label, user, password, token)
+
+    internal suspend fun countAllAt(host: String, port: Int, label: String, user: String, password: String, token: String): Found =
+        withContext(Dispatchers.IO) {
+        open(host, port).use { s ->
             val io = Line(s)
             val hello = io.read()
             if (!hello.startsWith("* OK")) throw MailException("받기 서버 응답이 이상합니다: $hello")
             val plain = b64("\u0000$user\u0000$password".toByteArray(Charsets.UTF_8))
             io.imap("a1", "AUTHENTICATE PLAIN $plain", hide = true) {
-                "로그인 실패 (주소 · 앱 비밀번호 · ${server.label} 메일의 IMAP 사용 설정 확인): $it"
+                "로그인 실패 (주소 · 앱 비밀번호 · $label 메일의 IMAP 사용 설정 확인): $it"
             }
-            io.imap("a2", "EXAMINE INBOX")
-            val found = io.imap("a3", "SEARCH SUBJECT \"$token\"")
-                .filter { it.startsWith("* SEARCH") }
-                .sumOf { it.removePrefix("* SEARCH").trim().split(' ').count { n -> n.isNotBlank() } }
-            runCatching { io.send("a4 LOGOUT") }
-            found
+            var tag = 2
+            var total = 0
+            var first: String? = null
+            // 보낸메일함 · 임시보관함은 빼고 (나에게 보낸 메일의 '보낸 사본' 을 받은 것으로 치지 않게)
+            for (folder in folders(io, "a${tag++}", skipSent = true)) {
+                if (io.imapOrNull("a${tag++}", "EXAMINE ${quote(folder)}") == null) continue
+                val n = (io.imapOrNull("a${tag++}", "SEARCH SUBJECT \"$token\"") ?: continue)
+                    .filter { it.startsWith("* SEARCH") }
+                    .sumOf { it.removePrefix("* SEARCH").trim().split(' ').count { x -> x.isNotBlank() } }
+                if (n > 0 && first == null) first = decodeFolder(folder)
+                total += n
+            }
+            runCatching { io.send("a$tag LOGOUT") }
+            Found(total, first)
         }
+        }
+
+    /** IMAP 폴더 이름 (modified UTF-7, 예: "&vMTUXNVo-") → 사람이 읽는 글자. "&-" 는 "&". */
+    internal fun decodeFolder(name: String): String = Regex("&([^-]*)-").replace(name) { m ->
+        val b = m.groupValues[1]
+        if (b.isEmpty()) "&" else runCatching {
+            val std = b.replace(',', '/').let { it + "=".repeat((4 - it.length % 4) % 4) }
+            String(Base64.getDecoder().decode(std), Charsets.UTF_16BE)
+        }.getOrDefault(m.value)
     }
 
     /**
@@ -328,7 +353,7 @@ object Mail {
      * 열 수 있는 모든 폴더 이름 (LIST "" "*"): 받은편지함 (INBOX) 먼저, 나머지는 서버가 준 차례.
      * \Noselect (묶음일 뿐인 폴더) · \NonExistent 는 뺌. 한글 폴더 이름은 서버가 준 그대로 (modified UTF-7) 다시 씀.
      */
-    private fun folders(io: Line, tag: String): List<String> {
+    private fun folders(io: Line, tag: String, skipSent: Boolean = false): List<String> {
         val literals = mutableListOf<java.io.ByteArrayOutputStream>()
         val lines = io.imapOrNull(tag, "LIST \"\" \"*\"", literal = { java.io.ByteArrayOutputStream().also { literals += it } })
             ?: return listOf("INBOX")
@@ -340,6 +365,7 @@ object Mail {
             if (!line.startsWith("* LIST ", ignoreCase = true)) continue
             val flags = line.substringAfter('(', "").substringBefore(')', "")
             if (flags.contains("\\Noselect", ignoreCase = true) || flags.contains("\\NonExistent", ignoreCase = true)) continue
+            if (skipSent && (flags.contains("\\Sent", ignoreCase = true) || flags.contains("\\Drafts", ignoreCase = true))) continue
             // (flags) 구분자 이름  ← 구분자는 "/" 같은 따옴표 글자 또는 NIL
             val rest = line.substringAfter(')').trim()
             val afterDelim = when {
@@ -347,11 +373,15 @@ object Mail {
                 else -> rest.substringAfter(' ', "")
             }.trim()
             val name = nameFromLiteral ?: unquote(afterDelim)
+            // 표시 (\Sent) 를 안 주는 서버 (네이버: "Sent Messages") 는 이름으로
+            if (skipSent && SENT_NAMES.any { decodeFolder(name).contains(it, ignoreCase = true) }) continue
             if (name.isNotEmpty()) names += name
         }
         val inbox = names.filter { it.equals("INBOX", ignoreCase = true) }
         return (inbox.ifEmpty { listOf("INBOX") }) + names.filterNot { it.equals("INBOX", ignoreCase = true) }.distinct()
     }
+
+    private val SENT_NAMES = listOf("Sent", "Drafts", "보낸", "임시")
 
     /** IMAP 따옴표 글자 풀기 ("a \"b\"" → a "b"), 따옴표가 없으면 그대로. */
     private fun unquote(s: String): String {

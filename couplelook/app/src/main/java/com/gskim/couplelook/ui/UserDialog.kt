@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.gskim.couplelook.DevTestAccount
 import com.gskim.couplelook.Mail
 import com.gskim.couplelook.MailServer
 import com.gskim.couplelook.R
@@ -106,7 +107,7 @@ private class PickPhoneNumber : ActivityResultContract<Unit, Uri?>() {
  *  - 사용자: 성명 · 전화번호 (창을 열 때 READ_PHONE_NUMBERS 권한을 확인 · 요청하고 폰에서 읽어 채움)
  *           · 이메일 주소 + 서버 (naver · kakao · google · yahoo) · 이메일 앱 비밀번호 · Tailscale 주소 [ ].[ ].[ ].[ ]
  *  - 커플: 커플 연락처 (연락처 앱에서 선택, 위젯 두 번 누르기로 전화) · 이메일 주소 + 서버 · Tailscale 주소
- *  - 메일 시험: 사용자 계정으로 사용자 · 커플에게 시험 메일을 보내고 (SMTP), 사용자 받은편지함에서 찾음 (IMAP)
+ *  - 메일 시험: 사용자 계정으로 사용자 · 커플에게 시험 메일을 보내고 (SMTP), 사용자 메일함 모든 폴더에서 찾음 (IMAP, 네이버는 나에게 보낸 메일이 내게쓴메일함에 들어감)
  *  - 텔레그램 · 카카오톡
  * Tailscale 주소는 넣지 않아도 됨. 커플 연락처를 고르면 위젯 두 번 누르기로 바로 전화할 수 있도록 전화 권한도 요청.
  */
@@ -501,7 +502,9 @@ private fun TailscaleField(label: String, value: String, bad: Boolean, onChange:
 /**
  * [메일 시험]: 지금 넣은 사용자 계정 (저장 전이어도) 으로
  *  1) 보내기 (SMTP): 사용자 자신 + 커플 (주소가 있으면) 에게 시험 메일
- *  2) 받기 (IMAP): 사용자 받은편지함에서 그 메일 (제목의 시험 번호) 을 찾을 때까지 최대 60초
+ *  2) 받기: 개발자 메일 시험 계정 ([DevTestAccount], 디버그 앱의 [정보] 창에서 넣음) 이 사용자에게 시험 메일을 보내고,
+ *     사용자 메일함 모든 폴더 (IMAP) 에서 그 메일 (제목의 받기 시험 번호) 을 찾을 때까지 최대 90초.
+ *     (다른 사람이 보낸 메일을 받는지 = 커플룩 메일을 받는 것과 같은 길. 시험 계정이 없는 빌드면 1) 의 나에게 보낸 메일로 확인)
  */
 @Composable
 private fun MailTest(name: String, email: String, server: MailServer?, password: String, coupleEmail: String?) {
@@ -509,16 +512,22 @@ private fun MailTest(name: String, email: String, server: MailServer?, password:
     var running by remember { mutableStateOf(false) }
     var sendResult by remember { mutableStateOf("") }
     var recvResult by remember { mutableStateOf("") }
+    var devNote by remember { mutableStateOf("") } // 개발자 시험 계정이 못 보냈을 때 그 이유
     var sendOk by remember { mutableStateOf<Boolean?>(null) }
     var recvOk by remember { mutableStateOf<Boolean?>(null) }
     val ready = Mail.isAddress(email) && server != null && password.isNotBlank()
+    val context = LocalContext.current
+    val dev = remember { DevTestAccount.active(context) } // 디버그 앱 + [정보] 에 넣었을 때만
+    val devMail = dev?.first.orEmpty()
 
     SectionDivider(Color(0xFF66BB6A))
     PartTitle("메일 시험 (보내기 · 받기)")
     Note(
         if (ready) {
-            "${server!!.label} 계정 ($email) 으로 " + (if (coupleEmail != null) "나와 커플 ($coupleEmail) 에게" else "나에게") +
-                " 시험 메일을 보내고, 내 받은편지함에서 받았는지 확인합니다."
+            "보내기: ${server!!.label} 계정 ($email) 으로 " + (if (coupleEmail != null) "나와 커플 ($coupleEmail) 에게" else "나에게") +
+                " 시험 메일을 보냄. 받기: " +
+                (if (devMail.isNotEmpty()) "개발자 시험 계정 ($devMail) 이 나에게 보낸 메일을" else "나에게 보낸 메일을") +
+                " 내 메일함 (모든 폴더) 에서 받았는지 확인."
         } else {
             "사용자 이메일 주소 · 서버 · 앱 비밀번호를 넣으면 시험할 수 있습니다."
         },
@@ -528,7 +537,7 @@ private fun MailTest(name: String, email: String, server: MailServer?, password:
         onClick = {
             running = true
             sendOk = null; recvOk = null
-            sendResult = "보내는 중…"; recvResult = ""
+            sendResult = "보내는 중…"; recvResult = ""; devNote = ""
             scope.launch {
                 val s = server!!
                 val token = "CL" + (100000..999999).random()
@@ -547,23 +556,47 @@ private fun MailTest(name: String, email: String, server: MailServer?, password:
                 } catch (e: Exception) {
                     sendOk = false
                     sendResult = "보내기 실패: ${e.message}"
-                    running = false
-                    return@launch
+                    if (devMail.isEmpty()) { running = false; return@launch } // 받기 시험도 내가 보낸 메일로 하므로 못 함
+                }
+                // 받기 시험 메일: 개발자 시험 계정 → 나 (다른 사람이 보낸 메일). 없으면 위에서 나에게 보낸 메일
+                var find = token
+                var fromWho = "나에게 보낸 메일"
+                if (devMail.isNotEmpty()) {
+                    find = "CR" + (100000..999999).random()
+                    fromWho = "개발자 시험 계정 ($devMail) 이 보낸 메일"
+                    recvResult = "개발자 시험 계정이 받기 시험 메일을 보내는 중…"
+                    try {
+                        Mail.send(
+                            dev!!.third, devMail, dev.second, listOf(email),
+                            subject = "CoupleLook 받기 시험 $find",
+                            body = "CoupleLook [메일 시험] 의 받기 시험 메일입니다 (개발자 시험 계정이 자동으로 보냄).\n\n" +
+                                "받는 사람: $email\n보낸 때: $now\n시험 번호: $find",
+                            fromName = "CoupleLook 시험",
+                        )
+                    } catch (e: Exception) {
+                        devNote = "개발자 시험 계정이 받기 시험 메일을 보내지 못함: ${e.message.orEmpty().substringBefore(" For more")}" +
+                            (if (e.message.orEmpty().contains("limit", ignoreCase = true)) " (구글 하루 보내기 한도, 24시간 안에 풀림)" else "")
+                        if (sendOk != true) { recvOk = false; recvResult = "받기 시험을 할 메일이 없습니다"; running = false; return@launch }
+                        // 대신 위에서 나에게 보낸 메일로 받기 확인
+                        find = token
+                        fromWho = "나에게 보낸 메일"
+                    }
                 }
                 val start = System.currentTimeMillis()
                 try {
                     while (true) {
                         val sec = (System.currentTimeMillis() - start) / 1000
-                        recvResult = "받은편지함 확인 중… (${sec}초)"
-                        val n = Mail.countInbox(s, email, password.trim(), token)
-                        if (n > 0) {
+                        recvResult = "${fromWho}을 메일함 (보낸메일함 빼고 모든 폴더) 에서 찾는 중… (${sec}초)"
+                        val f = Mail.countAll(s, email, password.trim(), find)
+                        if (f.count > 0) {
+                            val where = f.folder?.let { if (it.equals("INBOX", ignoreCase = true)) "받은편지함" else it } ?: "메일함"
                             recvOk = true
-                            recvResult = "받기 성공: 받은편지함에서 찾음 (${(System.currentTimeMillis() - start) / 1000}초, ${s.imapFor(email)})"
+                            recvResult = "받기 성공: ${fromWho}을 $where 에서 찾음 (${(System.currentTimeMillis() - start) / 1000}초, ${s.imapFor(email)})"
                             break
                         }
-                        if (sec >= 60) {
+                        if (sec >= 90) {
                             recvOk = false
-                            recvResult = "받기: 로그인은 되었지만 60초 안에 받은편지함에서 못 찾음 (스팸함 · 메일 필터 확인)"
+                            recvResult = "받기: 로그인은 되었지만 90초 안에 메일함 (보낸메일함 빼고 모든 폴더) 에서 ${fromWho}을 못 찾음"
                             break
                         }
                         delay(5_000)
@@ -578,6 +611,7 @@ private fun MailTest(name: String, email: String, server: MailServer?, password:
         modifier = Modifier.fillMaxWidth(),
     ) { Text(if (running) "시험 중…" else "메일 시험") }
     if (sendResult.isNotEmpty()) ResultLine(sendResult, sendOk)
+    if (devNote.isNotEmpty()) ResultLine(devNote, false)
     if (recvResult.isNotEmpty()) ResultLine(recvResult, recvOk)
 }
 

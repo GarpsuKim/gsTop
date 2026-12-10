@@ -55,6 +55,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gskim.couplelook.BuildConfig
+import com.gskim.couplelook.DevTestAccount
+import com.gskim.couplelook.Mail
+import com.gskim.couplelook.MailServer
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import com.gskim.couplelook.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -322,6 +335,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "Kakao SDK for Android (Apache 2.0)",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // 디버그 앱 (앱 ID 가 .debug 로 끝남) 에서만: 메일 시험의 받기에 쓸 개발자 계정
+                if (DevTestAccount.isDebugApp(context)) DevAccountSection()
             }
         },
         confirmButton = {
@@ -331,6 +346,56 @@ fun AboutDialog(onDismiss: () -> Unit) {
 }
 
 private val AboutLabelWidth = 84.dp
+
+/**
+ * [정보] 창의 개발자 메일 계정 (디버그 앱에서만 보임, 릴리스 앱에는 없음).
+ * [커플 등록] → [메일 시험] 의 받기: 이 계정이 사용자에게 보낸 메일을 받는지 확인 ([DevTestAccount]).
+ */
+@Composable
+private fun DevAccountSection() {
+    val context = LocalContext.current
+    var email by remember { mutableStateOf(DevTestAccount.email(context)) }
+    var password by remember { mutableStateOf(DevTestAccount.password(context)) }
+    var show by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    val bad = email.isNotBlank() && (!Mail.isAddress(email) || MailServer.guess(email) == null)
+    Spacer(Modifier.size(8.dp))
+    HorizontalDivider()
+    Text("개발자 메일 시험 계정 (디버그 앱에서만)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        "[커플] → [커플 등록] → [메일 시험] 의 받기: 이 계정이 사용자 이메일로 시험 메일을 보내고, 사용자 메일함에서 받았는지 확인합니다. " +
+            "비워 두면 나에게 보낸 메일로 확인. 설정 백업에는 들어가지 않습니다.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it.trim(); saved = false },
+        label = { Text("개발자 email ID") },
+        singleLine = true,
+        isError = bad,
+        supportingText = if (bad) { { Text("naver · kakao · daum · gmail · yahoo 주소만") } } else null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it; saved = false },
+        label = { Text("개발자 email 앱비밀번호") },
+        singleLine = true,
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { show = !show }) {
+                Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = "보이기")
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(enabled = !bad, onClick = { DevTestAccount.save(context, email, password); saved = true }) { Text("저장") }
+        if (saved) Text("  ✓ 저장됨", style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 @Composable
 private fun AboutRow(label: Int, value: String) {
