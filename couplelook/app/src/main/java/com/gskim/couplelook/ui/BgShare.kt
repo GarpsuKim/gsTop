@@ -204,6 +204,33 @@ object BgShare {
             .map { (name, ip) -> if (isTailscale(ip)) "$ip  (Tailscale)" else "$ip  ($name)" }
     }.getOrDefault(emptyList())
 
+    /** 이 폰의 Tailscale 주소 (100.64.0.0/10, Tailscale 이 켜져 로그인되어 있을 때), 없으면 null. */
+    fun tailscaleAddress(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { ni -> ni.inetAddresses.toList().filterIsInstance<Inet4Address>() }
+            .map { it.hostAddress.orEmpty() }
+            .firstOrNull { isTailscale(it) }
+    }.getOrNull()
+
+    /**
+     * [ip] 가 이 폰의 Tailscale 연결 (VPN) 이 아는 기기인지: Tailscale 은 같은 tailnet 기기 주소만 /32 경로로 VPN 에 넣음.
+     * true = tailnet 기기, false = 아님 (그 주소로 핑하면 Tailscale 이 아니라 통신사 · 와이파이로 나가 엉뚱한 곳이 답할 수 있음),
+     * null = Tailscale (VPN) 이 꺼져 있음.
+     */
+    fun inTailnet(context: Context, ip: String): Boolean? {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        val target = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return false
+        @Suppress("DEPRECATION")
+        val vpns = cm.allNetworks.filter { n ->
+            cm.getNetworkCapabilities(n)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        if (vpns.isEmpty()) return null
+        return vpns.any { n ->
+            cm.getLinkProperties(n)?.routes.orEmpty().any { r -> r.destination.prefixLength > 0 && r.matches(target) }
+        }
+    }
+
     private fun isTailscale(ip: String): Boolean {
         val p = ip.split('.').mapNotNull { it.toIntOrNull() }
         return p.size == 4 && p[0] == 100 && p[1] in 64..127

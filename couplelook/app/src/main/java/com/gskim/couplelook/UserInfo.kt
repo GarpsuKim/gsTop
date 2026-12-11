@@ -32,7 +32,17 @@ data class UserInfo(
     val coupleTailscale: String = "",
     /** 커플 암호: 두 폰에 똑같이 넣으면, 이메일로 받을 때 정말 커플 폰이 보낸 메일인지 확인 (안 넣어도 됨). */
     val coupleSecret: String = "",
-)
+    /** [이메일 인증] 을 마친 사용자 이메일 주소 (지금 주소와 같아야 인증됨, 주소를 바꾸면 다시 인증). */
+    val emailVerified: String = "",
+    /** [커플 이메일 인증] 을 마친 커플 이메일 주소 (지금 커플 주소와 같아야 인증됨). */
+    val coupleEmailVerified: String = "",
+    /** [ip주소 테스트] 의 핑이 된 두 주소 "내 주소|커플 주소" (지금 두 주소와 같아야 등록됨). */
+    val tailscaleVerified: String = "",
+) {
+    val isTailscaleVerified get() = tailscale.isNotBlank() && coupleTailscale.isNotBlank() && tailscaleVerified == "$tailscale|$coupleTailscale"
+    val isEmailVerified get() = email.isNotBlank() && emailVerified.equals(email, ignoreCase = true)
+    val isCoupleEmailVerified get() = coupleEmail.isNotBlank() && coupleEmailVerified.equals(coupleEmail, ignoreCase = true)
+}
 
 /** 커플 등록 정보 저장소. 앱과 위젯이 함께 읽음. */
 object UserStore {
@@ -50,6 +60,9 @@ object UserStore {
     private const val KEY_COUPLE_EMAIL_SERVER = "couple_email_server"
     private const val KEY_COUPLE_TAILSCALE = "couple_tailscale"
     const val KEY_COUPLE_SECRET = "couple_secret" // 설정 백업에는 고를 때만 (SettingsBackup.isSecret)
+    private const val KEY_EMAIL_VERIFIED = "email_verified"
+    private const val KEY_COUPLE_EMAIL_VERIFIED = "couple_email_verified"
+    private const val KEY_TAILSCALE_VERIFIED = "tailscale_verified"
 
     fun load(context: Context): UserInfo {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -67,6 +80,9 @@ object UserStore {
             coupleEmailServer = MailServer.of(p.getString(KEY_COUPLE_EMAIL_SERVER, null)),
             coupleTailscale = str(KEY_COUPLE_TAILSCALE),
             coupleSecret = str(KEY_COUPLE_SECRET),
+            emailVerified = str(KEY_EMAIL_VERIFIED),
+            coupleEmailVerified = str(KEY_COUPLE_EMAIL_VERIFIED),
+            tailscaleVerified = str(KEY_TAILSCALE_VERIFIED),
         )
     }
 
@@ -85,6 +101,9 @@ object UserStore {
             putString(KEY_COUPLE_EMAIL_SERVER, info.coupleEmailServer?.name.orEmpty())
             putString(KEY_COUPLE_TAILSCALE, info.coupleTailscale)
             putString(KEY_COUPLE_SECRET, info.coupleSecret)
+            putString(KEY_EMAIL_VERIFIED, info.emailVerified)
+            putString(KEY_COUPLE_EMAIL_VERIFIED, info.coupleEmailVerified)
+            putString(KEY_TAILSCALE_VERIFIED, info.tailscaleVerified)
         }
         ClockWidgetProvider.updateAll(context)
     }

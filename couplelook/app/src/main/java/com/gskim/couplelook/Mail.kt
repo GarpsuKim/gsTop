@@ -18,16 +18,24 @@ import javax.net.ssl.SSLSocketFactory
 
 /**
  * 이메일 서버 (커플 등록 창에서 목록으로 고름).
- * 4곳 모두 보내기 = SMTP 465 (처음부터 TLS) + AUTH PLAIN, 받기 = IMAP 993 (TLS) + AUTHENTICATE PLAIN.
+ * 모두 보내기 = SMTP 465 (처음부터 TLS) + AUTH PLAIN, 받기 = IMAP 993 (TLS) + AUTHENTICATE PLAIN (서버가 안 받으면 LOGIN).
  * 로그인은 계정 비밀번호가 아니라 각 메일 서비스에서 만든 "앱 비밀번호" 로 (구글 · 야후는 꼭, 네이버 · 카카오는 2단계 인증이면 꼭).
- * 네이버 · 카카오는 메일 환경설정에서 IMAP/SMTP 사용을 켜야 함.
+ * 네이트는 계정 비밀번호 + 아이디는 @ 앞만 (네이트 메일 환경설정 → IMAP/SMTP 설정정보).
+ * 네이버 · 카카오 · 네이트는 메일 환경설정에서 IMAP/SMTP 사용을 켜야 함.
  */
 enum class MailServer(val label: String, val domain: String, val smtp: String, val imap: String) {
     Naver("naver", "naver.com", "smtp.naver.com", "imap.naver.com"),
     Kakao("kakao", "kakao.com", "smtp.kakao.com", "imap.kakao.com"),
     Google("google", "gmail.com", "smtp.gmail.com", "imap.gmail.com"),
     Yahoo("yahoo", "yahoo.com", "smtp.mail.yahoo.com", "imap.mail.yahoo.com"),
+    Nate("nate", "nate.com", "smtp.mail.nate.com", "imap.nate.com"),
     ;
+
+    /** 로그인 아이디: 네이트는 @ 앞만 (예: garpsu), 다른 곳은 주소 전체. */
+    fun loginFor(email: String) = if (this == Nate) email.substringBefore('@') else email
+
+    /** 앱 비밀번호가 아니라 계정 비밀번호로 로그인하는 곳 (네이트). */
+    val accountPassword get() = this == Nate
 
     /** 다음 · 한메일 주소는 카카오 메일이지만 서버 이름이 다름 (smtp.daum.net · imap.daum.net). */
     fun smtpFor(email: String) = if (isDaum(email)) "smtp.daum.net" else smtp
@@ -44,6 +52,7 @@ enum class MailServer(val label: String, val domain: String, val smtp: String, v
                 d == "kakao.com" || d == "daum.net" || d == "hanmail.net" -> Kakao
                 d == "gmail.com" || d == "googlemail.com" -> Google
                 d.startsWith("yahoo.") || d == "ymail.com" -> Yahoo
+                d == "nate.com" -> Nate
                 else -> null
             }
         }
@@ -99,9 +108,9 @@ object Mail {
             if (attachments.isNotEmpty() && limit > 0 && size > limit) {
                 throw MailException("첨부 파일이 너무 큽니다: 약 ${mb(size)} (${server.label} 메일 한 통 한도 ${mb(limit)})")
             }
-            val plain = b64("\u0000$user\u0000$password".toByteArray(Charsets.UTF_8))
+            val plain = b64("\u0000${server.loginFor(user)}\u0000$password".toByteArray(Charsets.UTF_8))
             io.smtp(235, "AUTH PLAIN $plain", hide = true) { code, text ->
-                if (code == 535 || code == 534 || code == 530) "로그인 실패 (주소 · 앱 비밀번호 · ${server.label} 메일의 SMTP 사용 설정 확인): $text"
+                if (code == 535 || code == 534 || code == 530 || code == 553) "로그인 실패 (주소 · 비밀번호 · ${server.label} 메일의 SMTP 사용 설정 확인): $text"
                 else null
             }
             io.smtp(250, "MAIL FROM:<$user>")
@@ -221,18 +230,13 @@ object Mail {
      * 로그인 · 연결이 안 되면 [MailException].
      */
     suspend fun countAll(server: MailServer, user: String, password: String, token: String): Found =
-        countAllAt(server.imapFor(user), IMAP_PORT, server.label, user, password, token)
+        countAllAt(server.imapFor(user), IMAP_PORT, server.label, server.loginFor(user), password, token)
 
     internal suspend fun countAllAt(host: String, port: Int, label: String, user: String, password: String, token: String): Found =
         withContext(Dispatchers.IO) {
         open(host, port).use { s ->
             val io = Line(s)
-            val hello = io.read()
-            if (!hello.startsWith("* OK")) throw MailException("받기 서버 응답이 이상합니다: $hello")
-            val plain = b64("\u0000$user\u0000$password".toByteArray(Charsets.UTF_8))
-            io.imap("a1", "AUTHENTICATE PLAIN $plain", hide = true) {
-                "로그인 실패 (주소 · 앱 비밀번호 · $label 메일의 IMAP 사용 설정 확인): $it"
-            }
+            imapLogin(io, label, user, password)
             var tag = 2
             var total = 0
             var first: String? = null
@@ -274,7 +278,7 @@ object Mail {
         maxBytes: Long,
         tooBig: (Long) -> Unit = {},
         handle: (File) -> Boolean,
-    ): Int = fetchNewAt(server.imapFor(user), IMAP_PORT, server.label, user, password, from, token, dir, maxBytes, tooBig, handle)
+    ): Int = fetchNewAt(server.imapFor(user), IMAP_PORT, server.label, server.loginFor(user), password, from, token, dir, maxBytes, tooBig, handle)
 
     internal suspend fun fetchNewAt(
         host: String,
@@ -291,12 +295,7 @@ object Mail {
     ): Int = withContext(Dispatchers.IO) {
         open(host, port).use { s ->
             val io = Line(s)
-            val hello = io.read()
-            if (!hello.startsWith("* OK")) throw MailException("받기 서버 응답이 이상합니다: $hello")
-            val plain = b64("\u0000$user\u0000$password".toByteArray(Charsets.UTF_8))
-            io.imap("a1", "AUTHENTICATE PLAIN $plain", hide = true) {
-                "로그인 실패 (주소 · 앱 비밀번호 · $label 메일의 IMAP 사용 설정 확인): $it"
-            }
+            imapLogin(io, label, user, password)
             var tag = 2
             val folders = folders(io, "a${tag++}")
             var n = 0
@@ -400,6 +399,23 @@ object Mail {
     }
 
     /** IMAP 따옴표 글자. */
+    /**
+     * IMAP 로그인: 인사말에 [CAPABILITY …] 가 있고 AUTH=PLAIN 이 없으면 (네이트) LOGIN "아이디" "비밀번호",
+     * 아니면 AUTHENTICATE PLAIN. 실패하면 [MailException].
+     */
+    private fun imapLogin(io: Line, label: String, user: String, password: String) {
+        val hello = io.read()
+        if (!hello.startsWith("* OK")) throw MailException("받기 서버 응답이 이상합니다: $hello")
+        val fail: (String) -> String = { "로그인 실패 (주소 · 비밀번호 · $label 메일의 IMAP 사용 설정 확인): $it" }
+        val caps = Regex("""\[CAPABILITY ([^\]]*)]""", RegexOption.IGNORE_CASE).find(hello)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
+        if (caps != null && "AUTH=PLAIN" !in caps) {
+            io.imap("a1", "LOGIN ${quote(user)} ${quote(password)}", hide = true, explain = fail)
+        } else {
+            val plain = b64("\u0000$user\u0000$password".toByteArray(Charsets.UTF_8))
+            io.imap("a1", "AUTHENTICATE PLAIN $plain", hide = true, explain = fail)
+        }
+    }
+
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     // ─────────────────────────────── 연결 ───────────────────────────────

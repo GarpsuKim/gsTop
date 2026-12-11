@@ -3,6 +3,7 @@ package com.gskim.couplelook.ui
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,6 +32,9 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -41,6 +45,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.LocalDensity
@@ -79,7 +84,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import com.gskim.couplelook.DevTestAccount
 import com.gskim.couplelook.Mail
 import com.gskim.couplelook.MailServer
 import com.gskim.couplelook.R
@@ -90,8 +94,8 @@ import com.gskim.couplelook.readOwnPhoneNumber
 import com.gskim.couplelook.readPickedPhone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 /** 시스템 연락처 앱에서 "전화번호 하나" 를 고름. 고른 한 건만 읽을 수 있으므로 연락처 권한이 필요 없음. */
 private class PickPhoneNumber : ActivityResultContract<Unit, Uri?>() {
@@ -105,9 +109,9 @@ private class PickPhoneNumber : ActivityResultContract<Unit, Uri?>() {
 /**
  * 커플 등록 창 ([커플] → 커플 등록), 위에서부터:
  *  - 사용자: 성명 · 전화번호 (창을 열 때 READ_PHONE_NUMBERS 권한을 확인 · 요청하고 폰에서 읽어 채움)
- *           · 이메일 주소 + 서버 (naver · kakao · google · yahoo) · 이메일 앱 비밀번호 · Tailscale 주소 [ ].[ ].[ ].[ ]
- *  - 커플: 커플 연락처 (연락처 앱에서 선택, 위젯 두 번 누르기로 전화) · 이메일 주소 + 서버 · Tailscale 주소
- *  - 메일 시험: 사용자 계정으로 사용자 · 커플에게 시험 메일을 보내고 (SMTP), 사용자 메일함 모든 폴더에서 찾음 (IMAP, 네이버는 나에게 보낸 메일이 내게쓴메일함에 들어감)
+ *           · 이메일 주소 + 서버 (nate · naver · kakao · google · yahoo) · 비밀번호 · [이메일 인증]
+ *  - 커플: 커플 연락처 (연락처 앱에서 선택, 위젯 두 번 누르기로 전화) · 이메일 주소 + 서버 · [커플 이메일 인증] · 커플 암호
+ *  - ip주소 테스트: 사용자 Tailscale 주소 (자동 감지) → 문자로 커플에게, 커플 Tailscale 주소 (문자로 받은 것) → [테스트] (핑)
  *  - 텔레그램 · 카카오톡
  * Tailscale 주소는 넣지 않아도 됨. 커플 연락처를 고르면 위젯 두 번 누르기로 바로 전화할 수 있도록 전화 권한도 요청.
  */
@@ -127,6 +131,9 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     var coupleEmailServer by rememberSaveable { mutableStateOf(saved.coupleEmailServer?.name.orEmpty()) }
     var coupleTailscale by rememberSaveable { mutableStateOf(saved.coupleTailscale) }
     var coupleSecret by rememberSaveable { mutableStateOf(saved.coupleSecret) }
+    var emailVerified by rememberSaveable { mutableStateOf(saved.emailVerified) }
+    var coupleEmailVerified by rememberSaveable { mutableStateOf(saved.coupleEmailVerified) }
+    var tailscaleVerified by rememberSaveable { mutableStateOf(saved.tailscaleVerified) }
     val tg = remember { com.gskim.couplelook.Telegram.load(context) }
     var tgToken by rememberSaveable { mutableStateOf(tg.token) }
     var tgChat by rememberSaveable { mutableStateOf(tg.chatId) }
@@ -211,9 +218,34 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     // @ 뒤가 아는 곳이면 서버를 저절로 맞춤 (그 뒤 목록에서 바꿀 수 있음)
                     MailServer.guess(v)?.let { emailServer = it.name }
                 }, onServer = { emailServer = it.name })
-                PasswordField("이메일 앱 비밀번호", emailPassword) { emailPassword = it }
-                Note("메일 서비스에서 만든 앱 비밀번호 (구글 · 야후는 꼭, 네이버 · 카카오는 2단계 인증을 켰으면). 네이버 · 카카오는 메일 환경설정에서 IMAP/SMTP 사용을 켜야 합니다.")
-                TailscaleField("Tailscale 주소 (안 넣어도 됨)", tailscale, tailscaleBad) { tailscale = it }
+                val nate = MailServer.of(emailServer) == MailServer.Nate
+                // 네이트는 앱 비밀번호가 없고 계정 비밀번호로 로그인
+                PasswordField(if (nate) "계정 비밀번호" else "이메일 앱 비밀번호", emailPassword) { emailPassword = it }
+                Note(
+                    if (nate) "네이트 메일은 네이트 계정 비밀번호로 로그인합니다. 네이트 메일 환경설정에서 IMAP 사용을 켜야 합니다."
+                    else "메일 서비스에서 만든 앱 비밀번호 (구글 · 야후는 꼭, 네이버 · 카카오는 2단계 인증을 켰으면). 네이버 · 카카오는 메일 환경설정에서 IMAP/SMTP 사용을 켜야 합니다.",
+                )
+                // 이메일 인증: 내 주소로 인증번호 6자리를 보내 받고, 사용자가 메일함에서 보고 넣으면 등록 완료
+                EmailVerify(
+                    name = name,
+                    email = email.trim(),
+                    server = MailServer.of(emailServer),
+                    password = emailPassword.trim(),
+                    verified = email.isNotBlank() && emailVerified.equals(email.trim(), ignoreCase = true),
+                    onVerified = {
+                        emailVerified = email.trim()
+                        // 등록 완료: 사용자 이메일 · 서버 · 비밀번호를 바로 저장 (나머지는 저장된 그대로)
+                        UserStore.save(
+                            context,
+                            UserStore.load(context).copy(
+                                email = email.trim(),
+                                emailServer = MailServer.of(emailServer),
+                                emailPassword = emailPassword.trim(),
+                                emailVerified = email.trim(),
+                            ),
+                        )
+                    },
+                )
 
                 // ───── 커플 ─────
                 SectionDivider(Color(0xFFFF6F91))
@@ -243,20 +275,63 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     coupleEmail = v
                     MailServer.guess(v)?.let { coupleEmailServer = it.name }
                 }, onServer = { coupleEmailServer = it.name })
-                TailscaleField("커플 Tailscale 주소 (안 넣어도 됨)", coupleTailscale, coupleTailscaleBad) { coupleTailscale = it }
+                // 커플 이메일 인증: 사용자 이메일에서 커플 이메일로 인증번호 6자리를 보내고, 커플에게 받아 넣으면 등록 완료
+                EmailVerify(
+                    name = name,
+                    email = email.trim(),
+                    server = MailServer.of(emailServer),
+                    password = emailPassword.trim(),
+                    couple = (coupleName.trim().ifBlank { coupleEmail.trim() }) to coupleEmail.trim(),
+                    verified = coupleEmail.isNotBlank() && coupleEmailVerified.equals(coupleEmail.trim(), ignoreCase = true),
+                    onVerified = {
+                        coupleEmailVerified = coupleEmail.trim()
+                        // 등록 완료: 커플 이메일 · 서버를 바로 저장 (나머지는 저장된 그대로)
+                        UserStore.save(
+                            context,
+                            UserStore.load(context).copy(
+                                coupleEmail = coupleEmail.trim(),
+                                coupleEmailServer = MailServer.of(coupleEmailServer),
+                                coupleEmailVerified = coupleEmail.trim(),
+                            ),
+                        )
+                    },
+                )
                 PasswordField("커플 암호 (안 넣어도 됨)", coupleSecret) { coupleSecret = it }
                 Note(
                     "두 폰의 [커플 등록] 에 똑같이 넣으면, [커플룩 보내기(이메일)] 로 받을 때 정말 커플 폰이 보낸 메일인지 확인합니다 " +
                         "(보낸 사람 주소는 꾸밀 수 있으므로). 받는 폰에 넣었으면 같은 암호로 보낸 메일만 받습니다.",
                 )
 
-                // ───── 메일 시험 (보내기 · 받기) ─────
-                MailTest(
+                // ───── ip주소 테스트 (Tailscale: 내 주소 자동 감지 → 문자로 커플에게, 커플 주소 넣기 → 핑) ─────
+                IpTest(
                     name = name,
-                    email = email.trim(),
-                    server = MailServer.of(emailServer),
-                    password = emailPassword,
-                    coupleEmail = coupleEmail.trim().takeIf { Mail.isAddress(it) },
+                    coupleName = coupleName,
+                    coupleNumber = coupleNumber,
+                    my = tailscale,
+                    onMy = { tailscale = it },
+                    couple = coupleTailscale,
+                    coupleBad = coupleTailscaleBad,
+                    onCouple = { coupleTailscale = it },
+                    verified = tailscale.isNotBlank() && coupleTailscale.isNotBlank() && tailscaleVerified == "$tailscale|$coupleTailscale",
+                    onVerified = {
+                        tailscaleVerified = "$tailscale|$coupleTailscale"
+                        // 등록 완료: 두 주소를 바로 저장 (나머지는 저장된 그대로)
+                        UserStore.save(
+                            context,
+                            UserStore.load(context).copy(
+                                tailscale = tailscale,
+                                coupleTailscale = coupleTailscale,
+                                tailscaleVerified = "$tailscale|$coupleTailscale",
+                            ),
+                        )
+                    },
+                    onFailed = {
+                        // 핑이 안 되면 등록 풀림 (저장된 것도)
+                        if (tailscaleVerified.isNotEmpty()) {
+                            tailscaleVerified = ""
+                            UserStore.save(context, UserStore.load(context).copy(tailscaleVerified = ""))
+                        }
+                    },
                 )
 
                 // 텔레그램 연동: 봇 만들기 · 토큰 · 대화방 연결(자동) · 디버깅 정보 전송 · 시험 전송
@@ -290,6 +365,9 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                             coupleEmailServer = MailServer.of(coupleEmailServer),
                             coupleTailscale = coupleTailscale,
                             coupleSecret = coupleSecret.trim(),
+                            emailVerified = emailVerified,
+                            coupleEmailVerified = coupleEmailVerified,
+                            tailscaleVerified = tailscaleVerified,
                         ),
                     )
                     com.gskim.couplelook.Telegram.save(context, tgToken, tgChat, tgDebug && tgToken.isNotBlank())
@@ -393,7 +471,7 @@ private fun EmailField(
 }
 
 /** [EmailField] 의 @ 뒤 목록 (서버는 도메인으로 저절로: 다음 · 한메일 = 카카오 메일). */
-private val EMAIL_DOMAINS = listOf("naver.com", "kakao.com", "daum.net", "hanmail.net", "gmail.com", "yahoo.com")
+private val EMAIL_DOMAINS = listOf("nate.com", "naver.com", "kakao.com", "daum.net", "hanmail.net", "gmail.com", "yahoo.com")
 
 /** 비밀번호 칸 (눈 아이콘으로 보이기 · 가리기). */
 @Composable
@@ -494,125 +572,376 @@ internal fun IpBoxesField(
     if (bad) Note(badText, error = true)
 }
 
-/** 커플 등록 창의 Tailscale 주소 칸 (넣지 않아도 됨). */
-@Composable
-private fun TailscaleField(label: String, value: String, bad: Boolean, onChange: (String) -> Unit) =
-    IpBoxesField(label, value, bad, onChange = onChange)
 
 /**
- * [메일 시험]: 지금 넣은 사용자 계정 (저장 전이어도) 으로
- *  1) 보내기 (SMTP): 사용자 자신 + 커플 (주소가 있으면) 에게 시험 메일
- *  2) 받기: 개발자 메일 시험 계정 ([DevTestAccount], 디버그 앱의 [정보] 창에서 넣음) 이 사용자에게 시험 메일을 보내고,
- *     사용자 메일함 모든 폴더 (IMAP) 에서 그 메일 (제목의 받기 시험 번호) 을 찾을 때까지 최대 90초.
- *     (다른 사람이 보낸 메일을 받는지 = 커플룩 메일을 받는 것과 같은 길. 시험 계정이 없는 빌드면 1) 의 나에게 보낸 메일로 확인)
+ * [이메일 인증] 버튼 · [인증번호] 칸 · [확인] 버튼 (사용자 이메일 비밀번호 다음).
+ *  1) [이메일 인증]: 앱이 인증번호 6자리를 사용자 계정으로 사용자 자신에게 보내고 (SMTP), 메일함에 왔는지 확인 (IMAP, 최대 30초)
+ *  2) 안내 창 "메일함에서 비밀번호 6자리를 확인하여 입력하세요" [확인]
+ *  3) 사용자가 인증번호 6자리를 넣고 [확인] → 보낸 번호와 같으면 등록 완료 ([onVerified]) + 안내 창 "이메일 설정에서 [imap 사용가능] 을 확인하세요"
+ * 인증번호는 10분 동안만 쓸 수 있음. 주소 · 서버를 바꾸면 다시 인증.
+ *
+ * [couple] = (커플 이름, 커플 이메일) 이면 [커플 이메일 인증] (커플 이메일 도메인 다음):
+ *  1) 앱이 인증번호 6자리를 사용자 계정 (SMTP) 에서 커플 이메일로 보냄 (받기 확인은 안 함: 커플 메일함이므로)
+ *  2) 안내 창 "커플 XXXX님에게 비밀번호 6자리를 이메일로 보냈습니다. 그 번호를 확인하여 입력하세요" [확인]
+ *  3) [커플 이메일 인증번호] 에 6자리를 넣고 [확인] → 같으면 커플 이메일 등록 완료 ([onVerified])
  */
 @Composable
-private fun MailTest(name: String, email: String, server: MailServer?, password: String, coupleEmail: String?) {
+private fun EmailVerify(
+    name: String,
+    email: String,
+    server: MailServer?,
+    password: String,
+    verified: Boolean,
+    couple: Pair<String, String>? = null,
+    onVerified: () -> Unit,
+) {
+    val target = couple?.second ?: email                    // 인증번호를 받을 주소
+    val what = if (couple != null) "커플 이메일" else "이메일"
     val scope = rememberCoroutineScope()
-    var running by remember { mutableStateOf(false) }
-    var sendResult by remember { mutableStateOf("") }
-    var recvResult by remember { mutableStateOf("") }
-    var devNote by remember { mutableStateOf("") } // 개발자 시험 계정이 못 보냈을 때 그 이유
-    var sendOk by remember { mutableStateOf<Boolean?>(null) }
-    var recvOk by remember { mutableStateOf<Boolean?>(null) }
-    val ready = Mail.isAddress(email) && server != null && password.isNotBlank()
-    val context = LocalContext.current
-    val dev = remember { DevTestAccount.active(context) } // 디버그 앱 + [정보] 에 넣었을 때만
-    val devMail = dev?.first.orEmpty()
+    var code by rememberSaveable { mutableStateOf("") }      // 보낸 인증번호 (안 보냈으면 빈 글자)
+    var codeFor by rememberSaveable { mutableStateOf("") }   // 그 번호를 보낸 주소
+    var sentAt by rememberSaveable { mutableStateOf(0L) }
+    var input by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var statusOk by remember { mutableStateOf<Boolean?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var imapNotice by remember { mutableStateOf(false) }
+    val ready = Mail.isAddress(email) && server != null && password.isNotBlank() && Mail.isAddress(target)
 
-    SectionDivider(Color(0xFF66BB6A))
-    PartTitle("메일 시험 (보내기 · 받기)")
-    Note(
-        if (ready) {
-            "보내기: ${server!!.label} 계정 ($email) 으로 " + (if (coupleEmail != null) "나와 커플 ($coupleEmail) 에게" else "나에게") +
-                " 시험 메일을 보냄. 받기: " +
-                (if (devMail.isNotEmpty()) "개발자 시험 계정 ($devMail) 이 나에게 보낸 메일을" else "나에게 보낸 메일을") +
-                " 내 메일함 (모든 폴더) 에서 받았는지 확인."
-        } else {
-            "사용자 이메일 주소 · 서버 · 앱 비밀번호를 넣으면 시험할 수 있습니다."
-        },
-    )
+    Spacer(Modifier.height(6.dp))
+    if (verified) {
+        ResultLine("$what 인증됨 ($target)", true)
+    } else if (couple != null && !ready && target.isNotBlank()) {
+        Note("커플 이메일 인증은 사용자 이메일 · 비밀번호로 보냅니다 (위의 사용자 이메일을 먼저 넣으세요)")
+    }
     OutlinedButton(
-        enabled = ready && !running,
+        enabled = ready && !busy,
         onClick = {
-            running = true
-            sendOk = null; recvOk = null
-            sendResult = "보내는 중…"; recvResult = ""; devNote = ""
+            busy = true
+            statusOk = null
+            status = "인증번호를 보내는 중…"
             scope.launch {
                 val s = server!!
-                val token = "CL" + (100000..999999).random()
-                val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-                val to = listOfNotNull(email, coupleEmail).distinct()
+                val n = (100000..999999).random().toString()
                 try {
-                    Mail.send(
-                        s, email, password.trim(), to,
-                        subject = "CoupleLook 메일 시험 $token",
-                        body = "CoupleLook 에서 보낸 시험 메일입니다.\n\n보낸 사람: ${name.ifBlank { email }} ($email)\n" +
-                            "받는 사람: ${to.joinToString(", ")}\n메일 서버: ${s.label} (${s.smtpFor(email)})\n보낸 때: $now\n시험 번호: $token",
-                        fromName = name.ifBlank { "CoupleLook" },
-                    )
-                    sendOk = true
-                    sendResult = "보내기 성공 → ${to.joinToString(", ")}"
-                } catch (e: Exception) {
-                    sendOk = false
-                    sendResult = "보내기 실패: ${e.message}"
-                    if (devMail.isEmpty()) { running = false; return@launch } // 받기 시험도 내가 보낸 메일로 하므로 못 함
-                }
-                // 받기 시험 메일: 개발자 시험 계정 → 나 (다른 사람이 보낸 메일). 없으면 위에서 나에게 보낸 메일
-                var find = token
-                var fromWho = "나에게 보낸 메일"
-                if (devMail.isNotEmpty()) {
-                    find = "CR" + (100000..999999).random()
-                    fromWho = "개발자 시험 계정 ($devMail) 이 보낸 메일"
-                    recvResult = "개발자 시험 계정이 받기 시험 메일을 보내는 중…"
-                    try {
+                    if (couple == null) {
                         Mail.send(
-                            dev!!.third, devMail, dev.second, listOf(email),
-                            subject = "CoupleLook 받기 시험 $find",
-                            body = "CoupleLook [메일 시험] 의 받기 시험 메일입니다 (개발자 시험 계정이 자동으로 보냄).\n\n" +
-                                "받는 사람: $email\n보낸 때: $now\n시험 번호: $find",
-                            fromName = "CoupleLook 시험",
+                            s, email, password, listOf(email),
+                            subject = "CoupleLook 이메일 인증번호 $n",
+                            body = "CoupleLook 이메일 인증번호: $n\n\n앱의 [커플 등록] → [인증번호] 칸에 이 6자리를 넣고 [확인] 을 누르세요.\n" +
+                                "(10분 동안 쓸 수 있습니다. 직접 요청하지 않았으면 이 메일을 지우세요.)",
+                            fromName = name.ifBlank { "CoupleLook" },
                         )
-                    } catch (e: Exception) {
-                        devNote = "개발자 시험 계정이 받기 시험 메일을 보내지 못함: ${e.message.orEmpty().substringBefore(" For more")}" +
-                            (if (e.message.orEmpty().contains("limit", ignoreCase = true)) " (구글 하루 보내기 한도, 24시간 안에 풀림)" else "")
-                        if (sendOk != true) { recvOk = false; recvResult = "받기 시험을 할 메일이 없습니다"; running = false; return@launch }
-                        // 대신 위에서 나에게 보낸 메일로 받기 확인
-                        find = token
-                        fromWho = "나에게 보낸 메일"
-                    }
-                }
-                val start = System.currentTimeMillis()
-                try {
-                    while (true) {
-                        val sec = (System.currentTimeMillis() - start) / 1000
-                        recvResult = "${fromWho}을 메일함 (보낸메일함 빼고 모든 폴더) 에서 찾는 중… (${sec}초)"
-                        val f = Mail.countAll(s, email, password.trim(), find)
-                        if (f.count > 0) {
-                            val where = f.folder?.let { if (it.equals("INBOX", ignoreCase = true)) "받은편지함" else it } ?: "메일함"
-                            recvOk = true
-                            recvResult = "받기 성공: ${fromWho}을 $where 에서 찾음 (${(System.currentTimeMillis() - start) / 1000}초, ${s.imapFor(email)})"
-                            break
-                        }
-                        if (sec >= 90) {
-                            recvOk = false
-                            recvResult = "받기: 로그인은 되었지만 90초 안에 메일함 (보낸메일함 빼고 모든 폴더) 에서 ${fromWho}을 못 찾음"
-                            break
-                        }
-                        delay(5_000)
+                    } else {
+                        val me = name.ifBlank { email }
+                        Mail.send(
+                            s, email, password, listOf(target),
+                            subject = "CoupleLook 커플 이메일 인증번호 $n",
+                            body = "${me}님이 CoupleLook 커플 등록에서 이 이메일 ($target) 을 커플 이메일로 등록하려고 보낸 인증번호입니다.\n\n" +
+                                "커플 이메일 인증번호: $n\n\n이 6자리를 ${me}님에게 알려 주세요. (10분 동안 쓸 수 있습니다. 모르는 사람이면 이 메일을 지우세요.)",
+                            fromName = name.ifBlank { "CoupleLook" },
+                        )
                     }
                 } catch (e: Exception) {
-                    recvOk = false
-                    recvResult = "받기 실패: ${e.message}"
+                    statusOk = false
+                    status = "인증번호를 보내지 못함: ${e.message}"
+                    busy = false
+                    return@launch
+                }
+                code = n; codeFor = target; sentAt = System.currentTimeMillis(); input = ""
+                if (couple != null) {
+                    // 커플 메일함은 이 폰에서 못 보므로 받기 확인 없이 바로 안내
+                    statusOk = null
+                    status = "커플 이메일 인증번호를 보냈습니다 → $target"
+                    notice = "커플 ${couple.first}님에게 비밀번호 6자리를 이메일로 보냈습니다. 그 번호를 확인하여 입력하세요"
+                    busy = false
+                    return@launch
+                }
+                // 받기: 내 메일함 (보낸메일함 빼고 모든 폴더) 에 왔는지 (최대 30초)
+                val start = System.currentTimeMillis()
+                var where: String? = null
+                var recvError: String? = null
+                while (where == null && recvError == null) {
+                    val sec = (System.currentTimeMillis() - start) / 1000
+                    status = "인증번호를 보냈습니다. 메일함에 왔는지 확인 중… (${sec}초)"
+                    try {
+                        val f = Mail.countAll(s, email, password, n)
+                        if (f.count > 0) where = f.folder?.let { if (it.equals("INBOX", ignoreCase = true)) "받은편지함" else it } ?: "메일함"
+                    } catch (e: Exception) {
+                        recvError = e.message.orEmpty()
+                    }
+                    if (where == null && recvError == null) {
+                        if (sec >= 30) break
+                        delay(4_000)
+                    }
+                }
+                when {
+                    where != null -> { statusOk = true; status = "인증번호 메일이 ${where}에 왔습니다" }
+                    recvError != null -> { statusOk = null; status = "인증번호를 보냈습니다 (받기 확인 못 함: $recvError)" }
+                    else -> { statusOk = null; status = "인증번호를 보냈습니다 (30초 안에 메일함에서 아직 못 찾음, 조금 뒤 메일함을 보세요)" }
+                }
+                notice = "메일함에서 비밀번호 6자리를 확인하여 입력하세요"
+                busy = false
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    ) { Text(if (busy) "보내는 중…" else "$what 인증") }
+    val focus = LocalFocusManager.current
+    val canCheck = code.isNotEmpty() && input.length == 6 && !busy
+    fun check() {
+        focus.clearFocus() // 자판을 닫아 결과 줄이 보이게
+        when {
+            codeFor != target -> { statusOk = false; status = "주소가 바뀌었습니다. [$what 인증] 을 다시 누르세요." }
+            System.currentTimeMillis() - sentAt > 10 * 60_000L -> {
+                statusOk = false; status = "인증번호 시간 (10분) 이 지났습니다. [$what 인증] 을 다시 누르세요."
+            }
+            input != code -> { statusOk = false; status = "인증번호가 맞지 않습니다" }
+            else -> {
+                code = ""; input = ""
+                statusOk = true
+                status = "$what 인증 완료: $target 을 등록했습니다"
+                onVerified()
+                if (couple == null) imapNotice = true
+            }
+        }
+    }
+    val field: @Composable (Modifier) -> Unit = { m ->
+        OutlinedTextField(
+            value = input,
+            onValueChange = { v -> input = v.filter(Char::isDigit).take(6) },
+            label = { Text(if (couple != null) "커플 이메일 인증번호" else "인증번호", maxLines = 1) },
+            singleLine = true,
+            enabled = code.isNotEmpty(),
+            // 자판의 [완료] = [확인] (세로 화면에서는 자판이 [확인] 버튼을 가림)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (canCheck) check() else focus.clearFocus() }),
+            modifier = m,
+        )
+    }
+    val confirm: @Composable (Modifier) -> Unit = { m ->
+        Button(
+            enabled = canCheck,
+            onClick = { check() },
+            modifier = m,
+        ) { Text("확인") }
+    }
+    // 넓으면 (가로 화면) [인증번호 칸][확인] 한 줄, 좁으면 (세로 화면) 칸 한 줄 + [확인] 한 줄 ("커플 이메일 인증번호" 가 잘리지 않게)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 420.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                field(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                confirm(Modifier)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                field(Modifier.fillMaxWidth())
+                confirm(Modifier.fillMaxWidth().padding(top = 6.dp))
+            }
+        }
+    }
+    if (status.isNotEmpty()) ResultLine(status, statusOk)
+
+    notice?.let { NoticeDialog(it) { notice = null } }
+    if (imapNotice) {
+        val nate = server == MailServer.Nate
+        NoticeDialog(
+            "이메일 인증이 끝났습니다.\n\n이메일 설정에서 [imap 사용가능]을 확인하세요." +
+                (if (nate) "" else "\n\n기타 이메일의 IMAP 설정 주소: (추후 안내 예정)"),
+            link = if (nate) "네이트 IMAP 설정:" to "https://mail3.nate.com/app/option/out_imap" else null,
+        ) { imapNotice = false }
+    }
+}
+
+/**
+ * [ip주소 테스트] (커플 등록 창, 예전 [메일 시험] 자리): 두 폰이 Tailscale 로 서로 닿는지.
+ *  - 사용자 Tailscale 주소: 앱이 이 폰의 Tailscale 주소 (100.64.0.0/10) 를 자동으로 감지 (창을 열 때 · [다시 감지])
+ *  - [문자로 커플에게 보내기]: 기본 문자 앱을 커플 번호 + "내 Tailscale 주소" 문구로 엶 (보내기는 사용자가)
+ *  - 커플 Tailscale 주소: 커플이 문자로 보내 준 주소를 넣음 (📋 = 복사해 둔 문자에서 주소만 붙여넣기)
+ *  - [테스트]: 두 주소가 있으면 커플 주소로 핑 (3번) → 정상이면 등록 완료 ([onVerified])
+ */
+@Composable
+private fun IpTest(
+    name: String,
+    coupleName: String,
+    coupleNumber: String,
+    my: String,
+    onMy: (String) -> Unit,
+    couple: String,
+    coupleBad: Boolean,
+    onCouple: (String) -> Unit,
+    verified: Boolean,
+    onVerified: () -> Unit,
+    onFailed: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var detected by remember { mutableStateOf<String?>(null) }
+    var detecting by remember { mutableStateOf(true) }
+    var running by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var statusOk by remember { mutableStateOf<Boolean?>(null) }
+    fun detect() {
+        detecting = true
+        scope.launch {
+            val ip = withContext(Dispatchers.IO) { BgShare.tailscaleAddress() }
+            detected = ip
+            if (ip != null && ip != my) onMy(ip)
+            detecting = false
+        }
+    }
+    LaunchedEffect(Unit) { detect() }
+    val myOk = isIpv4(my)
+    val coupleOk = isIpv4(couple)
+    // 커플 주소를 바꾸면 지난 결과 줄은 지움
+    val setCouple: (String) -> Unit = { v -> if (v != couple) { status = ""; statusOk = null }; onCouple(v) }
+
+    SectionDivider(Color(0xFF66BB6A))
+    PartTitle("ip주소 테스트")
+    Note("두 폰이 Tailscale 로 서로 연결되는지 확인합니다: ① 내 주소를 문자로 커플에게 보냄 ② 커플이 문자로 보낸 주소를 넣음 ③ [테스트] (핑)")
+
+    // 사용자 Tailscale 주소 (자동 감지)
+    Text("사용자 Tailscale 주소 (자동 감지)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            when {
+                detecting -> "감지 중…"
+                myOk -> my
+                else -> "없음"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(enabled = !detecting, onClick = { detect() }) {
+            Icon(Icons.Filled.Refresh, contentDescription = "다시 감지")
+        }
+    }
+    if (!detecting && detected == null) {
+        Note(
+            if (myOk) "지금은 Tailscale 주소를 찾지 못해 저장된 주소를 보여 줍니다. Tailscale 앱을 켜고 로그인한 뒤 ⟳ 를 누르세요."
+            else "Tailscale 주소를 찾지 못했습니다. Tailscale 앱을 켜고 로그인한 뒤 ⟳ 를 누르세요 ([커플] → TailScale 설치).",
+            error = true,
+        )
+    }
+    OutlinedButton(
+        enabled = myOk,
+        onClick = {
+            val number = coupleNumber.filter { it.isDigit() || it == '+' }
+            if (number.isEmpty()) {
+                statusOk = false
+                status = "커플 연락처가 없습니다. 위의 [연락처에서 선택] 으로 커플을 고르세요."
+                return@OutlinedButton
+            }
+            val body = "[CoupleLook] ${name.ifBlank { "커플" }}님의 Tailscale 주소: $my\n" +
+                "CoupleLook [커플] → [커플 등록] → [ip주소 테스트] 의 [커플 Tailscale 주소] 에 넣고 [테스트] 를 누르세요."
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", body),
+                )
+            } catch (e: ActivityNotFoundException) {
+                statusOk = false
+                status = "문자 앱을 찾을 수 없습니다"
+            }
+        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), // 큰 글씨에서도 한 줄로
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    ) {
+        Icon(Icons.Filled.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("문자로 커플에게 보내기")
+    }
+
+    // 커플 Tailscale 주소 (문자로 받은 주소)
+    IpBoxesField(
+        "커플 Tailscale 주소 (커플에게 문자로 받은 주소)",
+        couple,
+        coupleBad,
+        trailing = {
+            IconButton(onClick = {
+                // 복사해 둔 문자 (클립보드) 에서 100.x.x.x 주소만 꺼내 넣음
+                val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                    ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                val ip = Regex("""\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b""").findAll(clip).map { it.value }
+                    .firstOrNull { isIpv4(it) && it != my }
+                if (ip != null) {
+                    setCouple(ip)
+                    statusOk = null
+                    status = "복사해 둔 글에서 주소를 넣었습니다: $ip"
+                } else {
+                    statusOk = false
+                    status = "복사해 둔 글에 주소가 없습니다 (커플이 보낸 문자를 길게 눌러 복사한 뒤 📋)"
+                }
+            }) { Icon(Icons.Filled.ContentPaste, contentDescription = "붙여넣기") }
+        },
+        onChange = setCouple,
+    )
+    if (verified) ResultLine("ip주소 등록됨 (나 $my ↔ 커플 $couple)", true)
+    Button(
+        enabled = myOk && coupleOk && !running,
+        onClick = {
+            running = true
+            statusOk = null
+            status = "핑 테스트 중… ($couple)"
+            scope.launch {
+                // 먼저 Tailscale 이 아는 기기인지 (아니면 핑이 Tailscale 이 아닌 길로 나가 엉뚱한 곳이 답할 수 있음)
+                when (BgShare.inTailnet(context, couple)) {
+                    null -> {
+                        statusOk = false
+                        status = "Tailscale 이 꺼져 있습니다. Tailscale 앱을 켜고 로그인한 뒤 다시 [테스트] 를 누르세요."
+                        onFailed()
+                        running = false
+                        return@launch
+                    }
+                    false -> {
+                        statusOk = false
+                        status = "$couple 은 내 Tailscale 에 연결된 기기가 아닙니다. 주소가 맞는지, 커플 폰도 Tailscale 이 켜져 있고 " +
+                            "같은 Tailscale 계정 (tailnet) 에 들어와 있는지 확인하세요."
+                        onFailed()
+                        running = false
+                        return@launch
+                    }
+                    true -> Unit
+                }
+                val r = ping(couple)
+                if (r.ok) {
+                    statusOk = true
+                    status = "핑 정상: $couple 이 Tailscale 로 응답함 (${r.detail}) → ip주소 등록 완료"
+                    onVerified()
+                } else {
+                    statusOk = false
+                    status = "핑 실패: $couple 이 응답하지 않음 (${r.detail}). 두 폰 모두 Tailscale 이 켜져 있고 같은 계정 (tailnet) 인지, 주소가 맞는지 확인하세요."
+                    onFailed()
                 }
                 running = false
             }
         },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(if (running) "시험 중…" else "메일 시험") }
-    if (sendResult.isNotEmpty()) ResultLine(sendResult, sendOk)
-    if (devNote.isNotEmpty()) ResultLine(devNote, false)
-    if (recvResult.isNotEmpty()) ResultLine(recvResult, recvOk)
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) { Text(if (running) "테스트 중…" else "테스트") }
+    if (status.isNotEmpty()) ResultLine(status, statusOk)
+}
+
+private class PingResult(val ok: Boolean, val detail: String)
+
+/** [ip] 로 핑 3번 (폰의 ping 명령, 안 되면 InetAddress.isReachable). 하나라도 오면 ok. */
+private suspend fun ping(ip: String): PingResult = withContext(Dispatchers.IO) {
+    try {
+        val p = ProcessBuilder("/system/bin/ping", "-c", "3", "-W", "3", ip).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        val got = Regex("""(\d+) (?:packets )?received""").find(out)?.groupValues?.get(1)?.toIntOrNull()
+        if (got != null) {
+            val avg = Regex("""= [\d.]+/([\d.]+)/""").find(out)?.groupValues?.get(1)?.toDoubleOrNull()
+            return@withContext PingResult(
+                got > 0,
+                "3번 중 ${got}번 응답" + (if (avg != null) ", 평균 ${"%.0f".format(avg)} ms" else ""),
+            )
+        }
+        throw IllegalStateException(out.lines().firstOrNull { it.isNotBlank() } ?: "ping 결과 없음")
+    } catch (e: Exception) {
+        val reach = runCatching { java.net.InetAddress.getByName(ip).isReachable(3000) }.getOrDefault(false)
+        PingResult(reach, if (reach) "응답함" else "응답 없음 (${e.message ?: "ping 명령 실패"})")
+    }
 }
 
 @Composable
@@ -625,7 +954,7 @@ private fun ResultLine(text: String, ok: Boolean?) {
     )
 }
 
-/** 커플 등록 창의 영역 (커플 · 메일 시험 · 텔레그램 · 카카오톡) 사이의 굵은 색 구분선. */
+/** 커플 등록 창의 영역 (커플 · ip주소 테스트 · 텔레그램 · 카카오톡) 사이의 굵은 색 구분선. */
 @Composable
 private fun SectionDivider(color: Color) {
     // 위아래로 빈 줄 하나씩 (본문 한 줄 높이만큼 더) + 굵은 선
