@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -112,6 +115,7 @@ object CoupleMail {
                             BgShare.Kind.Images -> "image/jpeg"
                             BgShare.Kind.Video -> "video/mp4"
                             BgShare.Kind.Music -> "audio/mpeg"
+                            BgShare.Kind.Look -> "application/json"
                         }
                     val u = uri
                     list += Mail.Attachment(item.name, mime, size) { BgShare.open(context, u) }
@@ -225,9 +229,13 @@ fun CoupleMailSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () ->
                     total?.let { (n, b) -> "첨부 ${n}개 · ${Mail.mb(b)}" } ?: "크기 확인 중…",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("보내는 사람: ${u.email}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                Text("받는 사람: ${u.coupleEmail}", style = MaterialTheme.typography.bodyMedium)
-                Text("제목: ${CoupleMail.SUBJECT}", style = MaterialTheme.typography.bodyMedium)
+                // 보내는 사람 · 받는 사람 · 제목
+                Spacer(Modifier.height(8.dp))
+                listOf("보내는 사람" to u.email, "받는 사람" to u.coupleEmail, "제목" to CoupleMail.SUBJECT).forEach { (k, v) ->
+                    // 이름표 줄 + 값 줄 (큰 글씨 · 좁은 세로 화면에서도 주소가 중간에서 끊기지 않게)
+                    Text(k, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    Text(v.toList().joinToString("\u2060"), style = MaterialTheme.typography.bodyMedium)
+                }
                 if (u.coupleNumber.isNotBlank()) {
                     var sms by remember { mutableStateOf(CoupleMail.openSmsAfter(context)) }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

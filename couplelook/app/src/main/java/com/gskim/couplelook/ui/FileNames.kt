@@ -17,7 +17,7 @@ fun queryDisplayName(context: Context, uri: Uri): String =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         }
-    }.getOrNull()?.substringBeforeLast('.') ?: uri.lastPathSegment.orEmpty()
+    }.getOrNull()?.substringBeforeLast('.') ?: uri.lastPathSegment.orEmpty().substringBeforeLast('.') // 파일 주소도 확장자 빼고 (예전엔 "tv.mp4" → 복사본 "tv.mp4.mp4")
 
 /**
  * 메뉴 맨 위의 "지금 파일" 줄 (누를 수 없음): "2/5  파일이름".

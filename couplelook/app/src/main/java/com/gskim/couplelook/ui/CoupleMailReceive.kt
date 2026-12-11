@@ -178,11 +178,11 @@ object CoupleMailReceive {
         return Outcome(text, received, retry = false)
     }
 
-    /** 메일 첨부를 종류별로 나눠 [BgShare.acceptFiles] 로 (배경 먼저, 음악 나중). 넘긴 파일 수. */
+    /** 메일 첨부를 종류별로 나눠 [BgShare.acceptFiles] 로 (배경 먼저, 음악, 시계 설정 맨 나중). 넘긴 파일 수. */
     private fun accept(context: Context, m: Mime.Parsed, sender: String): Int {
         val byKind = m.parts.groupBy { kindOf(it) }
         var n = 0
-        for (kind in listOf(BgShare.Kind.Video, BgShare.Kind.Images, BgShare.Kind.Music)) {
+        for (kind in listOf(BgShare.Kind.Video, BgShare.Kind.Images, BgShare.Kind.Music, BgShare.Kind.Look)) {
             val parts = byKind[kind].orEmpty()
             if (parts.isEmpty()) continue
             val stage = File(context.filesDir, "bg_mail_stage").apply { deleteRecursively(); mkdirs() }
@@ -198,6 +198,7 @@ object CoupleMailReceive {
     private fun kindOf(p: Mime.Part): BgShare.Kind? {
         val ext = p.name.substringAfterLast('.', "").lowercase()
         return when {
+            p.name == ClockLook.FILE_NAME -> BgShare.Kind.Look // 시계 화면 설정 (함께 보낸 것)
             p.mime.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "bmp") -> BgShare.Kind.Images
             p.mime.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm", "3gp", "avi") -> BgShare.Kind.Video
             p.mime.startsWith("audio/") || ext in setOf("mp3", "m4a", "aac", "ogg", "flac", "wav", "opus") -> BgShare.Kind.Music
@@ -208,7 +209,7 @@ object CoupleMailReceive {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
-     * [커플] → [이메일 확인] · 창의 [지금 확인]: 바로 한 번 확인하고, 커플룩 메일이 있으면 받아서 바로 배경으로. 결과는 토스트.
+     * [커플] → [커플룩 이메일 즉시 받기] · 창의 [지금 확인]: 바로 한 번 확인하고, 커플룩 메일이 있으면 받아서 바로 배경으로. 결과는 토스트.
      * 사용자가 직접 누른 것이므로 [와이파이에서만] 과 상관없이 받음 ([와이파이에서만] 은 15분 자동 확인에만).
      */
     fun checkNow(context: Context) {
@@ -224,12 +225,19 @@ object CoupleMailReceive {
             CoupleNotice.show(app, "인터넷에 연결되어 있지 않습니다")
             return
         }
-        CoupleNotice.show(app, "이메일 확인 중…")
+        // 안내 창 위쪽에 어느 메일함에서 누가 보낸 것을 찾는지 (나의 이메일 · 커플 이메일)
+        val u = com.gskim.couplelook.UserStore.load(app)
+        // 주소는 줄바꿈 금지 문자로 이어서 "garpsu@nate / .com" 처럼 중간에서 끊기지 않게 (이름표와 주소는 따로 줄)
+        val who = "나의 이메일\n${u.email}\n커플 이메일\n${u.coupleEmail}\n\n" // 주소 줄바꿈 방지는 NoticeDialog 가 함
+        CoupleNotice.show(app, who + "이메일 확인 중…")
         checking = true
         work.launch {
+            val looks = ClockLook.count.get()
             val r = withContext(Dispatchers.IO) { runOnce(app) }
             checking = false
-            CoupleNotice.show(app, r.text) // "확인 중…" 창의 내용이 결과로 바뀜
+            // 시계 설정도 받아 바꿨으면 함께 (따로 뜨던 "시계 화면 설정을 받아 바꿨습니다" 창이 이 결과 창에 바로 덮여 안 보였음)
+            val look = if (ClockLook.count.get() > looks) "\n시계 화면 설정도 함께 바꿨습니다" else ""
+            CoupleNotice.show(app, who + r.text + look) // "확인 중…" 창의 내용이 결과로 바뀜
         }
     }
 }

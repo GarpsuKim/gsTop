@@ -765,6 +765,8 @@ fun ClockScreen(
     // 커플 등록 창: [커플] → 커플 등록 을 직접 고를 때만 엶 (앱을 시작할 때 저절로 띄우지 않음)
     val appContext = LocalContext.current
     var userDialog by rememberSaveable { mutableStateOf(false) }
+    // [보내기] (배경화면 전송) 로 보낼 종류: 전용 메뉴의 종이비행기 · [play] → 이미지 → [커플에게 보내기] (사진 1장은 전용 메뉴가 없음)
+    var sendKind by remember { mutableStateOf<BgShare.Kind?>(null) }
     // [모드] → 도움말 / 정보 창 (화면을 돌려도 유지)
     var helpOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -1079,6 +1081,7 @@ fun ClockScreen(
                     settings, onSettingsChange, video, music,
                     incomingWeb = incomingWeb,
                     onIncomingWebConsumed = onIncomingWebConsumed,
+                    onSendImages = { sendKind = BgShare.Kind.Images },
                 )
                 // [🚗 차량 ▾] → 내 차 설정 / 주차 위치 보기
                 if (!inPip) CarMenu()
@@ -1171,7 +1174,6 @@ fun ClockScreen(
 
         // CCTV 침입 탐지: 대기·작동 중 표시 (위쪽 가운데), 탐지 발견 → 화면 가득 큰 글씨 + [침입탐지 종료]
         // [보내기] (배경화면 전송): 지금 동영상 · 음악 · 슬라이드쇼 파일들을 상대 폰으로 (BgShare.kt)
-        var sendKind by remember { mutableStateOf<BgShare.Kind?>(null) }
         panelSource?.let { src ->
             if (videoPanel) VideoControlPanel(src, onSend = { sendKind = if (src === video) BgShare.Kind.Video else BgShare.Kind.Music })
         }
@@ -1179,13 +1181,70 @@ fun ClockScreen(
             settings, onSettingsChange, onClose = { videoPanel = false },
             onSend = { sendKind = BgShare.Kind.Images },
         )
+        // 종이비행기 [보내기]: 먼저 ip주소 · 이메일 중 고르고, [커플] → [커플룩 보내기(ip주소)] · [커플룩 보내기(이메일)] 와 같은 창으로
+        var sendWay by remember { mutableStateOf<String?>(null) } // null = 고르는 중, "ip" · "mail"
+        // 동영상 · 슬라이드쇼 배경일 때는 음악 패널이 안 나오므로, 듣고 있는 음악도 함께 보낼 수 있게 (고르는 창의 체크)
+        var withMusic by remember { mutableStateOf(false) }
         sendKind?.let { kind ->
             val context = LocalContext.current
-            BgShareSendDialog(
-                what = bgShareWhat(context, kind, settings, music),
-                jobs = listOf(bgShareJob(kind, settings, music)),
-                onDismiss = { sendKind = null },
-            )
+            val tracks = music?.tracks.orEmpty().size
+            val canAddMusic = kind != BgShare.Kind.Music && tracks > 0
+            val kinds = listOf(kind) + (if (canAddMusic && withMusic) listOf(BgShare.Kind.Music) else emptyList()) + BgShare.Kind.Look
+            val what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) }
+            val jobs = kinds.map { bgShareJob(it, settings, music) } // + 시계 화면 설정
+            val done = { sendKind = null; sendWay = null; withMusic = false }
+            when (sendWay) {
+                "ip" -> BgShareSendDialog(what = what, jobs = jobs, onDismiss = done)
+                "mail" -> CoupleMailSendDialog(what = what, jobs = jobs, onDismiss = done, onRegister = { done(); userDialog = true })
+                else -> AlertDialog(
+                    onDismissRequest = done,
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                    modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 560.dp),
+                    title = { Text("커플에게 보내기") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text("$what 을(를) 어떻게 보낼까요?", style = MaterialTheme.typography.bodyMedium)
+                            if (canAddMusic) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = withMusic, onCheckedChange = { withMusic = it })
+                                    Text("듣고 있는 음악 ${tracks}곡도 함께 보내기", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            val ipButton: @Composable (Modifier) -> Unit = { m ->
+                                Button(onClick = { sendWay = "ip" }, modifier = m) {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("ip주소로 보내기", maxLines = 1)
+                                }
+                            }
+                            val mailButton: @Composable (Modifier) -> Unit = { m ->
+                                Button(onClick = { sendWay = "mail" }, modifier = m) {
+                                    Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("이메일로 보내기", maxLines = 1)
+                                }
+                            }
+                            // 넓으면 한 줄에 둘, 좁은 세로 화면이면 위아래로 (예전엔 "ip주소 / 로 / 보내기" 3줄로 깨짐)
+                            BoxWithConstraints {
+                                if (maxWidth >= 400.dp) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ipButton(Modifier.weight(1f))
+                                        mailButton(Modifier.weight(1f))
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ipButton(Modifier.fillMaxWidth())
+                                        mailButton(Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = { TextButton(onClick = done) { Text("취소") } },
+                )
+            }
         }
         if (videoPanel && cameraOn) CameraControlPanel(settings, onSettingsChange, onClose = { videoPanel = false })
         if (!inPip) CctvOverlay()
@@ -1628,7 +1687,7 @@ private fun bgShareJob(kind: BgShare.Kind, settings: ClockSettings, music: Music
                 val files = BackgroundStore.files(ctx)
                 val names = BackgroundStore.names(ctx)
                 files.mapIndexed { i, f ->
-                    BgShare.Item(android.net.Uri.fromFile(f), "${names.getOrNull(i)?.ifBlank { null } ?: f.nameWithoutExtension}.jpg")
+                    BgShare.Item(android.net.Uri.fromFile(f), BgShare.nameFor(ctx, android.net.Uri.fromFile(f), names.getOrNull(i)?.ifBlank { null } ?: f.nameWithoutExtension, "jpg"))
                 }
             }
             BgShare.Kind.Video -> videoUris.map { u ->
@@ -1636,15 +1695,17 @@ private fun bgShareJob(kind: BgShare.Kind, settings: ClockSettings, music: Music
                 BgShare.Item(uri, BgShare.nameFor(ctx, uri, queryDisplayName(ctx, uri), "mp4"))
             }
             BgShare.Kind.Music -> tracks.map { t -> BgShare.Item(t.uri, BgShare.nameFor(ctx, t.uri, t.name, "mp3")) }
+            BgShare.Kind.Look -> listOf(ClockLook.item(ctx))
         }
     }
 }
 
 /** 보낼 것 글자: "사진 12장 (슬라이드쇼)" / "동영상 2개" / "음악 3곡". */
 private fun bgShareWhat(context: Context, kind: BgShare.Kind, settings: ClockSettings, music: MusicViewModel?): String = when (kind) {
-    BgShare.Kind.Images -> SlideshowUi.count.let { if (it > 1) "사진 ${it}장 (슬라이드쇼)" else "사진" }
+    BgShare.Kind.Images -> SlideshowUi.count.let { if (it > 1) "사진 ${it}장 (슬라이드쇼)" else "사진 1장" }
     BgShare.Kind.Video -> "동영상 ${settings.videoUris.size}개"
     BgShare.Kind.Music -> "음악 ${music?.tracks.orEmpty().size}곡"
+    BgShare.Kind.Look -> "시계 화면 설정"
 }
 
 /**
@@ -1906,6 +1967,7 @@ private fun CoupleMenu(settings: ClockSettings, music: MusicViewModel?, onCouple
                 R.string.couple_mail_check,
                 Icons.Filled.MarkEmailUnread,
                 if (CoupleMailReceive.checking) stringResource(R.string.couple_mail_checking) else "",
+                oneLine = true, // 메뉴가 이 이름 길이만큼 넓어지게 (예전엔 "커플룩 이메일 즉시 / 받기" 2줄)
             ) {
                 close()
                 CoupleMailReceive.checkNow(context)
@@ -1952,15 +2014,15 @@ private fun CoupleMenu(settings: ClockSettings, music: MusicViewModel?, onCouple
     if (receiveOpen) BgShareReceiveDialog(onDismiss = { receiveOpen = false })
     sendJobs?.let { kinds ->
         BgShareSendDialog(
-            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
-            jobs = kinds.map { bgShareJob(it, settings, music) },
+            what = (kinds + BgShare.Kind.Look).joinToString(" + ") { bgShareWhat(context, it, settings, music) },
+            jobs = (kinds + BgShare.Kind.Look).map { bgShareJob(it, settings, music) }, // + 시계 화면 설정 (맨 나중)
             onDismiss = { sendJobs = null },
         )
     }
     mailJobs?.let { kinds ->
         CoupleMailSendDialog(
-            what = kinds.joinToString(" + ") { bgShareWhat(context, it, settings, music) },
-            jobs = kinds.map { bgShareJob(it, settings, music) },
+            what = (kinds + BgShare.Kind.Look).joinToString(" + ") { bgShareWhat(context, it, settings, music) },
+            jobs = (kinds + BgShare.Kind.Look).map { bgShareJob(it, settings, music) }, // + 시계 화면 설정 (첨부 하나)
             onDismiss = { mailJobs = null },
             onRegister = onCoupleRegister,
         )
@@ -2122,9 +2184,17 @@ private fun ModeMenu(
 
 /** 창을 여는 항목: 아이콘 + 이름 + (오른쪽) 지금 값. */
 @Composable
-private fun ValueMenuItem(@StringRes label: Int, icon: ImageVector, value: String, onClick: () -> Unit) {
+private fun ValueMenuItem(@StringRes label: Int, icon: ImageVector, value: String, oneLine: Boolean = false, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { MenuLabelValue(stringResource(label), value) },
+        text = {
+            if (oneLine && value.isBlank()) {
+                // 줄바꿈 없이 한 줄: 메뉴 너비 (가장 넓은 항목에 맞춤) 가 이 이름 전체 길이로 정해짐
+                // (메뉴 최대 너비 280dp 에 꼭 맞게 글자를 조금 작게: 14 → 13sp)
+                Text(stringResource(label), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), maxLines = 1, softWrap = false)
+            } else {
+                MenuLabelValue(stringResource(label), value.ifBlank { null })
+            }
+        },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
         onClick = onClick,
     )
@@ -2317,6 +2387,7 @@ private fun BackgroundButton(
     music: MusicViewModel?,
     incomingWeb: String? = null,
     onIncomingWebConsumed: () -> Unit = {},
+    onSendImages: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // 배경(카메라·동영상·이미지·인터넷)은 하나만: 하나를 켜면 나머지 셋은 저절로 끔.
@@ -2480,6 +2551,18 @@ private fun BackgroundButton(
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                 )
+                // 지금 사진 (1장 · 슬라이드쇼) 을 커플에게: 사진 1장은 전용 메뉴 (종이비행기) 가 없어서 여기서도
+                if (hasImage) {
+                    DropdownMenuItem(
+                        text = { Text("커플에게 보내기", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        enabled = !BgShare.sending,
+                        onClick = {
+                            close()
+                            onSendImages()
+                        },
+                    )
+                }
                 // 사진 선택 바로 밑: 슬라이드 목록 저장 · 선택 · 탐색 (창은 SlideListDialogHost)
                 SlideListItems(hasImage = hasImage, dialog = slideListDialog, close = close)
                 // 슬라이드쇼 무한 반복 On/Off (사진을 고르기 전에도 정할 수 있게 항상 표시)

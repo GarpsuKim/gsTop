@@ -153,10 +153,19 @@ class MainActivity : ComponentActivity() {
                 }
                 sharedMedia = null
             }
+            // 커플이 보낸 시계 화면 설정을 받음 (ClockLook 이 이미 저장함) → 다시 읽어 바로 바꿈.
+            // 배경 출처 (사진 · 동영상 · 인터넷 · 카메라) 는 받는 설정에 없으므로 저장된 값 그대로, 스크롤은 지금 상태 그대로
+            LaunchedEffect(com.gskim.couplelook.ui.ClockLook.applied) {
+                if (com.gskim.couplelook.ui.ClockLook.applied == 0) return@LaunchedEffect
+                settings = loadClockSettings(context).copy(digitalScroll = settings.digitalScroll)
+            }
             // 다른 앱에서 받은 인터넷 주소 → 주소 창 없이 곧바로 인터넷 배경 (소리 나옴)
             LaunchedEffect(sharedWeb) {
                 val url = sharedWeb ?: return@LaunchedEffect
                 sharedWeb = null
+                // 인터넷 주소 입력 창은 "마지막으로 [열기] 한 주소" 를 먼저 채우므로, 공유받은 주소도 그 기록에 남김
+                // (안 남기면 창을 열었을 때 예전 주소가 나와, 공유받은 주소가 들어오지 않은 것처럼 보임)
+                com.gskim.couplelook.ui.WebUrlMemory.save(context, normalizeWebUrl(url) ?: url)
                 val next = com.gskim.couplelook.ui.exclusiveBackground(
                     settings, settings.copy(webUrl = normalizeWebUrl(url) ?: url), context,
                 )
@@ -714,6 +723,7 @@ class MainActivity : ComponentActivity() {
             com.gskim.couplelook.ui.BgShare.Kind.Music -> music.play(uris)
             com.gskim.couplelook.ui.BgShare.Kind.Video -> receiveVideos(uris)
             com.gskim.couplelook.ui.BgShare.Kind.Images -> sharedMedia = SharedMedia(images = uris, videos = emptyList())
+            com.gskim.couplelook.ui.BgShare.Kind.Look -> Unit // 시계 설정은 받을 때 바로 씀 (ClockLook)
         }
     }
 

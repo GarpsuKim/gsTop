@@ -182,14 +182,24 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     val coupleTailscaleBad = coupleTailscale.isNotEmpty() && !isIpv4(coupleTailscale)
     val canSave = name.isNotBlank() && !emailBad && !coupleEmailBad && !tailscaleBad && !coupleTailscaleBad
 
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
     AlertDialog(
         onDismissRequest = onDismiss,
         // 기본 창은 가로 화면에서 좁아 칸 이름이 두 줄로 접힘 → 화면 폭의 92% (최대 600dp)
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 600.dp),
-        title = { Text(stringResource(R.string.user_title)) },
+        // 가로 화면은 높이가 낮아 칸이 2개쯤밖에 안 보이므로 큰 제목 줄을 빼고 (내용 맨 위에 작은 제목) 내용 칸을 넓게
+        title = if (landscape) null else ({ Text(stringResource(R.string.user_title)) }),
         text = {
+            // 가로 화면: 내용을 85% 크기로 (높이가 낮아 칸이 2개쯤만 보이던 것 → 3~4개)
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    if (landscape) androidx.compose.ui.unit.Density(base.density * 0.85f, base.fontScale) else base,
+            ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (landscape) Text(stringResource(R.string.user_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
                 // ───── 사용자 ─────
                 PartTitle("사용자")
                 OutlinedTextField(
@@ -344,6 +354,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                 // 카카오톡 나에게 보내기 (CCTV 알림 · 디버깅 정보)
                 SectionDivider(Color(0xFFFEE500))
                 KakaoSetup()
+            }
             }
         },
         confirmButton = {
@@ -798,7 +809,7 @@ private fun IpTest(
     val setCouple: (String) -> Unit = { v -> if (v != couple) { status = ""; statusOk = null }; onCouple(v) }
 
     SectionDivider(Color(0xFF66BB6A))
-    PartTitle("ip주소 테스트")
+    PartTitle("사용자와 커플의 ip주소 테스트")
     Note("두 폰이 Tailscale 로 서로 연결되는지 확인합니다: ① 내 주소를 문자로 커플에게 보냄 ② 커플이 문자로 보낸 주소를 넣음 ③ [테스트] (핑)")
 
     // 사용자 Tailscale 주소 (자동 감지)

@@ -115,7 +115,7 @@ fun TelegramSetup(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("텔레그램 연동", style = MaterialTheme.typography.labelLarge)
+        Text("사용자 본인 텔레그램 연동", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(24.dp)) // 제목 뒤 빈 줄 하나
 
         // ① 봇 만들기
@@ -124,12 +124,28 @@ fun TelegramSetup(
             "BotFather(봇을 만들어 주는 텔레그램 공식 계정)에게 /newbot → 봇 이름 → 봇 아이디(끝이 bot)를 차례로 보내면 " +
                 "토큰이 담긴 메시지가 옵니다. 그 메시지를 길게 눌러 복사하세요. (이미 봇이 있으면 /mybots → 봇 → API Token)",
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { open("https://t.me/BotFather") }, Modifier.weight(1f)) { Text("BotFather 열기") }
+        // 좁은 세로 화면에서는 위아래로 (옆으로 두면 "BotFath / er 열기" 처럼 깨지거나 잘림)
+        val botFather: @Composable (Modifier) -> Unit = { m ->
+            OutlinedButton(onClick = { open("https://t.me/BotFather") }, m) { Text("BotFather 열기", maxLines = 1) }
+        }
+        val newbot: @Composable (Modifier) -> Unit = { m ->
             OutlinedButton(onClick = {
                 clipboard.setText(AnnotatedString("/newbot"))
                 Toast.makeText(context, "/newbot 을 복사했습니다", Toast.LENGTH_SHORT).show()
-            }, Modifier.weight(1f)) { Text("/newbot 복사") }
+            }, m) { Text("/newbot 복사", maxLines = 1) }
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 400.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    botFather(Modifier.weight(1f))
+                    newbot(Modifier.weight(1f))
+                }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    botFather(Modifier.fillMaxWidth())
+                    newbot(Modifier.fillMaxWidth())
+                }
+            }
         }
 
         // ② 봇 토큰

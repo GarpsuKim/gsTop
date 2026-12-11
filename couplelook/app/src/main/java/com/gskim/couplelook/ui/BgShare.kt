@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
@@ -89,7 +90,9 @@ object BgShare {
     private const val MUSIC = "bg_music" // 받은 음악 (그 파일을 바로 재생하므로 다음 음악을 받을 때까지 둠)
 
     enum class Kind(val wire: String, val label: String) {
-        Images("images", "사진"), Video("video", "동영상"), Music("music", "음악");
+        Images("images", "사진"), Video("video", "동영상"), Music("music", "음악"),
+        /** 시계 화면 설정 ([ClockLook], 파일 하나): 사진 · 동영상 · 음악과 함께 보내 받는 폰의 시계 화면도 같게. */
+        Look("look", "시계 설정");
 
         companion object {
             fun of(wire: String) = entries.firstOrNull { it.wire == wire }
@@ -115,6 +118,18 @@ object BgShare {
         prefs(context).edit().putBoolean("auto", on).apply()
         enabledState = on
         update(context)
+    }
+
+    /** [커플룩 자동 받기] 창의 [시계 설정 값 동반 업데이트] 스위치 (기본 켬): 켜 두면 커플이 함께 보낸 시계 디자인 설정 ([ClockLook]) 으로 이 폰의 시계 화면도 바꿈. */
+    var lookState by mutableStateOf<Boolean?>(null) // 창 표시용
+        private set
+
+    fun isLookUpdate(context: Context): Boolean =
+        lookState ?: prefs(context).getBoolean("look_update", true).also { lookState = it }
+
+    fun setLookUpdate(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("look_update", on).apply()
+        lookState = on
     }
 
     /** [커플룩 자동 받기] 창 맨 끝 [갤러리 저장] 스위치 (켜 두면 받을 때마다 사진 · 동영상을 갤러리에 저장, 음악은 빼고). */
@@ -183,6 +198,10 @@ object BgShare {
 
     fun lastAddress(context: Context): String = prefs(context).getString("last_ip", "").orEmpty()
     private fun saveLastAddress(context: Context, ip: String) = prefs(context).edit().putString("last_ip", ip).apply()
+
+    /** 마지막으로 보낸 주소의 명칭 ([커플룩 보내기(ip주소)] 창의 [명칭] 칸, 예: 커플 이름). */
+    fun lastName(context: Context): String = prefs(context).getString("last_name", "").orEmpty()
+    fun saveLastName(context: Context, name: String) = prefs(context).edit().putString("last_name", name).apply()
 
     /** 켜져 있으면 수신 서비스를 띄우고, 꺼져 있으면 내림 (앱 시작 · 부팅 · 지킴이에서 부름). */
     fun update(context: Context) {
@@ -288,7 +307,7 @@ object BgShare {
                     if (list.isEmpty()) error("보낼 ${job.kind.label} 파일이 없습니다")
                     toast(app, "${job.kind.label} ${list.size}개를 $target 로 보내는 중…")
                     withContext(Dispatchers.IO) { sendBlocking(app, target, job.kind, list) }
-                    sent += "${job.kind.label} ${list.size}개"
+                    sent += "${job.kind.label} ${list.size}${unit(job.kind)}"
                 }
             }
             sending = false
@@ -381,7 +400,9 @@ object BgShare {
         } else {
             runCatching { MimeTypeMap.getSingleton().getExtensionFromMimeType(context.contentResolver.getType(uri)) }.getOrNull()
         } ?: fallbackExt
-        val base = display.ifBlank { "file" }.substringBeforeLast(".$ext")
+        // 이름에 확장자가 이미 (여러 번) 붙어 있어도 하나만: "빨강.jpg.jpg" → "빨강.jpg"
+        var base = display.ifBlank { "file" }
+        while (base.endsWith(".$ext", ignoreCase = true) && base.length > ext.length + 1) base = base.dropLast(ext.length + 1)
         return "$base.$ext"
     }
 
@@ -396,6 +417,7 @@ object BgShare {
             Kind.Images -> images
             Kind.Video -> videos
             Kind.Music -> music
+            Kind.Look -> emptyList()
         }
         val isEmpty get() = images.isEmpty() && videos.isEmpty() && music.isEmpty()
     }
@@ -463,6 +485,7 @@ object BgShare {
         Kind.Images -> "장"
         Kind.Video -> "개"
         Kind.Music -> "곡"
+        Kind.Look -> "개"
     }
 
     /** (종류, 저장한 수, 실패한 수) 목록. 받기와 같은 자물쇠 → 저장하는 동안 새로 받아 파일이 바뀌지 않음. */
@@ -477,6 +500,7 @@ object BgShare {
                 Kind.Images -> Triple(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_PICTURES, "image/jpeg")
                 Kind.Video -> Triple(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_MOVIES, "video/mp4")
                 Kind.Music -> Triple(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_MUSIC, "audio/mpeg")
+                Kind.Look -> return@map Triple(kind, 0, 0) // 시계 설정은 갤러리에 넣지 않음
             }
             var ok = 0
             files.forEach { f ->
@@ -553,6 +577,13 @@ object BgShare {
                     f.outputStream().buffered(64 * 1024).use { o -> copyExactly(input, o, size) }
                     files += f
                 }
+                if (kind == Kind.Look) {
+                    // 시계 설정: 받은 폴더에 두지 않고 바로 이 폰의 시계 설정에 씀
+                    applyLook(context, sender, stage, files)
+                    out.writeUTF("OK")
+                    out.flush()
+                    return
+                }
                 val placed = place(context, kind, stage, files)
                 out.writeUTF("OK")
                 out.flush()
@@ -598,9 +629,25 @@ object BgShare {
      */
     @Synchronized
     fun acceptFiles(context: Context, kind: Kind, sender: String, stage: File, files: List<File>) {
+        if (kind == Kind.Look) return applyLook(context, sender, stage, files)
         val placed = place(context, kind, stage, files)
         Log.i(TAG, "이메일로 받음: ${kind.label} ${placed.size}개 ← $sender")
         afterReceived(context, kind, sender, placed)
+    }
+
+    /** 받은 시계 설정 파일 → 이 폰의 시계 설정 ([ClockLook]). 화면이 떠 있으면 바로 바뀜, 아니면 다음에 앱을 열 때. */
+    private fun applyLook(context: Context, sender: String, stage: File, files: List<File>) {
+        try {
+            if (!isLookUpdate(context)) {
+                Log.i(TAG, "시계 설정 받음 ← $sender: [시계 설정 값 동반 업데이트] 꺼짐 → 바꾸지 않음")
+                return
+            }
+            val n = ClockLook.applyFile(context, files.first())
+            Log.i(TAG, "시계 설정 받음: ${n}개 ← $sender")
+            toast(context, "$sender 에게서 시계 화면 설정을 받아 바꿨습니다")
+        } finally {
+            stage.deleteRecursively()
+        }
     }
 
     // 앱이 떠 있지 않을 때 받은 것 (다음에 앱을 열면 틈). 프로세스가 살아 있는 동안만 기억하면 부족하므로 파일로도 남김.
@@ -655,7 +702,7 @@ object BgShare {
         val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("배경화면을 받았습니다")
-            .setContentText("${r.from} 에게서 ${r.kind.label} ${r.files.size}개 · 누르면 바로 틀기")
+            .setContentText("${r.from} 에게서 ${r.kind.label} ${r.files.size}${unit(r.kind)} · 누르면 바로 틀기")
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
@@ -744,9 +791,13 @@ class BgShareService : Service() {
 fun BgShareReceiveDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var on by remember { mutableStateOf(BgShare.isEnabled(context)) }
-    val allowed = BgShare.allowedState ?: BgShare.allowed(context)
-    // 받을 주소 기본값 = [커플 등록] 의 커플 Tailscale 주소 (아직 등록하지 않았으면 칸에 미리 채움 → [등록] 만 누르면 됨)
+    // 받을 주소 기본값 = 커플의 ip주소 ([커플 등록] → [사용자와 커플의 ip주소 테스트] 의 커플 Tailscale 주소):
+    // 받을 주소가 하나도 없으면 창을 열 때 바로 등록 (사용자가 [수정] · [삭제] 로 바꿀 수 있음)
     val coupleTailscale = remember { com.gskim.couplelook.UserStore.load(context).coupleTailscale }
+    remember {
+        if (BgShare.allowed(context).isEmpty() && com.gskim.couplelook.isIpv4(coupleTailscale)) BgShare.addAllowed(context, coupleTailscale)
+    }
+    val allowed = BgShare.allowedState ?: BgShare.allowed(context)
     var input by remember { mutableStateOf(if (coupleTailscale.isNotBlank() && coupleTailscale !in allowed) coupleTailscale else "") }
     var bad by remember { mutableStateOf(false) }
     val addresses by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { BgShare.myAddresses() } }
@@ -782,7 +833,16 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                 }
                 allowed.forEach { ip ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(ip, modifier = Modifier.weight(1f))
+                        Text(
+                            ip + if (ip == coupleTailscale) "  (커플의 ip주소)" else "",
+                            modifier = Modifier.weight(1f),
+                        )
+                        // 수정: 아래 칸으로 옮겨 고친 뒤 [등록]
+                        TextButton(onClick = {
+                            BgShare.removeAllowed(context, ip)
+                            input = ip
+                            bad = false
+                        }) { Text("수정") }
                         TextButton(onClick = { BgShare.removeAllowed(context, ip) }) { Text("삭제") }
                     }
                 }
@@ -793,17 +853,18 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                     value = input,
                     bad = bad || (input.isNotEmpty() && !complete && input.count { it == '.' } == 3 && input.split('.').all { it.isNotEmpty() }),
                     badText = "IP 주소 형식이 아닙니다: 네 칸 모두 0~255 (예: 100.101.102.103)",
-                    trailing = {
-                        TextButton(enabled = complete, onClick = {
-                            if (BgShare.addAllowed(context, input)) input = "" else bad = true
-                        }) { Text("등록") }
-                    },
                 ) { input = it; bad = false }
+                // [등록] 은 칸 아래 줄에 넓게 (칸 옆에 두면 세로 화면에서 네 칸이 좁아짐)
+                OutlinedButton(
+                    enabled = complete,
+                    onClick = { if (BgShare.addAllowed(context, input)) input = "" else bad = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) { Text("등록") }
                 Text(
                     if (coupleTailscale.isNotBlank()) {
-                        "기본값: 커플의 Tailscale 주소 $coupleTailscale ([커플] → [커플 등록])"
+                        "기본값: 커플의 ip주소 $coupleTailscale ([커플 등록] → [사용자와 커플의 ip주소 테스트]). [수정] 으로 고치거나 다른 주소를 더 등록할 수 있습니다."
                     } else {
-                        "[커플] → [커플 등록] 에 커플의 Tailscale 주소를 넣으면 여기에 기본값으로 채워집니다."
+                        "[커플 등록] → [사용자와 커플의 ip주소 테스트] 에 커플의 ip주소를 넣으면 여기에 기본값으로 등록됩니다."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 2.dp),
@@ -855,7 +916,7 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                 }
                 Text(
                     "동영상 첨부는 수십 MB 일 수 있어, 켜 두면 15분 자동 확인은 모바일 데이터로는 받지 않습니다 " +
-                        "([지금 확인] · [커플] → [이메일 확인] 은 바로 받음).",
+                        "([지금 확인] · [커플] → [커플룩 이메일 즉시 받기] 은 바로 받음).",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -868,6 +929,19 @@ fun BgShareReceiveDialog(onDismiss: () -> Unit) {
                         Text(if (CoupleMailReceive.checking) "확인 중…" else "지금 확인")
                     }
                 }
+
+                // 시계 설정 값 동반 업데이트 On/Off (갤러리 저장 앞)
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("시계 설정 값 동반 업데이트", modifier = Modifier.weight(1f))
+                    Switch(checked = BgShare.isLookUpdate(context), onCheckedChange = { BgShare.setLookUpdate(context, it) })
+                }
+                Text(
+                    "켜 두면 커플이 사진 · 동영상 · 음악과 함께 보내온 시계 디자인 설정 값 (아나로그 · 디지탈 모드, 테마 · 애니메이션 · 글자 등) 으로 " +
+                        "이 폰의 시계 화면도 함께 바꿉니다 (ip주소 · 이메일 모두). 끄면 배경 · 음악만 받고 시계 화면은 그대로 둡니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
 
                 // 맨 끝: 갤러리 저장 On/Off (예전 [커플] → [갤러리 저장] 창 대신)
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -905,17 +979,42 @@ fun BgShareSendDialog(kind: BgShare.Kind, what: String, items: suspend (Context)
 @Composable
 fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    // 마지막으로 보낸 주소, 없으면 [커플 등록] 의 커플 Tailscale 주소
-    var address by remember {
-        mutableStateOf(BgShare.lastAddress(context).ifBlank { com.gskim.couplelook.UserStore.load(context).coupleTailscale })
+    // 기본값: 직전에 마지막으로 보낸 (명칭, 주소). 없으면 커플 이름과 커플의 ip주소 ([커플 등록])
+    val user = remember { com.gskim.couplelook.UserStore.load(context) }
+    val lastAddress = remember { BgShare.lastAddress(context) }
+    var address by remember { mutableStateOf(lastAddress.ifBlank { user.coupleTailscale }) }
+    var name by remember {
+        mutableStateOf(
+            when {
+                lastAddress.isBlank() -> user.coupleName
+                BgShare.lastName(context).isNotBlank() -> BgShare.lastName(context)
+                lastAddress == user.coupleTailscale -> user.coupleName // 명칭을 저장하기 전에 보낸 것
+                else -> ""
+            },
+        )
     }
     val valid = address.trim().let { it.isNotEmpty() && !it.contains(' ') }
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 가로 화면에서도 명칭 · 주소가 한눈에 보이게 넓게 (커플 등록 창과 같은 너비)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 600.dp),
         title = { Text("배경화면 전송") },
         text = {
-            Column {
-                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플] → [커플룩 자동 받기] 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    if (lastAddress.isNotBlank()) "기본값: 직전에 보낸 곳" else "기본값: 커플 (직전에 보낸 곳 없음)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("명칭") },
+                    placeholder = { Text("예: 커플 이름") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
@@ -925,10 +1024,12 @@ fun BgShareSendDialog(what: String, jobs: List<BgShare.Job>, onDismiss: () -> Un
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
+                Text("$what 을(를) 파일째 상대 폰으로 보냅니다. 상대 폰은 [커플] → [커플룩 자동 받기] 가 켜져 있고, 받을 주소에 이 폰의 주소가 등록되어 있어야 합니다.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
             TextButton(enabled = valid && !BgShare.sending, onClick = {
+                BgShare.saveLastName(context, name.trim())
                 onDismiss()
                 BgShare.sendAll(context, address, jobs)
             }) { Text("보내기") }
@@ -948,6 +1049,9 @@ fun TailscaleInstallDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 가로 화면에서 좁아 몇 줄밖에 안 보이던 것 → 넓게
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 640.dp),
         title = { Text("TailScale 설치") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

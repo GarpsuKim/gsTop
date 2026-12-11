@@ -180,7 +180,7 @@
     <string name="couple_group_menu">커플</string>
     <string name="bg_share_auto">커플룩 자동 받기</string>
     <string name="couple_receive">커플룩 자동 받기</string>
-    <string name="couple_mail_check">이메일 확인</string>
+    <string name="couple_mail_check">커플룩 이메일 즉시 받기</string>
     <string name="couple_mail_checking">확인 중…</string>
     <string name="couple_send">커플룩 보내기(ip주소)</string>
     <string name="couple_send_mail">커플룩 보내기(이메일)</string>

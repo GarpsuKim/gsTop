@@ -86,8 +86,14 @@ object CoupleNotice {
  * [link] = (보일 글자, 주소): 있으면 글 아래에 누르면 브라우저로 여는 주소 줄.
  */
 @Composable
-internal fun NoticeDialog(text: String, link: Pair<String, String>? = null, onOk: () -> Unit) {
+internal fun NoticeDialog(text0: String, link: Pair<String, String>? = null, onOk: () -> Unit) {
+    // 이메일 주소는 줄바꿈 금지 문자로 이어서 "garpsu@nate / .com" 처럼 중간에서 끊기지 않게 (모든 안내 창 공통)
+    val text = androidx.compose.runtime.remember(text0) {
+        Regex("""[\w.+-]+@[\w-]+(\.[\w-]+)+""").replace(text0) { m -> m.value.toList().joinToString("\u2060") }
+    }
     val context = LocalContext.current
+    // 좁은 세로 화면: 창을 조금 넓게 · 여백과 글자를 조금 작게 (이메일 주소가 한 줄에 들어가게)
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 480
     run {
         Dialog(
             onDismissRequest = { }, // [확인] 으로만 닫힘
@@ -101,14 +107,14 @@ internal fun NoticeDialog(text: String, link: Pair<String, String>? = null, onOk
                 shape = MaterialTheme.shapes.extraLarge,
                 tonalElevation = 6.dp,
                 modifier = Modifier
-                    .fillMaxWidth(0.85f)
+                    .fillMaxWidth(if (narrow) 0.94f else 0.85f)
                     .widthIn(max = 720.dp)
                     .heightIn(min = 260.dp),
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                    modifier = Modifier.padding(horizontal = if (narrow) 18.dp else 28.dp, vertical = 24.dp),
                 ) {
                     Icon(
                         Icons.Filled.Favorite,
@@ -126,8 +132,8 @@ internal fun NoticeDialog(text: String, link: Pair<String, String>? = null, onOk
                     ) {
                         Text(
                             text,
-                            fontSize = 22.sp,
-                            lineHeight = 32.sp,
+                            fontSize = if (narrow) 20.sp else 22.sp,
+                            lineHeight = if (narrow) 29.sp else 32.sp,
                             // 한글도 낱말 (띄어쓰기) 단위로 줄을 바꿈 ("님에 / 게" 처럼 낱말 중간에서 끊기지 않게)
                             style = LocalTextStyle.current.copy(lineBreak = LineBreak.Paragraph.copy(wordBreak = LineBreak.WordBreak.Phrase)),
                             textAlign = TextAlign.Center,

@@ -140,14 +140,17 @@ fun BoxScope.SlideshowControlPanel(
             sendButton()
         }
     } else {
+        // 세로: 효과 · 넘김 초가 잘리지 않게 (예전엔 "무작위" 가 "무작" 으로) 버튼은 제목 줄로, 효과 · 초는 아래 줄에 넓게
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().then(panel)) {
-            titleText(Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { effectPick() }
-                Box(Modifier.weight(1f)) { intervalPick() }
+                titleText(Modifier.weight(1f))
                 repeatButton()
                 recordButton()
                 sendButton()
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { effectPick() }
+                Box(Modifier.weight(1f)) { intervalPick() }
             }
         }
     }

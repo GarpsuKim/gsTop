@@ -242,7 +242,8 @@ fun WebDialogHost(
 
     if (open) {
         // 미리 채울 주소: 공유받은 주소 → 마지막으로 [열기] 한 주소 → 지금 주소 → 클립보드 순
-        var input by remember(shared) {
+        // url 도 키: 창이 열린 채 [브라우저에서 주소 가져오기] → 공유로 주소가 오면 (배경 주소가 바뀜) 칸도 새 주소로
+        var input by remember(shared, url) {
             mutableStateOf(
                 shared ?: WebUrlMemory.load(context).ifBlank { url }.ifBlank { clipboardWebUrl(context).orEmpty() },
             )
