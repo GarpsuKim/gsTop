@@ -10,7 +10,7 @@
 앱이 떠 있는 동안에는 화면이 꺼지지 않습니다.
 
 - 언어: Kotlin + Jetpack Compose (Material 3), 도움말 표시에 commonmark-java
-- 최소 Android 8.0 (API 26), 대상 API 34
+- 최소 Android 8.0 (API 26), 대상 API 36 (Android 16)
 - 앱 ID: 배포용 릴리스 `com.jwsft.couplelook`, 개발용 디버그 `com.jwsft.couplelook.debug` (텔레그램 빌드는 `com.jwsft.couplelook.kja.debug`). 코드 위치(namespace)는 `com.jwsft.couplelook`
 
 ---
@@ -20,8 +20,7 @@
 **바로 다운로드 (항상 최신 버전):** https://github.com/jwsft/couplelook/releases/latest/download/couplelook.apk
 
 1. 폰에서 위 링크를 눌러 `couplelook.apk` 를 받습니다.
-   버전별 설명을 보고 받으려면 **[CoupleLook 릴리스 목록](https://github.com/jwsft/couplelook/releases)** 에서 `couplelook-날짜.apk` 를 받아도 됩니다.
-   (아직 배포한 릴리스가 없습니다. 첫 릴리스를 올리면 위 링크가 열립니다.)
+   버전별 설명을 보고 받으려면 **[CoupleLook 릴리스 목록](https://github.com/jwsft/couplelook/releases)** 에서 그 버전의 `couplelook.apk` 를 받아도 됩니다.
 2. 받은 파일을 열고, "출처를 알 수 없는 앱 설치" 를 허용합니다.
 3. Play 프로텍트가 "알 수 없는 앱" 경고를 띄우면 **그래도 설치** 를 누릅니다.
 
@@ -94,7 +93,7 @@
 | 초기화 | 확인 후 모든 설정을 처음 상태로 (배경 사진도 삭제) |
 | 설정 백업 · 복원 | 모든 설정(시계 화면, 시보, 약 먹을 시간, 시간표, 기념일, 자동 기능, 차량 연결, CCTV, 일정표(네이버·구글·카카오·아웃룩·폰 캘린더)의 알림·자동 동기화, 커플 등록, 고정한 앱, 위젯 색)을 **일반 텍스트 파일 하나**(UTF-8, 예: `CoupleLook설정_20261130_2215.txt`)로 저장 / 그 파일로 되돌림. **[백업 파일 만들기]** = 시스템 파일 창에서 저장할 곳(다운로드·내 파일·구글 드라이브 …)과 이름을 고름. **[백업 파일에서 복원]** = 파일을 고르면 확인 창 (만든 때·설정 수·비밀번호 포함 여부) → [복원] = 설정을 파일의 값으로 바꾸고 알람·감시를 다시 맞춘 뒤 앱을 다시 시작. ☐ **네이버 비밀번호 · 구글·카카오·아웃룩 일정 주소 · 텔레그램 봇 토큰 · CCTV 종료 암호도 넣기** (기본 꺼짐: 파일을 열면 그대로 보이므로. 넣지 않은 파일로 복원하면 지금 비밀번호·주소를 그대로 둠). 들어가지 않는 것: 배경 사진·동영상 파일, 받아 둔 일정 (복원한 뒤 다시 동기화), 마지막 주차 기록·차 연결 상태, CCTV 감시 중 상태, 카카오톡 로그인 (복원 뒤 다시 로그인). 파일 모양: `[clock_prefs]` 같은 묶음 아래 한 줄에 설정 하나 `이름 = 종류:값` (s 글자, i 정수, l 긴 정수, f 소수, b 참/거짓, set 글자 묶음), `#` 줄은 설명 → 메모장으로 열어 보고 고칠 수 있음 |
 | 도움말 | 이 설명서 (앱에 들어 있는 README 의 사용자용 부분). 목차 링크로 이동, 두 손가락으로 확대 |
-| 정보 | 버전(빌드 날짜 + git 커밋), 빌드 시각, 앱 ID, 기기, 홈 화면 폴더 읽기 결과, GitHub 링크, 사용한 오픈소스 (AndroidX·Compose·Material 3, Media3 ExoPlayer, commonmark-java, 카카오 SDK). |
+| 정보 | 버전(빌드 날짜 + git 커밋), 빌드 시각, 앱 ID, 기기, 홈 화면 폴더 읽기 결과, 사용한 오픈소스 (AndroidX·Compose·Material 3, Media3 ExoPlayer, commonmark-java, 카카오 SDK). 맨 아래 링크: **앱 개선사항** couplelookapp@gmail.com (누르면 메일 앱), **홈페이지** jwsft.github.io, **커플룩 앱 개인정보 처리 방침** jwsft.github.io/privacy.html (누르면 브라우저) |
 | 배터리 | (맨 마지막) 배터리 설정 창 (메뉴에 지금 상태: "87% 충전 중" / "100% 충전 완료" / "80% 충전 멈춤" (충전기는 꽂혀 있지만 폰의 배터리 보호 기능 등으로 충전하지 않음) / "87%" (충전기 없음)). **화면에 표시**: 끔 / 충전 중일 때만 (기본) / 항상 — 버튼을 숨긴 시계 화면 오른쪽 위에 "⚡ 87%" + 충전 수준 막대 (설정 창에도 큰 막대). **충전 완료 알림**: 끔 / 80% (기본) / 90% / 100% — 삼성 배터리 보호(80%에서 충전 멈춤)를 켠 폰은 100% 에 닿지 않으므로 기본 80%. **충전기 빠짐 알림**: 켜짐 (기본). **배터리 부족 알림**: 끔 / 15% / 20% (기본) / 30% 이하. 알림은 화면 위쪽에 뜨고 알림음이 한 번 납니다. **저절로 사라지지 않고**, 누르거나 충전기 상태가 바뀔 때 닫힘 (충전 완료 → 충전기를 빼면, 충전기 빠짐·배터리 부족 → 충전기를 꽂으면). 앱을 켤 때의 상태로는 알리지 않음. **충전기를 꽂으면** 삼성 배터리 화면(안 되면 표준 "배터리 사용량")을 열어 충전 상태를 보여 주고 **10초 뒤 시계 화면으로 복귀** (그 전에 스스로 돌아오면 그대로, 앱을 켤 때 이미 꽂혀 있으면 하지 않음). 창 아래 **[배터리 설정]** = 폰 설정의 배터리 화면 (삼성 배터리 → 표준 "배터리 사용량" 순, 이때는 시계가 저절로 돌아오지 않음) |
 
 ### 💑 커플 ▾ (왼쪽 위, [모드 ▾] 다음 2번째)
@@ -476,6 +475,7 @@ app/src/main/java/com/jwsft/couplelook/
     ├── FlipPause.kt          폰을 뒤집으면 음악·백색 소음 끄고 앱을 백그라운드로 보냄
     ├── ShakeFlash.kt         폰을 세게 흔들면 손전등 켜기 (메뉴에 없음)
     ├── SlideLists.kt         슬라이드 목록 저장 · 선택 · 탐색 ([이미지] 메뉴)
+    ├── CoupleNotice.kt       [커플] 메뉴 일의 안내 · 오류 메시지: 화면 가운데 큰 창 ([확인] 으로 닫힘), 앱이 화면에 없으면 토스트
     ├── BgShare.kt            배경화면 주고받기 (자동 수신 서비스 · 보내기 (여러 종류 차례로) · 받은 것 처리 (IP · 이메일 공통) · 갤러리 저장 · [커플룩 자동 받기] 창 · TailScale 설치 안내)
     ├── ClockLook.kt          커플룩으로 함께 주고받는 시계 화면 설정 (clock_prefs → JSON 파일 → 받는 폰에 씀)
     ├── CoupleMail.kt         [커플룩 보내기(이메일)]: 배경 파일을 커플 이메일로 첨부 (커플 암호 서명) + 확인 창 + 보낸 뒤 문자 앱
@@ -513,6 +513,7 @@ app/src/main/java/com/jwsft/couplelook/
     ├── HelpAbout.kt          [도움말] (README → HTML, WebView) / [정보] 창
     ├── BackupDialog.kt       [설정 백업 · 복원] 창 (텍스트 파일 만들기 / 파일에서 복원 + 확인 창)
     ├── SplitDivider.kt       화면 분할 구분선 (끌기·두 번 누르기)
+    ├── SafeDialogs.kt        앱의 모든 창 (AlertDialog · Dialog) 이 상태 표시줄 · 내비게이션 바와 겹치지 않게 (Android 15+ 끝까지 그리기 대응)
     └── theme/Theme.kt
 ```
 
@@ -522,7 +523,7 @@ app/src/main/java/com/jwsft/couplelook/
 
 ## 빌드 · 설치
 
-Android Studio 없이 명령줄로 빌드합니다. (Android SDK: `C:\Android\sdk`, compileSdk 34)
+Android Studio 없이 명령줄로 빌드합니다. (Android SDK: `C:\Android\sdk`, compileSdk 36 · targetSdk 36, Android Gradle Plugin 8.11.1)
 
 | 파일 | 용도 |
 |---|---|
