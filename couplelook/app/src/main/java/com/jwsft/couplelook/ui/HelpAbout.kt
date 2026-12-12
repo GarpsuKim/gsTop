@@ -330,6 +330,10 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 AboutLink("커플룩 앱 개인정보 처리 방침", PRIVACY_URL.removePrefix("https://"), stacked = true) {
                     openBrowser(context, Uri.parse(PRIVACY_URL))
                 }
+                // 맨 마지막: 최신 버전 APK 받기 (GitHub 릴리스 고정 주소, 누르면 브라우저가 내려받음). 길어서 "/" 에서만 줄바꿈
+                AboutLink("최신 버전 업데이트", LATEST_APK_URL.removePrefix("https://"), stacked = true, breakAtSlash = true) {
+                    openBrowser(context, Uri.parse(LATEST_APK_URL))
+                }
             }
         },
         confirmButton = {
@@ -343,17 +347,26 @@ private val AboutLabelWidth = 84.dp
 private const val FEEDBACK_EMAIL = "couplelookapp@gmail.com"
 private const val HOMEPAGE_URL = "https://jwsft.github.io"
 private const val PRIVACY_URL = "https://jwsft.github.io/privacy.html"
+private const val LATEST_APK_URL = "https://github.com/jwsft/couplelook/releases/latest/download/couplelook.apk"
 
 /** [정보] 창의 링크 줄: 이름표 + 밑줄 친 파란 글자 (누르면 [onClick]). */
 @Composable
-private fun AboutLink(label: String, value: String, stacked: Boolean = false, onClick: () -> Unit) {
+private fun AboutLink(
+    label: String,
+    value: String,
+    stacked: Boolean = false,
+    breakAtSlash: Boolean = false,
+    onClick: () -> Unit,
+) {
     val name: @Composable (Modifier) -> Unit = { m ->
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = m)
     }
     val link: @Composable (Float) -> Unit = { scale ->
         val body = MaterialTheme.typography.bodyMedium
         Text(
-            value.toList().joinToString("\u2060"), // 주소 중간에서 줄이 꺾이지 않게 (화면에만, 여는 주소는 [onClick])
+            // 주소 중간에서 줄이 꺾이지 않게 (화면에만, 여는 주소는 [onClick]). 아주 긴 주소는 "/" 뒤에서만 꺾임
+            if (breakAtSlash) value.split("/").joinToString("/\u200B") { it.toList().joinToString("\u2060") }
+            else value.toList().joinToString("\u2060"),
             style = body.copy(textDecoration = TextDecoration.Underline, fontSize = body.fontSize * scale),
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable(onClick = onClick),
