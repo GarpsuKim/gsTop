@@ -68,7 +68,6 @@ import org.commonmark.renderer.html.AttributeProvider
 import org.commonmark.renderer.html.HtmlRenderer
 
 /** 소스 저장소 (GitHub). [정보] 창에 링크로. */
-private const val GITHUB_URL = "https://github.com/GarpsuKim/gsTop/tree/main/couplelook"
 
 /** 도움말에서 보여 줄 README 의 끝: 이 제목부터는 개발자용 (소스 구성, 빌드·설치, 권한). */
 private const val README_USER_END = "\n## 소스 구성"
@@ -295,20 +294,6 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         else -> stringResource(R.string.about_home_folders_count, n)
                     },
                 )
-                Row {
-                    Text(
-                        stringResource(R.string.about_source),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(AboutLabelWidth),
-                    )
-                    Text(
-                        "GitHub gsTop/couplelook",
-                        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { openBrowser(context, Uri.parse(GITHUB_URL)) },
-                    )
-                }
                 Spacer(Modifier.size(4.dp))
                 Text(
                     stringResource(R.string.about_open_source),
@@ -330,10 +315,6 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 AboutLink("커플룩 앱 개인정보 처리 방침", PRIVACY_URL.removePrefix("https://"), stacked = true) {
                     openBrowser(context, Uri.parse(PRIVACY_URL))
                 }
-                // 맨 마지막: 최신 버전 APK 받기 (GitHub 릴리스 고정 주소, 누르면 브라우저가 내려받음). 길어서 "/" 에서만 줄바꿈
-                AboutLink("최신 버전 업데이트", LATEST_APK_URL.removePrefix("https://"), stacked = true, breakAtSlash = true) {
-                    openBrowser(context, Uri.parse(LATEST_APK_URL))
-                }
             }
         },
         confirmButton = {
@@ -347,7 +328,6 @@ private val AboutLabelWidth = 84.dp
 private const val FEEDBACK_EMAIL = "couplelookapp@gmail.com"
 private const val HOMEPAGE_URL = "https://jwsft.github.io"
 private const val PRIVACY_URL = "https://jwsft.github.io/privacy.html"
-private const val LATEST_APK_URL = "https://github.com/jwsft/couplelook/releases/latest/download/couplelook.apk"
 
 /** [정보] 창의 링크 줄: 이름표 + 밑줄 친 파란 글자 (누르면 [onClick]). */
 @Composable

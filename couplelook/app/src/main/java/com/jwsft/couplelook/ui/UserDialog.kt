@@ -126,6 +126,7 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
     var emailPassword by rememberSaveable { mutableStateOf(saved.emailPassword) }
     var tailscale by rememberSaveable { mutableStateOf(saved.tailscale) }
     var coupleName by rememberSaveable { mutableStateOf(saved.coupleName) }
+    var confirmUnlink by remember { mutableStateOf(false) }
     var coupleNumber by rememberSaveable { mutableStateOf(saved.coupleNumber) }
     var coupleEmail by rememberSaveable { mutableStateOf(saved.coupleEmail) }
     var coupleEmailServer by rememberSaveable { mutableStateOf(saved.coupleEmailServer?.name.orEmpty()) }
@@ -344,6 +345,13 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
                     },
                 )
 
+                // [커플 해제]: 이 폰의 커플 정보만 지움 (커플 정보가 있을 때만)
+                if (coupleName.isNotBlank() || coupleNumber.isNotBlank() || coupleEmail.isNotBlank() || coupleTailscale.isNotBlank()) {
+                    OutlinedButton(onClick = { confirmUnlink = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("커플 해제 (이 폰의 커플 정보 삭제)", color = Color(0xFFE53935))
+                    }
+                }
+
                 // 텔레그램 연동: 봇 만들기 · 토큰 · 대화방 연결(자동) · 디버깅 정보 전송 · 시험 전송
                 SectionDivider(Color(0xFF29B6F6))
                 TelegramSetup(
@@ -390,6 +398,29 @@ fun UserRegisterDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
+    if (confirmUnlink) {
+        AlertDialog(
+            onDismissRequest = { confirmUnlink = false },
+            title = { Text("커플을 해제할까요?") },
+            text = {
+                Text(
+                    "이 폰에 저장된 커플 정보 (이름 · 전화번호 · 이메일 · Tailscale 주소 · 커플 암호) 를 지우고, " +
+                        "커플룩 자동 받기 · 이메일로 받기도 끕니다.\n\n" +
+                        "이미 커플에게 보낸 사진 · 동영상 · 음악은 상대방 폰 (갤러리 · 메일함) 에 남으며, 상대방이 직접 지워야 합니다.",
+                    modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    UserStore.clearCouple(context)
+                    confirmUnlink = false
+                    Toast.makeText(context, "커플 정보를 지웠습니다", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                }) { Text("해제하고 삭제", color = Color(0xFFE53935)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmUnlink = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 }
 
 /** "사용자" · "커플" 영역 제목. */

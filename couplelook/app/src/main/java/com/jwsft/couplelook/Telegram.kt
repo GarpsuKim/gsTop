@@ -41,7 +41,7 @@ object Telegram {
     fun load(context: Context): Settings {
         val p = prefs(context)
         return Settings(
-            p.getString(KEY_TOKEN, "").orEmpty(),
+            Secrets.dec(p.getString(KEY_TOKEN, "")),
             p.getString(KEY_CHAT, "").orEmpty(),
             p.getBoolean(KEY_DEBUG, false),
         )
@@ -50,7 +50,7 @@ object Telegram {
     /** 봇 토큰 + 대화방 번호(chat_id) 저장. 대화방을 비워 두면 보낼 때 getUpdates 로 찾아 채움. */
     fun save(context: Context, token: String, chatId: String, debug: Boolean) {
         prefs(context).edit {
-            putString(KEY_TOKEN, token.trim())
+            putString(KEY_TOKEN, Secrets.enc(token.trim()))
             putString(KEY_CHAT, chatId.trim())
             putBoolean(KEY_DEBUG, debug)
         }
@@ -216,7 +216,7 @@ object Telegram {
         }
         found?.let { (id, _) ->
             prefs(context).edit {
-                putString(KEY_TOKEN, token)
+                putString(KEY_TOKEN, Secrets.enc(token))
                 putString(KEY_CHAT, id)
             }
             runCatching {

@@ -344,7 +344,6 @@
     <string name="about_home_folders">홈 폴더</string>
     <string name="about_home_folders_count">%1$d개 읽음 (화면 분할 앱 목록)</string>
     <string name="about_home_folders_none">읽을 수 없음 (삼성 홈이 아니거나 폴더 없음)</string>
-    <string name="about_source">소스</string>
     <string name="about_open_source">사용한 오픈소스</string>
     <string name="app_pin_hint">앱을 길게 누르면 위에 고정됩니다</string>
     <string name="app_pinned">위에 고정했습니다</string>

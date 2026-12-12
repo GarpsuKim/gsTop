@@ -196,6 +196,13 @@ object BgShare {
         return a.hostAddress.orEmpty().substringBefore('%')
     }
 
+    /** [커플 해제]: 자동 받기 끔 · 받을 주소 목록 · 마지막 보낸 곳 지움. */
+    fun forgetCouple(context: Context) {
+        saveAllowed(context, emptyList())
+        prefs(context).edit().remove("last_ip").remove("last_name").apply()
+        setEnabled(context, false)
+    }
+
     fun lastAddress(context: Context): String = prefs(context).getString("last_ip", "").orEmpty()
     private fun saveLastAddress(context: Context, ip: String) = prefs(context).edit().putString("last_ip", ip).apply()
 

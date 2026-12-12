@@ -1283,6 +1283,15 @@ fun ClockScreen(
         // 설정 백업 · 복원 창 ([모드] → 설정 백업 · 복원)
         if (backupOpen && !inPip) BackupDialog(onDismiss = { backupOpen = false })
         // 약 먹는 시간 관리 창 ([시보·알람] → 약 먹을 시간, 또는 30분 지남 알림을 눌러서)
+        // 업데이트 전부터 약 먹을 시간을 쓰던 사람: 민감정보 동의가 없으면 알람이 멈추므로, 앱을 열 때 동의 창을 한 번 띄움
+        val ctxForMed = LocalContext.current
+        LaunchedEffect(Unit) {
+            val c = ctxForMed.applicationContext
+            val need = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.jwsft.couplelook.chime.MedStore.load(c).active && !com.jwsft.couplelook.chime.MedStore.consented(c)
+            }
+            if (need) MedicineUi.open = true
+        }
         if (MedicineUi.open && !inPip) MedicineDialog(onDismiss = { MedicineUi.open = false })
         // 약 먹을 시간 30분 지남 팝업: [확인] 을 눌러야만 닫힘 (축소 화면에서는 기다렸다가 돌아오면 띄움)
         if (!inPip) MedicineLatePopup()

@@ -66,10 +66,7 @@ object SettingsBackup {
             (section == "user_prefs" && key.startsWith("kakao_")) // 예전 카카오 키 입력 방식의 값 (지금은 SDK 로그인, 넣지 않음)
 
     /** 비밀 (고를 때만 넣음): 네이버 비밀번호, 구글·카카오·아웃룩 iCal 주소 (주소를 알면 누구나 일정을 봄), 텔레그램 봇 토큰, 이메일 앱 비밀번호. */
-    private fun isSecret(section: String, key: String): Boolean =
-        (section == "naver_cal" && key == "pw") || (section in setOf("google_cal", "kakao_cal", "outlook_cal") && key == "urls") ||
-            (section == "user_prefs" && (key == Telegram.KEY_TOKEN || key == UserStore.KEY_EMAIL_PASSWORD || key == UserStore.KEY_COUPLE_SECRET)) ||
-            (section == "cctv" && key == com.jwsft.couplelook.auto.Cctv.KEY_PASSWORD)
+    private fun isSecret(section: String, key: String): Boolean = Secrets.isSecret(section, key)
 
     // ─────────────────────────────── 백업 ───────────────────────────────
 
@@ -93,7 +90,8 @@ object SettingsBackup {
             appendLine("[$name]")
             for ((k, v) in entries) {
                 val typed = when (v) {
-                    is String -> "s:" + esc(v)
+                    // 비밀 값은 이 폰의 키로 암호화돼 있으므로 풀어서 (다른 폰에서도 복원되게)
+                    is String -> "s:" + esc(if (isSecret(name, k)) Secrets.dec(v) else v)
                     is Int -> "i:$v"
                     is Long -> "l:$v"
                     is Float -> "f:$v"
@@ -180,7 +178,7 @@ object SettingsBackup {
             for ((k, v) in values) {
                 if (keep(k)) continue
                 when (v) {
-                    is String -> e.putString(k, v)
+                    is String -> e.putString(k, if (isSecret(name, k)) Secrets.enc(v) else v)
                     is Int -> e.putInt(k, v)
                     is Long -> e.putLong(k, v)
                     is Float -> e.putFloat(k, v)

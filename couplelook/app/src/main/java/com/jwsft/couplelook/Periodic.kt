@@ -36,12 +36,9 @@ object Periodic {
             WATCHDOG, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<WatchdogWorker>(1, TimeUnit.HOURS).build(),
         )
-        wm.enqueueUniquePeriodicWork(
-            UPDATE_CHECK, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<UpdateCheckWorker>(24, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build(),
-        )
+        // 새 버전 확인 (GitHub APK 알림) 은 2026-12-12 없앰: Play 정책상 Play 밖 업데이트 유도 금지.
+        // 이미 설치된 폰에 걸려 있던 하루 1번 확인 작업도 지움.
+        wm.cancelUniqueWork(UPDATE_CHECK)
     }
 
     /** 알람·감시를 모두 다시 맞춤 (이미 맞춰져 있으면 같은 것으로 바뀔 뿐). */
@@ -63,81 +60,5 @@ class WatchdogWorker(context: Context, params: WorkerParameters) : Worker(contex
         Periodic.refreshAll(applicationContext)
         Log.i("Watchdog", "알람·감시 점검 완료")
         return Result.success()
-    }
-}
-
-/**
- * 새 버전 확인: GitHub 릴리스 "couplelook-latest" 의 설명에 적힌 "버전 번호 26112920" 을 이 앱의 버전 번호와 비교.
- * 더 새로우면 알림 한 번 (같은 버전은 다시 알리지 않음). 누르면 고정 다운로드 링크.
- * (직접 빌드한 디버그 앱은 버전 번호가 빌드 시각이라 보통 더 새로워서 알림이 뜨지 않음)
- */
-class UpdateCheckWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
-        val ctx = applicationContext
-        return try {
-            val latest = fetchLatestVersion() ?: return Result.success()
-            val (code, name) = latest
-            val mine = BuildConfig.VERSION_CODE
-            Log.i(TAG, "최신 $name ($code), 이 앱 ${BuildConfig.VERSION_NAME} ($mine)")
-            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (code > mine && p.getInt(KEY_NOTIFIED, 0) != code) {
-                notifyUpdate(ctx, name)
-                p.edit().putInt(KEY_NOTIFIED, code).apply()
-            }
-            Result.success()
-        } catch (e: Exception) {
-            Log.w(TAG, "새 버전 확인 실패", e)
-            Result.retry()
-        }
-    }
-
-    /** (버전 번호, 버전 이름) 또는 null (형식을 못 찾음). */
-    private fun fetchLatestVersion(): Pair<Int, String>? {
-        val c = URL(API).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
-            c.setRequestProperty("Accept", "application/vnd.github+json")
-            c.setRequestProperty("User-Agent", "clock-app")
-            if (c.responseCode != 200) throw java.io.IOException("HTTP ${c.responseCode}")
-            val body = JSONObject(c.inputStream.bufferedReader().readText()).optString("body")
-            // "지금 들어 있는 버전: **2026.11.29** (버전 번호 26112920, ..."
-            val code = Regex("버전 번호 (\\d{6,})").find(body)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-            val name = Regex("\\*\\*(\\d{4}\\.\\d{2}\\.\\d{2}[a-z]?)\\*\\*").find(body)?.groupValues?.get(1) ?: code.toString()
-            return code to name
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun notifyUpdate(ctx: Context, name: String) {
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "새 버전 안내", NotificationManager.IMPORTANCE_DEFAULT))
-        }
-        val open = PendingIntent.getActivity(
-            ctx, 91, Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val text = "새 버전 $name 이 나왔습니다. 누르면 내려받습니다 (설치하면 설정은 그대로)."
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("CoupleLook 새 버전")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        runCatching { nm.notify(NOTIFICATION_ID, n) }
-    }
-
-    private companion object {
-        const val TAG = "UpdateCheck"
-        const val API = "https://api.github.com/repos/GarpsuKim/gsTop/releases/tags/couplelook-latest"
-        const val DOWNLOAD = "https://github.com/GarpsuKim/gsTop/releases/download/couplelook-latest/couplelook.apk"
-        const val PREFS = "update_check"
-        const val KEY_NOTIFIED = "notified_code"
-        const val CHANNEL = "app_update"
-        const val NOTIFICATION_ID = 9501
     }
 }

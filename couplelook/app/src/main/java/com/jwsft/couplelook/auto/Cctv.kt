@@ -117,7 +117,7 @@ object Cctv {
             telegram = p.getBoolean("telegram", d.telegram),
             kakao = p.getBoolean("kakao", d.kakao),
             camera = CctvCamera.entries.firstOrNull { it.name == p.getString("camera", null) } ?: d.camera,
-            password = p.getString(KEY_PASSWORD, d.password).orEmpty(),
+            password = if (p.contains(KEY_PASSWORD)) com.jwsft.couplelook.Secrets.dec(p.getString(KEY_PASSWORD, "")) else d.password,
             pin = p.getBoolean("pin", d.pin),
         )
     }
@@ -130,7 +130,7 @@ object Cctv {
             .putBoolean("telegram", s.telegram)
             .putBoolean("kakao", s.kakao)
             .putString("camera", s.camera.name)
-            .putString(KEY_PASSWORD, s.password)
+            .putString(KEY_PASSWORD, com.jwsft.couplelook.Secrets.enc(s.password))
             .putBoolean("pin", s.pin)
             .apply()
     }

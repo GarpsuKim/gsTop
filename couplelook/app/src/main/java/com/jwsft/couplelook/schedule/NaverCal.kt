@@ -31,10 +31,10 @@ object NaverCal : CalSource(id = "naver", prefsName = "naver_cal", label = "네�
     // ── 로그인 정보 ──
 
     fun savedId(context: Context): String = prefs(context).getString("id", "") ?: ""
-    fun savedPw(context: Context): String = prefs(context).getString("pw", "") ?: ""
+    fun savedPw(context: Context): String = com.jwsft.couplelook.Secrets.dec(prefs(context).getString("pw", ""))
 
     fun saveLogin(context: Context, id: String, pw: String) {
-        prefs(context).edit().putString("id", id.trim()).putString("pw", pw).apply()
+        prefs(context).edit().putString("id", id.trim()).putString("pw", com.jwsft.couplelook.Secrets.enc(pw)).apply()
         changed()
     }
 

@@ -21,10 +21,10 @@ abstract class IcalUrlCal(
 
     // ── 주소 (iCal 주소, 한 줄에 하나) ──
 
-    fun savedUrls(context: Context): String = prefs(context).getString("urls", "") ?: ""
+    fun savedUrls(context: Context): String = com.jwsft.couplelook.Secrets.dec(prefs(context).getString("urls", ""))
 
     fun saveUrls(context: Context, urls: String) {
-        prefs(context).edit().putString("urls", urls.trim()).apply()
+        prefs(context).edit().putString("urls", com.jwsft.couplelook.Secrets.enc(urls.trim())).apply()
         changed()
     }
 

@@ -182,6 +182,53 @@ private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
 @Composable
 fun MedicineDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    // 민감정보(건강) 별도 동의: 동의 전에는 동의 창만 (동의 안 하면 이 기능만 못 씀)
+    var consent by remember { mutableStateOf(MedStore.consented(context)) }
+    if (!consent) {
+        MedConsentDialog(
+            onAgree = {
+                MedStore.agree(context)
+                MedScheduler.update(context) // 예전에 켜 두었던 알람이 있으면 다시 맞춤
+                consent = true
+            },
+            onDecline = onDismiss,
+        )
+        return
+    }
+    MedicineMain(onDismiss)
+}
+
+/** 약 먹을 시간 처리 동의 창. */
+@Composable
+private fun MedConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("약 먹을 시간: 개인정보 동의") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(
+                    "약 먹을 시간 · 먹은 기록 · 메모 (약 이름 등) 는 건강에 관한 정보로, 법령상 민감정보입니다. " +
+                        "이 기능을 쓰려면 아래 내용에 따로 동의해 주세요.\n\n" +
+                        "• 항목: 복용 기간, 하루 복용 시각, 먹은 기록, 메모\n" +
+                        "• 목적: 약 먹을 시간 알림\n" +
+                        "• 저장: 이 폰에만 저장, 회사 서버나 커플에게 자동으로 보내지 않음 " +
+                        "([텍스트 공유] 를 직접 누른 경우에만 고른 앱으로 보냄)\n" +
+                        "• 보유: 동의를 철회하거나 앱을 지울 때까지\n\n" +
+                        "동의하지 않아도 약 먹을 시간을 뺀 다른 기능은 그대로 쓸 수 있습니다. " +
+                        "동의는 이 창 맨 아래 [동의 철회] 로 언제든 철회할 수 있습니다 (기록도 함께 지움).",
+                    fontSize = 14.sp,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onAgree) { Text("동의") } },
+        dismissButton = { TextButton(onClick = onDecline) { Text("동의 안 함") } },
+    )
+}
+
+@Composable
+private fun MedicineMain(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var confirmWithdraw by remember { mutableStateOf(false) }
     var s by remember { mutableStateOf(MedStore.load(context)) }
     var confirmReset by remember { mutableStateOf(false) }
 
@@ -241,12 +288,31 @@ fun MedicineDialog(onDismiss: () -> Unit) {
                     s = s,
                     onChange = { s = it },
                     onReset = { confirmReset = true },
+                    onWithdraw = { confirmWithdraw = true },
                     onPickSound = { pickSound.launch(arrayOf("audio/*")) },
                     modifier = Modifier.weight(1f),
                 )
             }
         }
     }
+    }
+
+    if (confirmWithdraw) {
+        AlertDialog(
+            onDismissRequest = { confirmWithdraw = false },
+            title = { Text("동의를 철회할까요?") },
+            text = { Text("약 먹을 시간 기록 · 설정 · 메모를 모두 지우고 알림도 끕니다. 다시 쓰려면 다시 동의해야 합니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    MedStore.withdraw(context)
+                    confirmWithdraw = false
+                    onDismiss()
+                }) { Text("철회하고 삭제", color = LateRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmWithdraw = false }) { Text(stringResource(R.string.med_cancel)) }
+            },
+        )
     }
 
     if (confirmReset) {
@@ -395,7 +461,14 @@ private fun StepButton(icon: ImageVector, enabled: Boolean, onClick: () -> Unit)
 
 /** 스크롤 목록: 오늘 카드 → 시각 카드 → 날짜별 회차 카드 → 기록 초기화. */
 @Composable
-private fun DoseList(s: MedSchedule, onChange: (MedSchedule) -> Unit, onReset: () -> Unit, onPickSound: () -> Unit, modifier: Modifier) {
+private fun DoseList(
+    s: MedSchedule,
+    onChange: (MedSchedule) -> Unit,
+    onReset: () -> Unit,
+    onWithdraw: () -> Unit,
+    onPickSound: () -> Unit,
+    modifier: Modifier,
+) {
     val today = LocalDate.now().toEpochDay()
     // 오늘부터 앞으로의 날 → 위에, 지난 날 → 맨 아래 "지난 기록" (최근 것부터)
     val upcoming = remember(s.startDay, s.lastDay(), today) { (maxOf(s.startDay, today)..s.lastDay()).toList() }
@@ -444,6 +517,12 @@ private fun DoseList(s: MedSchedule, onChange: (MedSchedule) -> Unit, onReset: (
         item {
             val context = LocalContext.current
             ShareTextButton(Dark) { shareText(context, "약 먹을 시간", medShareText(context, s)) }
+        }
+        // 맨 끝: 민감정보 동의 철회 (기록 · 설정 모두 삭제)
+        item {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = onWithdraw) { Text("개인정보 동의 철회 (기록 삭제)", color = SubInk, fontSize = 13.sp) }
+            }
         }
     }
 }

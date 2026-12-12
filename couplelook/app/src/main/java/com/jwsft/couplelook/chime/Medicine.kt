@@ -82,6 +82,22 @@ object MedStore {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    // ── 민감정보(건강) 별도 동의 (개인정보 보호법 제23조). 동의 시각을 기록, 동의 전에는 알람을 맞추지 않음 ──
+    /** 약 먹을 시간 정보 처리에 동의했는지. */
+    fun consented(context: Context): Boolean = prefs(context).getLong(KEY_CONSENT, 0L) > 0L
+
+    fun agree(context: Context) {
+        prefs(context).edit().putLong(KEY_CONSENT, System.currentTimeMillis()).apply()
+    }
+
+    /** 동의 철회: 약 먹을 시간 기록 · 설정 · 동의를 모두 지우고 알람도 끔. */
+    fun withdraw(context: Context) {
+        prefs(context).edit().clear().commit()
+        MedScheduler.update(context)
+    }
+
+    private const val KEY_CONSENT = "consent_at"
+
     fun load(context: Context): MedSchedule {
         val p = prefs(context)
         val d = MedSchedule()
@@ -228,7 +244,8 @@ object MedScheduler {
 
     fun update(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        val next = nextCheckMs(context)
+        // 민감정보 동의 전 (또는 철회 뒤) 에는 알람을 맞추지 않음
+        val next = if (MedStore.consented(context)) nextCheckMs(context) else null
         val pi = checkIntent(context)
         if (next == null) {
             am.cancel(pi)

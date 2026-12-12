@@ -72,14 +72,14 @@ object UserStore {
             phone = str(KEY_PHONE),
             email = str(KEY_EMAIL),
             emailServer = MailServer.of(p.getString(KEY_EMAIL_SERVER, null)),
-            emailPassword = str(KEY_EMAIL_PASSWORD),
+            emailPassword = Secrets.dec(str(KEY_EMAIL_PASSWORD)),
             tailscale = str(KEY_TAILSCALE),
             coupleName = str(KEY_COUPLE_NAME),
             coupleNumber = str(KEY_COUPLE_NUMBER),
             coupleEmail = str(KEY_COUPLE_EMAIL),
             coupleEmailServer = MailServer.of(p.getString(KEY_COUPLE_EMAIL_SERVER, null)),
             coupleTailscale = str(KEY_COUPLE_TAILSCALE),
-            coupleSecret = str(KEY_COUPLE_SECRET),
+            coupleSecret = Secrets.dec(str(KEY_COUPLE_SECRET)),
             emailVerified = str(KEY_EMAIL_VERIFIED),
             coupleEmailVerified = str(KEY_COUPLE_EMAIL_VERIFIED),
             tailscaleVerified = str(KEY_TAILSCALE_VERIFIED),
@@ -93,19 +93,36 @@ object UserStore {
             putString(KEY_PHONE, info.phone)
             putString(KEY_EMAIL, info.email)
             putString(KEY_EMAIL_SERVER, info.emailServer?.name.orEmpty())
-            putString(KEY_EMAIL_PASSWORD, info.emailPassword)
+            putString(KEY_EMAIL_PASSWORD, Secrets.enc(info.emailPassword))
             putString(KEY_TAILSCALE, info.tailscale)
             putString(KEY_COUPLE_NAME, info.coupleName)
             putString(KEY_COUPLE_NUMBER, info.coupleNumber)
             putString(KEY_COUPLE_EMAIL, info.coupleEmail)
             putString(KEY_COUPLE_EMAIL_SERVER, info.coupleEmailServer?.name.orEmpty())
             putString(KEY_COUPLE_TAILSCALE, info.coupleTailscale)
-            putString(KEY_COUPLE_SECRET, info.coupleSecret)
+            putString(KEY_COUPLE_SECRET, Secrets.enc(info.coupleSecret))
             putString(KEY_EMAIL_VERIFIED, info.emailVerified)
             putString(KEY_COUPLE_EMAIL_VERIFIED, info.coupleEmailVerified)
             putString(KEY_TAILSCALE_VERIFIED, info.tailscaleVerified)
         }
         ClockWidgetProvider.updateAll(context)
+    }
+
+    /**
+     * [커플 해제]: 이 폰에 저장된 커플 정보 (이름 · 전화번호 · 이메일 · 이메일 서버 · Tailscale 주소 · 커플 암호 · 인증 기록) 를 지움.
+     * 커플룩 자동 받기 · 이메일로 받기도 끄고, 받을 주소 목록 · 마지막 보낸 곳도 지움.
+     * 상대방 폰 (· 메일함 · 갤러리) 에 이미 보낸 파일은 지울 수 없음 (상대방이 지워야 함).
+     */
+    fun clearCouple(context: Context) {
+        save(
+            context,
+            load(context).copy(
+                coupleName = "", coupleNumber = "", coupleEmail = "", coupleEmailServer = null,
+                coupleTailscale = "", coupleSecret = "", coupleEmailVerified = "", tailscaleVerified = "",
+            ),
+        )
+        com.jwsft.couplelook.ui.BgShare.forgetCouple(context)
+        com.jwsft.couplelook.ui.CoupleMailReceive.setOn(context, false)
     }
 }
 

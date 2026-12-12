@@ -85,6 +85,8 @@ import com.jwsft.couplelook.ui.theme.ClockTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 아직 평문으로 저장된 비밀번호 · 토큰이 있으면 암호화해서 다시 저장 (업데이트 직후 한 번)
+        if (savedInstanceState == null) Thread { runCatching { Secrets.migrate(applicationContext) } }.start()
         // 앱을 새로 시작할 때 (회전 등으로 다시 만들어질 때 제외): 빠진 권한이 있으면 권한 설정 창
         if (savedInstanceState == null) com.jwsft.couplelook.ui.PermissionGuide.onAppStart(this)
         // 메인 화면 밖 재생 (음악·백색 소음): 알림 [정지] 가 이 재생기를 멈출 수 있게
