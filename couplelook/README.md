@@ -11,7 +11,7 @@
 
 - 언어: Kotlin + Jetpack Compose (Material 3), 도움말 표시에 commonmark-java
 - 최소 Android 8.0 (API 26), 대상 API 34
-- 앱 ID: 배포용 릴리스 `com.gskim.couplelook`, 개발용 디버그 `com.gskim.couplelook.debug` (텔레그램 빌드는 `com.gskim.couplelook.kja.debug`). 코드 위치(namespace)는 `com.gskim.couplelook`
+- 앱 ID: 배포용 릴리스 `com.jwsft.couplelook`, 개발용 디버그 `com.jwsft.couplelook.debug` (텔레그램 빌드는 `com.jwsft.couplelook.kja.debug`). 코드 위치(namespace)는 `com.jwsft.couplelook`
 
 ---
 
@@ -400,7 +400,7 @@
   - **사용자와 커플의 ip주소 테스트** (예전 메일 시험 자리, 사용자 · 커플 Tailscale 주소가 여기로 옮겨옴): 두 폰이 Tailscale 로 서로 연결되는지 확인. **사용자 Tailscale 주소 (자동 감지)** = 창을 열 때 이 폰의 Tailscale 주소 (100.64.0.0/10) 를 앱이 찾아 보여 줌 (⟳ 다시 감지, 못 찾으면 "Tailscale 앱을 켜고 로그인" 안내) · **[문자로 커플에게 보내기]** = 기본 문자 앱을 커플 번호 + "[CoupleLook] OOO님의 Tailscale 주소: 100.x.x.x …" 문구로 엶 (보내기는 사용자가, 커플 연락처가 없으면 안내) · **커플 Tailscale 주소** (커플에게 문자로 받은 주소, `[___].[___].[___].[___]` 칸. 📋 = 복사해 둔 문자에서 내 주소가 아닌 100.x.x.x 주소만 꺼내 넣음. [커플룩 보내기] 의 상대 주소 기본값) · **[테스트]** (두 주소가 있을 때): 먼저 커플 주소가 **이 폰의 Tailscale 연결 (VPN) 이 아는 기기인지** 확인 (Tailscale 은 같은 tailnet 기기 주소만 VPN 경로로 넣음. 아니면 그 주소로 핑이 통신사 · 와이파이로 나가 엉뚱한 곳이 답할 수 있으므로 핑하지 않고 "내 Tailscale 에 연결된 기기가 아닙니다"), 그다음 핑 3번 → 하나라도 오면 "✅ 핑 정상 … (3번 중 N번 응답, 평균 N ms) → ip주소 등록 완료" (두 주소를 바로 저장, "✅ ip주소 등록됨 (나 ↔ 커플)"), 안 오면 ❌ 와 확인할 것 (등록 풀림). 주소를 바꾸면 등록도 다시. 서버: naver = smtp/imap.naver.com, kakao = smtp/imap.kakao.com (다음 · 한메일 주소는 daum.net), google = smtp/imap.gmail.com, yahoo = smtp/imap.mail.yahoo.com, nate = smtp.mail.nate.com (465 SSL) · imap.nate.com (IMAP 로그인은 AUTHENTICATE PLAIN 을 안 받아 LOGIN 으로). **앱 비밀번호**는 각 메일 서비스에서 만든 것 (구글 · 야후는 꼭, 네이버 · 카카오는 2단계 인증을 켰으면), **네이버 · 카카오 · 네이트는 메일 환경설정에서 IMAP/SMTP 사용을 켜야** 함.
   - [저장]: 성명은 꼭, 이메일 · Tailscale 은 넣었으면 형식이 맞아야 (틀리면 빨간 글). 이메일 앱 비밀번호 · 커플 암호는 설정 백업에 "비밀" 로 (고를 때만) 들어감.
 - **카카오톡 나에게 보내기** (커플 등록 창, 텔레그램 아래): **[카카오톡으로 로그인]** → 카카오톡 앱에서 [동의하고 계속하기] (카카오톡이 없거나 로그인 안 되어 있으면 카카오 계정 로그인 화면), "카카오톡 메시지 전송" 동의가 빠져 있으면 추가 동의를 받음 → 카카오톡 "나와의 채팅" 으로 **확인 번호 6자리** 가 옴 → CoupleLook 앱의 확인 칸에 그 번호를 넣고 [확인] → 같으면 로그인 끝 (✓ 카카오 로그인됨. 틀리면 다시 넣기, [다시 보내기] = 새 번호. 번호를 맞히기 전에는 CCTV 알림을 카카오톡으로 보내지 않음) → **[시험 전송]** = 내 카카오톡 "나와의 채팅" 에 시험 메시지 (버튼 없음, 지도 주소는 본문에). 로그인 뒤 **[앱 개발 디버깅 정보 전송]** 스위치: 켜면 메인 화면이 나올 때마다 텔레그램과 같은 디버깅 정보를 카카오톡으로도 보냄 (텔레그램 스위치와 따로, 둘 다 켜면 같은 순간에 둘 다), [로그아웃]. 사용자는 키를 넣을 필요 없음 (카카오 공식 SDK, 토큰 저장·자동 갱신도 SDK). 한 건이 200자를 넘으면 나눠 보냄. 로그인은 설정 백업에 들어가지 않음 (복원 뒤 다시 로그인).
-  - **개발자 준비 (한 번)**: developers.kakao.com 의 앱에서 [플랫폼 → Android] 에 패키지 이름 (`com.gskim.couplelook`, `com.gskim.couplelook.debug`, 텔레그램 빌드 `com.gskim.couplelook.kja.debug`) 과 **키 해시** (디버그 키 · 릴리스 키 · Play 앱 서명 키 각각) 등록, [동의항목] "카카오톡 메시지 전송" 선택 동의, [앱 키] 의 **네이티브 앱 키** 를 `gradle.properties` 의 `kakao.nativeKey=` 에 넣고 빌드 (공개용 키라 앱에 들어가도 됨. REST API 키·Client Secret 은 앱에 넣지 않음). 키가 비어 있으면 카카오톡 칸에 "이 빌드에는 카카오 앱 키가 없어 쓸 수 없습니다".
+  - **개발자 준비 (한 번)**: developers.kakao.com 의 앱에서 [플랫폼 → Android] 에 패키지 이름 (`com.jwsft.couplelook`, `com.jwsft.couplelook.debug`, 텔레그램 빌드 `com.jwsft.couplelook.kja.debug`) 과 **키 해시** (디버그 키 · 릴리스 키 · Play 앱 서명 키 각각) 등록, [동의항목] "카카오톡 메시지 전송" 선택 동의, [앱 키] 의 **네이티브 앱 키** 를 `gradle.properties` 의 `kakao.nativeKey=` 에 넣고 빌드 (공개용 키라 앱에 들어가도 됨. REST API 키·Client Secret 은 앱에 넣지 않음). 키가 비어 있으면 카카오톡 칸에 "이 빌드에는 카카오 앱 키가 없어 쓸 수 없습니다".
 - **텔레그램 연동** (커플 등록 창 아래쪽, 단계별 도우미):
   ① **봇 만들기**: [BotFather 열기] [/newbot 복사] → BotFather 에게 /newbot → 봇 이름 → 봇 아이디(끝이 bot) → 토큰이 담긴 메시지를 복사.
   ② **봇 토큰**: [붙여넣기] = 복사한 메시지 전체에서 토큰(`123456789:AA…`)만 골라 넣고 바로 확인, [확인] = 텔레그램 getMe 로 검사 → "✓ 확인됨: @봇아이디" (창을 열 때 저장된 토큰도 확인). 텔레그램 서버 일시 오류(5xx)·연결 실패는 2초 뒤 한 번 더 하고, 토큰이 틀렸을 때만 "다시 붙여 넣으세요".
@@ -419,7 +419,7 @@
 ## 소스 구성
 
 ```
-app/src/main/java/com/gskim/couplelook/
+app/src/main/java/com/jwsft/couplelook/
 ├── MainActivity.kt           화면 구성, 배경 레이어 (카메라 > 인터넷 > 동영상 > 이미지), 배경 투명도, 자체 화면 분할 배치,
 │                             축소 화면(PIP), 알림으로 시작하면 축소 화면, 공유 받기(사진·동영상·인터넷·음악 → 곧바로),
 │                             [뒤로] 키, 화면 켜짐 유지
@@ -540,9 +540,9 @@ Android Studio 없이 명령줄로 빌드합니다. (Android SDK: `C:\Android\sd
 
 | 빌드 | 앱 이름 | 앱 ID |
 |---|---|---|
-| `_BUILD_WIFI.BAT` (디버그) | CoupleLook_dev | `com.gskim.couplelook.debug` |
-| `_BUILD_Telegram.BAT` (디버그) | KJA_CoupleLook | `com.gskim.couplelook.kja.debug` |
-| `_BUILD_RELEASE.BAT` (릴리스, 배포용) | CoupleLook | `com.gskim.couplelook` |
+| `_BUILD_WIFI.BAT` (디버그) | CoupleLook_dev | `com.jwsft.couplelook.debug` |
+| `_BUILD_Telegram.BAT` (디버그) | KJA_CoupleLook | `com.jwsft.couplelook.kja.debug` |
+| `_BUILD_RELEASE.BAT` (릴리스, 배포용) | CoupleLook | `com.jwsft.couplelook` |
 
 디버그는 앱 ID 끝에 `.debug` 가 붙어서, 배포용 릴리스(다른 서명 키)와 한 폰에 따로 함께 설치됩니다 (설정·시보·위젯도 각자 따로).
 

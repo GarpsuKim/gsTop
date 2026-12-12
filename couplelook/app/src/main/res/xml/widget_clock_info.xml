@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 납작하고 긴 위젯: 기본 4칸 x 1칸 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:configure="com.gskim.couplelook.widget.WidgetColorActivity"
+    android:configure="com.jwsft.couplelook.widget.WidgetColorActivity"
     android:widgetFeatures="reconfigurable"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_clock"

@@ -7,7 +7,7 @@ exit /b
 :main
 set "ADB=C:\Android\sdk\platform-tools\adb.exe"
 set "APK=app\build\outputs\apk\debug\app-debug.apk"
-set "ACTIVITY=com.gskim.couplelook.debug/com.gskim.couplelook.MainActivity"
+set "ACTIVITY=com.jwsft.couplelook.debug/com.jwsft.couplelook.MainActivity"
 set "ADDR="
 for /f "usebackq delims=" %%a in ("adb_addr.txt") do if not defined ADDR set "ADDR=%%a"
 echo RUN START %date% %time%

@@ -6,8 +6,8 @@ rem usage: _BUILD_WIFI.BAT          (run directly, pause at end)
 rem        _BUILD_WIFI.BAT nopause  (when called from another bat)
 rem
 rem AppIcon     = app name shown on the home screen / widget list
-rem AppIdSuffix = added after com.gskim.couplelook (empty = com.gskim.couplelook)
-rem               debug builds also get ".debug" at the end -> com.gskim.couplelook.debug
+rem AppIdSuffix = added after com.jwsft.couplelook (empty = com.jwsft.couplelook)
+rem               debug builds also get ".debug" at the end -> com.jwsft.couplelook.debug
 rem app/build.gradle.kts reads these two lines from this file (UTF-8),
 rem because this bat passes its own file name with -PappNameBat.
 rem Keep the format: set "AppIcon=name"

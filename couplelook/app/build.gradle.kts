@@ -42,12 +42,12 @@ val copyReadme = tasks.register<CopyReadmeTask>("copyReadme") {
 }
 
 // 앱 ID: Play 스토어·폰이 이 앱을 구분하는 고유 이름. Play 에 한 번 올리면 바꿀 수 없음.
-// (2026-12-09 Clock(io.github.garpsukim.clock) 에서 CoupleLook 으로 새로 분리. 앱 ID = namespace = com.gskim.couplelook
-//  → 화면 이름은 com.gskim.couplelook/.MainActivity)
-val baseAppId = "com.gskim.couplelook"
+// (2026-12-09 Clock(io.github.garpsukim.clock) 에서 CoupleLook 으로 새로 분리. 앱 ID = namespace = com.jwsft.couplelook
+//  → 화면 이름은 com.jwsft.couplelook/.MainActivity. 2026-12-12 Play 스토어 등록 전에 회사 이름으로 com.gskim → com.jwsft)
+val baseAppId = "com.jwsft.couplelook"
 
 android {
-    namespace = "com.gskim.couplelook"
+    namespace = "com.jwsft.couplelook"
     compileSdk = 34
 
     defaultConfig {
@@ -73,9 +73,9 @@ android {
         // 빌드 bat 의 'set "AppIcon=..."' (앱 이름), 'set "AppIdSuffix=..."' (앱 ID 꼬리) 줄을 이 파일이 직접(UTF-8) 읽음.
         // bat → 환경 변수 → gradle 데몬으로 한글을 넘기면 깨지거나 데몬이 예전 값을 쓰는 일이 있어서,
         // bat 은 자기 파일 이름(영문)만 -PappNameBat=... 으로 넘기고, 값은 여기서 그 파일을 읽어 얻음.
-        //   _BUILD_WIFI.BAT     (← _RUN_WIFI.BAT)     → com.gskim.couplelook.debug      (꼬리 없음 + 디버그 .debug)
-        //   _BUILD_Telegram.BAT (← _RUN_TELEGRAM.BAT) → com.gskim.couplelook.kja.debug  (꼬리 .kja + 디버그 .debug)
-        //   _BUILD_RELEASE.BAT  (배포용 릴리스)        → com.gskim.couplelook            (꼬리 없음)
+        //   _BUILD_WIFI.BAT     (← _RUN_WIFI.BAT)     → com.jwsft.couplelook.debug      (꼬리 없음 + 디버그 .debug)
+        //   _BUILD_Telegram.BAT (← _RUN_TELEGRAM.BAT) → com.jwsft.couplelook.kja.debug  (꼬리 .kja + 디버그 .debug)
+        //   _BUILD_RELEASE.BAT  (배포용 릴리스)        → com.jwsft.couplelook            (꼬리 없음)
         // -PappNameBat 없이 빌드하면 (gradlew 직접, Android Studio) _BUILD_WIFI.BAT. 파일이 없으면 기본 이름·꼬리 없음.
         val appNameBat = (project.findProperty("appNameBat") as String?)?.takeIf { it.isNotBlank() } ?: "_BUILD_WIFI.BAT"
         val buildBat = rootProject.file(appNameBat)
