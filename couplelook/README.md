@@ -30,7 +30,7 @@
 - 이 저장소(gsTop)에는 다른 프로젝트도 있어서, CoupleLook 릴리스는 이름이 `couplelook-` 으로 시작합니다.
   `couplelook-latest` 는 위 고정 링크용 릴리스로, 새 버전이 나오면 그 안의 `couplelook.apk` 만 바뀝니다.
 - "영원한 시계" 와는 앱 ID 가 달라서 한 폰에 둘 다 따로 설치되고, 설정도 이어지지 않습니다 (옮기려면 [모드 ▾] → 설정 백업 · 복원).
-- 받은 파일이 맞는지 확인하려면 릴리스 설명의 APK SHA-256 과 비교하세요. 서명 인증서 SHA-256 은 늘 `844dbff3…c4fe34c3f` 입니다 (다르면 설치하지 마세요).
+- 받은 파일이 맞는지 확인하려면 릴리스 설명의 APK SHA-256 과 비교하세요. 서명 인증서 SHA-256 은 늘 `98305bde…f58e7273` (회사 키 JWSFT, 2026-12-12부터) 입니다 (다르면 설치하지 마세요).
 
 ---
 
@@ -552,7 +552,7 @@ Android Studio 없이 명령줄로 빌드합니다. (Android SDK: `C:\Android\sd
 
 `local.properties`, `telegram_config.bat`, `testBotToken.txt`, `adb_addr.txt`, `prefs_dump`, 서명 키(`*.jks`), 빌드 결과물은 `.gitignore`로 제외되어 GitHub에 올라가지 않습니다.
 
-**릴리스 서명 키**: `C:\Android\keys\garpsukim-release.jks` (별칭 `garpsukim`, 프로젝트 밖). 이 키로 서명한 앱만 서로 업데이트되므로, **키 파일과 비밀번호를 PC 밖에도 백업**해야 합니다. 잃으면 이미 설치한 사용자에게 업데이트를 줄 수 없습니다.
+**릴리스 서명 키**: `C:\Android\keys\jwsft-release.jks` (별칭 `jwsft`, 회사 이름 인증서, 프로젝트 밖. 2026-12-12 Play 첫 등록 전에 개인 이름 키에서 바꿈). 이 키로 서명한 앱만 서로 업데이트되므로, **키 파일과 비밀번호를 PC 밖에도 백업**해야 합니다. 잃으면 이미 설치한 사용자에게 업데이트를 줄 수 없습니다.
 
 ---
 
