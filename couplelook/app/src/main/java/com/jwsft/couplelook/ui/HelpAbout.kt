@@ -322,6 +322,10 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "Kakao SDK for Android (Apache 2.0)",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // 맨 끝: 이메일 (누르면 기본 이메일 앱, 받는 사람 채움) · 홈페이지 (누르면 기본 브라우저)
+                Spacer(Modifier.size(4.dp))
+                AboutLink("이메일", CONTACT_EMAIL) { openEmail(context, CONTACT_EMAIL) }
+                AboutLink("홈페이지", HOMEPAGE_URL.removePrefix("https://")) { openBrowser(context, Uri.parse(HOMEPAGE_URL)) }
             }
         },
         confirmButton = {
@@ -331,6 +335,52 @@ fun AboutDialog(onDismiss: () -> Unit) {
 }
 
 private val AboutLabelWidth = 84.dp
+
+private const val CONTACT_EMAIL = "jungwoosw@naver.com"
+private const val HOMEPAGE_URL = "https://cafe.naver.com/jwsft"
+
+/** [정보] 창의 링크 줄: 이름표 + 밑줄 친 파란 글자 (누르면 [onClick]). */
+@Composable
+private fun AboutLink(label: String, value: String, onClick: () -> Unit) {
+    val name: @Composable (Modifier) -> Unit = { m ->
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = m)
+    }
+    val link: @Composable () -> Unit = {
+        Text(
+            value.toList().joinToString("\u2060"), // 주소 중간에서 줄이 꺾이지 않게 (화면에만, 여는 주소는 [onClick])
+            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable(onClick = onClick),
+        )
+    }
+    // 좁은 세로 화면: 이름표 줄 + 주소 줄 / 넓은 화면: 한 줄
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 360.dp) {
+            Row(Modifier.fillMaxWidth()) {
+                name(Modifier.width(AboutLabelWidth).padding(top = 2.dp))
+                link()
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                name(Modifier.padding(top = 2.dp))
+                link()
+            }
+        }
+    }
+}
+
+/** 기본 이메일 앱으로 새 메일 (받는 사람 = [to]). 이메일 앱이 없으면 안내. */
+private fun openEmail(context: Context, to: String) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$to"))
+                .putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    } catch (_: android.content.ActivityNotFoundException) {
+        Toast.makeText(context, "이메일 앱이 없습니다", Toast.LENGTH_SHORT).show()
+    }
+}
 
 @Composable
 private fun AboutRow(label: Int, value: String) {
