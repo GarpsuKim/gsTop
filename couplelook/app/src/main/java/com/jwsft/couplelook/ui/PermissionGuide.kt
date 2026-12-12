@@ -113,7 +113,7 @@ fun PermissionGuideDialog() {
     val done = all.size - missing.size
     val next = missing.first()
     // 넓은 창 (가로 화면에서도 목록·버튼이 겹치지 않게): 목록만 스크롤, 버튼 줄은 늘 아래에
-    androidx.compose.ui.window.Dialog(
+    Dialog( // SafeDialogs.kt: 내비게이션 바와 겹치지 않게
         onDismissRequest = {},
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false,

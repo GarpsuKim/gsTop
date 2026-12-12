@@ -1,6 +1,6 @@
 package com.jwsft.couplelook.ui
 
-import androidx.compose.material3.AlertDialog
+import com.jwsft.couplelook.ui.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable

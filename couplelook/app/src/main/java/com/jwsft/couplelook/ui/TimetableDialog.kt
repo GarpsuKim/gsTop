@@ -46,7 +46,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
+import com.jwsft.couplelook.ui.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -93,7 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.jwsft.couplelook.ui.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.jwsft.couplelook.schedule.ACADEMY_COUNT
 import com.jwsft.couplelook.schedule.AlertItem

@@ -48,12 +48,12 @@ val baseAppId = "com.jwsft.couplelook"
 
 android {
     namespace = "com.jwsft.couplelook"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = baseAppId
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         // 버전 번호 = yyMMddHH (예: 26112715). 업로드·배포마다 커져야 하므로 시 단위까지 (하루 여러 번 배포 가능)
         versionCode = buildNow.format(DateTimeFormatter.ofPattern("yyMMddHH")).toInt()
         versionName = buildNow.format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
@@ -168,7 +168,7 @@ dependencies {
     implementation("com.kakao.sdk:v2-talk:2.20.1") // 카카오톡 나에게 보내기
     implementation(libs.androidx.media3.exoplayer) // 배경(동영상) 재생
     implementation(libs.androidx.media3.ui)
-    // CCTV 침입 탐지: 카메라 프레임 분석 + 짧은 동영상 녹화 (CameraX 1.3 = compileSdk 34)
+    // CCTV 침입 탐지: 카메라 프레임 분석 + 짧은 동영상 녹화 (CameraX 1.3)
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")

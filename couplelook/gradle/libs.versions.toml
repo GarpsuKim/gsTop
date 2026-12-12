@@ -1,5 +1,5 @@
 [versions]
-agp = "8.7.3"
+agp = "8.11.1"
 kotlin = "2.0.21"
 coreKtx = "1.13.1"
 lifecycle = "2.8.7"
@@ -8,7 +8,7 @@ composeBom = "2024.12.01"
 media3 = "1.4.1"
 # 도움말: README.md → HTML (0.21 = Java 8, 안드로이드에서 검증된 마지막 줄기)
 commonmark = "0.21.0"
-# 네이버 일정 자동 동기화 (주기 작업). 2.9.x = compileSdk 34 에서 쓰는 마지막 줄기
+# 네이버 일정 자동 동기화 (주기 작업). 2.9.x
 work = "2.9.1"
 
 [libraries]
