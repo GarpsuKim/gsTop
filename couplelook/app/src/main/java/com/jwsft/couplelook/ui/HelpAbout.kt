@@ -322,10 +322,14 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "Kakao SDK for Android (Apache 2.0)",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                // 맨 끝: 이메일 (누르면 기본 이메일 앱, 받는 사람 채움) · 홈페이지 (누르면 기본 브라우저)
+                // 맨 끝: 앱 개선사항 이메일 (누르면 기본 이메일 앱, 받는 사람 채움) · 홈페이지 · 개인정보 처리 방침 (누르면 기본 브라우저)
                 Spacer(Modifier.size(4.dp))
-                AboutLink("이메일", CONTACT_EMAIL) { openEmail(context, CONTACT_EMAIL) }
+                AboutLink("앱 개선사항", FEEDBACK_EMAIL) { openEmail(context, FEEDBACK_EMAIL) }
                 AboutLink("홈페이지", HOMEPAGE_URL.removePrefix("https://")) { openBrowser(context, Uri.parse(HOMEPAGE_URL)) }
+                // 이름표가 길어 늘 이름표 줄 + 주소 줄
+                AboutLink("커플룩 앱 개인정보 처리 방침", PRIVACY_URL.removePrefix("https://"), stacked = true) {
+                    openBrowser(context, Uri.parse(PRIVACY_URL))
+                }
             }
         },
         confirmButton = {
@@ -336,34 +340,37 @@ fun AboutDialog(onDismiss: () -> Unit) {
 
 private val AboutLabelWidth = 84.dp
 
-private const val CONTACT_EMAIL = "jungwoosw@naver.com"
-private const val HOMEPAGE_URL = "https://cafe.naver.com/jwsft"
+private const val FEEDBACK_EMAIL = "couplelookapp@gmail.com"
+private const val HOMEPAGE_URL = "https://jwsft.github.io"
+private const val PRIVACY_URL = "https://jwsft.github.io/privacy.html"
 
 /** [정보] 창의 링크 줄: 이름표 + 밑줄 친 파란 글자 (누르면 [onClick]). */
 @Composable
-private fun AboutLink(label: String, value: String, onClick: () -> Unit) {
+private fun AboutLink(label: String, value: String, stacked: Boolean = false, onClick: () -> Unit) {
     val name: @Composable (Modifier) -> Unit = { m ->
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = m)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = m)
     }
-    val link: @Composable () -> Unit = {
+    val link: @Composable (Float) -> Unit = { scale ->
+        val body = MaterialTheme.typography.bodyMedium
         Text(
             value.toList().joinToString("\u2060"), // 주소 중간에서 줄이 꺾이지 않게 (화면에만, 여는 주소는 [onClick])
-            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+            style = body.copy(textDecoration = TextDecoration.Underline, fontSize = body.fontSize * scale),
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable(onClick = onClick),
         )
     }
     // 좁은 세로 화면: 이름표 줄 + 주소 줄 / 넓은 화면: 한 줄
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 360.dp) {
+        val wide = maxWidth >= 400.dp
+        if (!stacked && wide) {
             Row(Modifier.fillMaxWidth()) {
-                name(Modifier.width(AboutLabelWidth).padding(top = 2.dp))
-                link()
+                name(Modifier.width(120.dp).padding(top = 2.dp)) // "앱 개선사항" 이 한 줄에 들어가게
+                link(1f)
             }
         } else {
             Column(Modifier.fillMaxWidth()) {
                 name(Modifier.padding(top = 2.dp))
-                link()
+                link(if (wide) 1f else 0.9f) // 좁은 세로 화면: 조금 작게 ("couplelookapp@gmail.com" 이 한 줄에)
             }
         }
     }
