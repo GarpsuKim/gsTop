@@ -80,6 +80,8 @@
 #include <utility>
 using std::min; using std::max;           // gdiplus.h 가 min/max 를 그냥 쓴다 (NOMINMAX 와 함께 필요)
 #include <gdiplus.h>                      // IP cam (ipcam.cpp 통합)
+#include "CamShare.h"                     // 원격 영상 송신: 웹캠 프레임 공유 (CamShare.cpp)
+#include "RemoteSender.h"                 // 원격 영상 송신: WebRTC / MJPEG HTTP + 창 (RemoteSender.cpp, MjpegServer.cpp, RemoteDialog.cpp)
 
 // ---------------------------------------------------------------- Utf8
 class Utf8 {
@@ -5214,6 +5216,7 @@ private:
                 Gdiplus::BitmapData bd;
                 Gdiplus::Rect rc(0, 0, (INT)w_, (INT)h_);
                 if (out->LockBits(&rc, Gdiplus::ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Gdiplus::Ok) {
+                    camshare::Publish(index_, data, stride, w_, h_, bottomUp_);   // 원격 영상 송신과 공유 (시청자가 없으면 바로 반환)
                     for (UINT y = 0; y < h_; y++) {
                         const BYTE* s = data + (size_t)(bottomUp_ ? (h_ - 1 - y) : y) * stride;
                         BYTE* d = (BYTE*)bd.Scan0 + (ptrdiff_t)y * bd.Stride;
@@ -8524,6 +8527,13 @@ public:
         return true;
     }
 
+    // 원격 영상 송신(CamShare)이 끝났을 때: 탐지 스레드가 쓰는 중(공유 모드)이거나 CAMERA_KEEP_OPEN=TRUE 가 아니면 카메라를 닫는다
+    void releaseIfIdle()
+    {
+        CsLock lk(&camCs_);
+        if (!sharedMode_ && !cfg_.cameraKeepOpen) closeReader();
+    }
+
     // 프레임 원본을 축소(가로 약 160px)한 그레이스케일로 변환
     bool makeGray(const std::vector<BYTE>& raw, LONG stride, std::vector<BYTE>& gray, int& gw, int& gh) const
     {
@@ -8807,6 +8817,7 @@ private:
                     if ((size_t)stride * h_ <= curLen) {
                         raw.assign(data, data + curLen);
                         got = true;
+                        camshare::Publish(cfg_.cameraIndex, data, stride, w_, h_, bottomUp_);   // 원격 영상 송신과 공유 (시청자가 없으면 바로 반환)
                     } else {
                         hr = E_FAIL; // 버퍼가 프레임보다 작음 (범위 밖 읽기 방지)
                     }
@@ -10421,6 +10432,19 @@ public:
             }
         }
         cameraReady_ = (camera_ != nullptr);
+        // 원격 영상 송신(CamShare)이 이 카메라를 함께 쓴다: 시청자가 있는데 최근 프레임이 없을 때만 한 장 읽어 달라고 부른다.
+        // camShareReg 는 sources 뒤에 선언되어 sources(카메라)보다 먼저 해제된다 -> 진행 중인 grab 이 끝난 뒤 카메라 정리.
+        struct CamShareReg {
+            bool on = false;
+            ~CamShareReg() { if (on) camshare::ClearOwner(); }
+        } camShareReg;
+        if (camera_) {
+            CameraCapture* cam = camera_;
+            camshare::SetOwner(cfg_.cameraIndex,
+                               [cam] { std::vector<BYTE> r; LONG st = 0; std::string e; return cam->grabFrame(r, st, e); },
+                               [cam] { cam->releaseIfIdle(); });
+            camShareReg.on = true;
+        }
 
         // 침입 탐지: INI 스위치 대신 텔레그램 /detectOn /detectOff 로 켜고 끈다.
         // 켜져 있는 동안 카메라를 상시 열어 두고 INTRUSION_CHECK_MS 마다 프레임을 검사한다.
@@ -14619,6 +14643,7 @@ private:
         CMD_GODIGITAL   = 751,      // 최상위 메뉴 F3) 디지탈 시계 를 클릭: 디지탈 시계로 변경
         CMD_GOANALOG    = 752,      // 최상위 메뉴 F4) 아나로그 시계 를 클릭: 아날로그 시계로 변경
         CMD_RDPCLI      = 746,      // IP cam / 폰 연결 > 원격 접속(클라이언트)
+        CMD_REMOTECAM   = 747,      // IP cam / 폰 연결 > 원격 영상 송신 (WebRTC / MJPEG, RemoteDialog.cpp)
         CMD_TFMT        = 700,      // 시분초 표시 형식 700~709
         CMD_DFMT        = 720,      // 년월일 표시 형식 720~729
         FMT_COUNT       = 10,
@@ -15241,6 +15266,8 @@ private:
         AppendMenuA(ipc, MF_SEPARATOR, 0, NULL);
         AddMenu(ipc, 0, CMD_RDPSRV, "원격 접속(서버)(&S)...");           // 이 PC 를 원격 제어하게 함 (rdp_server)
         AddMenu(ipc, 0, CMD_RDPCLI, "원격 접속(클라이언트)(&C)...");     // 다른 PC 를 원격 제어 (rdp_client)
+        AppendMenuA(ipc, MF_SEPARATOR, 0, NULL);
+        AddMenu(ipc, 0, CMD_REMOTECAM, "원격 영상 송신 (웹캠)(&T)...");  // 웹캠 영상을 카메라 플레이어로 (WebRTC / MJPEG HTTP)
         AddMenu(bar, MF_POPUP, (UINT_PTR)ipc, "F8) IP cam / 폰 연결(&I)");
 
         HMENU help = CreatePopupMenu();         // Help
@@ -16194,6 +16221,7 @@ private:
         case CMD_UPLOADS:   n = "IP cam / 폰 연결 > 텔레그램/클라이언트 송수신 뷰어"; break;
         case CMD_RDPSRV:    n = "IP cam / 폰 연결 > 원격 접속(서버)"; break;
         case CMD_RDPCLI:    n = "IP cam / 폰 연결 > 원격 접속(클라이언트)"; break;
+        case CMD_REMOTECAM: n = "IP cam / 폰 연결 > 원격 영상 송신"; break;
         case CMD_SHOWDATE:  n = "년월일 보이기/숨기기 토글"; break;
         case CMD_SHOWLUNAR: n = "음력 보이기/숨기기 토글"; break;
         case CMD_RESET:     n = "설정 초기화"; break;
@@ -16265,6 +16293,7 @@ private:
         else if (id == CMD_UPLOADS)    BrowseUploadsCommand();
         else if (id == CMD_RDPSRV)     RdpServerCommand();
         else if (id == CMD_RDPCLI)     RdpClientCommand();
+        else if (id == CMD_REMOTECAM)  remote::ShowDialog(hi_, hwnd_);   // 모델리스 창 (RemoteDialog.cpp)
         else if (id >= CMD_HELP && id <= CMD_HELP + 4) HelpCommand(id - CMD_HELP);
         else if (id >= CMD_HELP + 5 && id <= CMD_HELP + 9) OpenLogFile(id - CMD_HELP - 5);
         else if (id == CMD_SHOWLUNAR) {
@@ -18143,6 +18172,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int show) {
         std::string err;
         if (!rdp::Server::Get().Start(RdpServerCfg(cfg), err)) Log::Put("원격 서버 자동 시작 실패: %s", err.c_str());
     }
+    remote::Startup();                          // 원격 영상 송신: ini [RemoteSender] WEBRTC=1 / MJPEG=1 이면 자동 시작 (로그 log\RemoteSender.log)
     if (cfg.trayStart) MemoWindow::Show(hi, "gsHomeManager 를 트레이로 보냅니다", 5);     // ini tray_start=TRUE: 트레이로 시작 안내 (5초)
     for (int i = 0; i < Settings::COMPANION_MAX; i++) RunCompanionApp(cfg.companionApp[i], cfg.companionInvoker);   // ini companion_app1~5: 동반 실행 앱 start "" 경로)
 
@@ -18151,6 +18181,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int show) {
 */  // 2026-11-15  17:35		
 
 	int rc = win.Run();
+    remote::Shutdown();                         // 원격 영상 송신 정리 (Telegram 모듈이 카메라를 닫기 전에)
     rdp::Client::Shutdown();                    // 원격 제어 창/연결 정리
     rdp::Server::Get().Stop();                  // 원격 서버 중지
     tg::RequestStop();                          // Telegram 모듈에 종료 요청 (바로 반환)
